@@ -3,7 +3,7 @@
 
 /* Produce logical requests only. Physical switching and protection belong
  * to the load controller. The three blink requests share a common phase. */
-void evb_load_requests_run(uint32_t now_ms)
+void evb_load_requests_run(bcm_lamp_t *lamp, uint32_t now_ms, bool s2_pressed)
 {
     app_outputs_enabled_t master;
     app_tester_authority_t authority;
@@ -17,8 +17,9 @@ void evb_load_requests_run(uint32_t now_ms)
         && period >= 2 && on_ms < period && now_ms % period < on_ms;
 
     app_load0_request_t req0;
-    app_signal_write_load0_enable(enabled && app_signal_read_load0_request(&req0, 0)
-        && (req0 == APP_LOAD0_REQUEST_ON || (req0 == APP_LOAD0_REQUEST_BLINK && blink)));
+    const bool remote_on = enabled && app_signal_read_load0_request(&req0, 0)
+        && (req0 == APP_LOAD0_REQUEST_ON || (req0 == APP_LOAD0_REQUEST_BLINK && blink));
+    app_signal_write_load0_enable(bcm_lamp_step(lamp, now_ms, s2_pressed, remote_on));
 
     app_load1_request_t req1;
     app_signal_write_load1_enable(enabled && app_signal_read_load1_request(&req1, 0)

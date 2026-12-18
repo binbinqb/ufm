@@ -17,6 +17,6 @@ obj-$(CONFIG_TASK_CVM0146_EVB) += cvm0146_evb.o cvm0146_evb_cfg.o
 ifeq ($(CONFIG_TASK_CVM0146_EVB),y)
 	obj-$(CONFIG_CANIF) += canif_cfg.o
 ifeq ($(CONFIG_DBC),y)
-	obj-$(CONFIG_EVB_RTE) += evb_load_requests.o
+	obj-$(CONFIG_EVB_RTE) += evb_load_requests.o bcm_lamp.o
 endif
 endif

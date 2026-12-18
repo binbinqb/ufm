@@ -7,8 +7,9 @@ enum {
 	EVB_S4 = 1 << 2,
 };
 
+#include <stdbool.h>
 #include <stdint.h>
-void evb_rte_io_run(uint32_t now_ms);
+void evb_rte_io_run(uint32_t now_ms, bool s2_pressed);
 int evb_adc_init(void);
 int evb_can_init(void);
 int evb_i2c_init(void);

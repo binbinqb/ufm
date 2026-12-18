@@ -283,6 +283,7 @@ static void receive0(const uint8_t *data, uint32_t id, uint8_t len, uint8_t exte
 
 int main(void)
 {
+    bcm_lamp_t lamp = {0};
     app_signal_status_t st;
     app_load0_request_t req;
     app_outputs_enabled_t en;
@@ -321,11 +322,11 @@ int main(void)
     hb.data[0] = 0x10;
     assert(dbc_bind_receive_timed(DBCCOMM_NODE_1, &hb, 0, 10));
     app_signal_tick(10);
-    evb_load_requests_run(10);
+    evb_load_requests_run(&lamp, 10, false);
     assert(app_signal_read_load0_enable(&enable, &st) && enable);
     assert(app_signal_read_load1_enable(&enable, &st) && enable);
     assert(app_signal_read_load2_enable(&enable, &st) && !enable);
-    evb_load_requests_run(300);
+    evb_load_requests_run(&lamp, 300, false);
     assert(app_signal_read_load0_enable(&enable, &st) && !enable);
     assert(app_signal_read_load0_request(&req, &st));
     assert(req == APP_LOAD0_REQUEST_BLINK && st.valid && st.generation == 1 && st.updated_ms == 10);
@@ -413,10 +414,24 @@ int main(void)
         dbc_bind_run();
     assert(analog_sent == 3);
     app_signal_tick(1000);
-    evb_load_requests_run(1000);
+    evb_load_requests_run(&lamp, 1000, false);
     assert(app_signal_read_load1_enable(&enable, &st) && !enable);
     assert(!app_signal_read_cmd_counter(&u32, &st));
     assert(u32 == 7 && st.generation == 1 && st.updated_ms == 10 && !st.valid);
+
+    /* Local press can operate red even with expired remote input and authority.
+     * Green and blue still follow only their existing CAN inputs. */
+    evb_load_requests_run(&lamp, 1001, true);
+    assert(app_signal_read_load0_enable(&enable, &st) && !enable);
+    evb_load_requests_run(&lamp, 1020, true);
+    assert(app_signal_read_load0_enable(&enable, &st) && !enable);
+    evb_load_requests_run(&lamp, 1021, true);
+    assert(app_signal_read_load0_enable(&enable, &st) && enable);
+    assert(app_signal_read_load1_enable(&enable, &st) && !enable);
+    assert(app_signal_read_load2_enable(&enable, &st) && !enable);
+    evb_load_requests_run(&lamp, 1022, false);
+    evb_load_requests_run(&lamp, 1042, false);
+    assert(app_signal_read_load0_enable(&enable, &st) && !enable);
 
     /* Aged data must not restore the command; an accepted frame publishes immediately. */
     DbcComm_CanMsgType saved = {0};
@@ -463,7 +478,7 @@ int main(void)
         subprocess.run(
             ["gcc", "-std=c99", "-Wall", "-Wextra", "-I", DBC, "-I", p.output, "-I", p.output / "rte",
              "-I", DBC.parents[1] / "tasks", DBC.parents[1] / "tasks/evb_load_requests.c",
-             harness, DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c",
+             DBC.parents[1] / "tasks/bcm_lamp.c", harness, DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c",
              *p.output.glob("*.c"), p.output / "rte/app_signals.c", "-o", exe], check=True)
         subprocess.run([exe], check=True, timeout=5)
 
@@ -479,10 +494,11 @@ int main(void)
 int main(void)
 {
     bool value;
+    bcm_lamp_t lamp = {0};
     app_signal_status_t st;
     app_signal_init();
     app_signal_tick(42);
-    evb_load_requests_run(42);
+    evb_load_requests_run(&lamp, 42, false);
     assert(app_signal_read_load1_enable(&value, &st) && !value);
     assert(st.updated_ms == 42 && st.generation == 1);
     assert(app_signal_write_load1_enable(true));
@@ -496,7 +512,58 @@ int main(void)
         exe = self.base / "local.exe"
         subprocess.run(["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
                         "-I", p.output / "rte", "-I", tasks, tasks / "evb_load_requests.c",
-                        p.output / "rte/app_signals.c", harness, "-o", exe], check=True)
+                        tasks / "bcm_lamp.c", p.output / "rte/app_signals.c", harness, "-o", exe], check=True)
+        subprocess.run([exe], check=True, timeout=5)
+
+    @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
+    def test_lamp_local_debounce_and_remote_handoff(self):
+        tasks = DBC.parents[1] / "tasks"
+        exe = self.base / "lamp.exe"
+        subprocess.run(
+            ["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", tasks,
+             tasks / "bcm_lamp.c", "-x", "c", "-", "-o", exe],
+            input=r'''
+#include "bcm_lamp.h"
+#include <assert.h>
+#include <math.h>
+
+int main(void)
+{
+    bcm_lamp_t lamp = {0};
+    assert(!bcm_lamp_step(&lamp, 0, false, false));
+    assert(bcm_lamp_step(&lamp, 1, false, true));
+    assert(!bcm_lamp_step(&lamp, 2, false, false));
+
+    assert(!bcm_lamp_step(&lamp, 100, true, false));
+    assert(!bcm_lamp_step(&lamp, 106, false, false));
+    assert(!bcm_lamp_step(&lamp, 108, true, false));
+    assert(!bcm_lamp_step(&lamp, 127, true, false));
+    assert(bcm_lamp_step(&lamp, 128, true, false));
+    assert(bcm_lamp_step(&lamp, 129, true, true));
+    assert(bcm_lamp_step(&lamp, 130, false, false));
+    assert(bcm_lamp_step(&lamp, 132, true, false));
+    assert(bcm_lamp_step(&lamp, 135, false, false));
+    assert(bcm_lamp_step(&lamp, 154, false, false));
+    assert(bcm_lamp_step(&lamp, 155, false, true)); /* falls back to fresh CAN */
+    assert(!bcm_lamp_step(&lamp, 156, false, false)); /* stale CAN no longer drives */
+
+    lamp = (bcm_lamp_t){0};
+    assert(!bcm_lamp_step(&lamp, UINT32_MAX - 9u, true, false));
+    assert(!bcm_lamp_step(&lamp, 9, true, false));
+    assert(bcm_lamp_step(&lamp, 10, true, false));
+
+    assert(bcm_lamp_duty_pct(true, true, 309, true, 75.0f) == 31);
+    assert(bcm_lamp_duty_pct(true, true, 1000, false, 0.0f) == 100);
+    assert(bcm_lamp_duty_pct(true, false, 309, true, 75.0f) == 0);
+    assert(bcm_lamp_duty_pct(true, true, 1001, true, 75.0f) == 0);
+    assert(bcm_lamp_duty_pct(false, true, 309, true, 24.5f) == 25);
+    assert(bcm_lamp_duty_pct(false, false, 0, true, 100.0f) == 100);
+    assert(bcm_lamp_duty_pct(false, false, 0, true, 100.5f) == 0);
+    assert(bcm_lamp_duty_pct(false, false, 0, true, NAN) == 0);
+    assert(bcm_lamp_duty_pct(false, true, 309, false, 75.0f) == 0);
+    return 0;
+}
+''', text=True, check=True)
         subprocess.run([exe], check=True, timeout=5)
 
     def test_rte_draft_roundtrip_and_build(self):

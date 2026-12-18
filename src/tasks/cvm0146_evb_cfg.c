@@ -248,6 +248,10 @@ static int rgb_cmd(int argc, char **argv)
 		return 0;
 	}
 	if (argc == 4) {
+#if CONFIG_CANIF == 1 && CONFIG_DBC == 1 && CONFIG_EVB_RTE == 1
+		printf("RGB output is controlled by the EVB dimmer; use RGB sample to observe it\n");
+		return -1;
+#else
 		int v[3];
 		for (int i = 0; i < 3; ++i) {
 			char *end;
@@ -258,6 +262,7 @@ static int rgb_cmd(int argc, char **argv)
 		}
 		if (pwm20.set(v[0]) || pwm26.set(v[1]) || pwm27.set(v[2]))
 			return -1;
+#endif
 	} else if (argc != 1)
 		return -1;
 	MftRegType *m = cvm_mcu.mftDrv2.reg;
@@ -326,10 +331,49 @@ void evb_peripherals_init(void)
 
 #if CONFIG_CANIF == 1 && CONFIG_DBC == 1 && CONFIG_EVB_RTE == 1
 #include "app_signals.h"
+#if CONFIG_DRIVER_PWM2 == 1
+#include "bcm_lamp.h"
+
+static void evb_rgb_red_run(uint32_t now_ms, bool pot_valid, uint32_t pot_permille)
+{
+    static bcm_lamp_t local_selector;
+    static int applied = -1;
+    const bool local = bcm_lamp_step(&local_selector, now_ms, gpio_get_fast(S3), false);
+    app_tester_authority_t authority;
+    app_rgb_request_mode_t mode;
+    float remote_pct = 0.0f;
+    const bool remote_valid = app_signal_read_tester_authority(&authority, NULL)
+        && authority == APP_TESTER_AUTHORITY_TESTER
+        && app_signal_read_rgb_request_mode(&mode, NULL)
+        && mode == APP_RGB_REQUEST_MODE_MANUAL
+        && app_signal_read_rgb_request_red_pct(&remote_pct, NULL);
+    const uint8_t duty = bcm_lamp_duty_pct(local, pot_valid, pot_permille,
+                                          remote_valid, remote_pct);
+
+    app_signal_write_button_s3_pressed(local ? APP_BUTTON_S3_PRESSED_PRESSED
+                                             : APP_BUTTON_S3_PRESSED_RELEASED);
+    if (duty != applied)
+    {
+        if (pwm20.set(duty) != 0)
+        {
+            (void)pwm20.set(0);
+            applied = -1;
+            app_signal_write_led_rgb_mode(APP_LED_RGB_MODE_INVALID);
+            app_signal_write_led_rgb_red_pct(0.0f);
+            return;
+        }
+        applied = duty;
+    }
+
+    /* Report the duty accepted by the driver, not an optical measurement. */
+    app_signal_write_led_rgb_red_pct(duty);
+    app_signal_write_led_rgb_mode(duty ? APP_LED_RGB_MODE_MANUAL : APP_LED_RGB_MODE_OFF);
+}
+#endif
 
 /* EVB surrogate loads. Sense the logical pin level after driving it.
  * No CS sensor is connected to these LEDs. */
-void evb_rte_io_run(uint32_t now_ms)
+void evb_rte_io_run(uint32_t now_ms, bool s2_pressed)
 {
 
 	static uint32_t last_sample;
@@ -354,21 +398,39 @@ void evb_rte_io_run(uint32_t now_ms)
 	if (now_ms - last_sample < 10u)
 		return;
 	last_sample = now_ms;
+	app_signal_write_button_s2_pressed(s2_pressed ? APP_BUTTON_S2_PRESSED_PRESSED :
+	                                   APP_BUTTON_S2_PRESSED_RELEASED);
 	app_signal_write_uptime_ms(now_ms);
 	app_signal_write_evb_alive_counter(now_ms / 1000u & 15u);
 	app_signal_write_com_ready(APP_COM_READY_VALID);
 	app_signal_write_operating_mode(APP_OPERATING_MODE_NORMAL);
-#if CONFIG_DRIVER_ADC0 == 1 && CONFIG_DRIVER_ADC1 == 1
-	float vbat = adc0.read("I_AN_VBAT");
-	float pot1 = adc0.read("AN_POT_1");
-	float pot2 = adc1.read("AN_POT_2");
-	if (vbat >= 0 && pot1 >= 0 && pot2 >= 0) {
-		app_signal_write_battery_voltage(vbat);
-		app_signal_write_pot1_permille((uint32_t)(pot1 * 1000 / EVB_ADC_VREF + 0.5f));
-		app_signal_write_pot2_permille((uint32_t)(pot2 * 1000 / EVB_ADC_VREF + 0.5f));
-		app_signal_write_analog_valid(APP_ANALOG_VALID_VALID);
-	} else
+    bool pot1_valid = false;
+    uint32_t pot1_permille = 0;
+#if CONFIG_DRIVER_ADC0 == 1
+    const float pot1 = adc0.read("AN_POT_1");
+    pot1_valid = pot1 >= 0.0f && pot1 <= EVB_ADC_VREF;
+    if (pot1_valid)
+    {
+        pot1_permille = (uint32_t)(pot1 * 1000.0f / EVB_ADC_VREF + 0.5f);
+        app_signal_write_pot1_permille(pot1_permille);
+    }
 #endif
-		app_signal_write_analog_valid(APP_ANALOG_VALID_INVALID);
+#if CONFIG_DRIVER_ADC0 == 1 && CONFIG_DRIVER_ADC1 == 1
+    const float vbat = adc0.read("I_AN_VBAT");
+    const float pot2 = adc1.read("AN_POT_2");
+    if (vbat >= 0.0f && pot1_valid && pot2 >= 0.0f && pot2 <= EVB_ADC_VREF)
+    {
+        app_signal_write_battery_voltage(vbat);
+        app_signal_write_pot2_permille((uint32_t)(pot2 * 1000.0f / EVB_ADC_VREF + 0.5f));
+        app_signal_write_analog_valid(APP_ANALOG_VALID_VALID);
+    }
+    else
+#endif
+    {
+        app_signal_write_analog_valid(APP_ANALOG_VALID_INVALID);
+    }
+#if CONFIG_DRIVER_PWM2 == 1
+    evb_rgb_red_run(now_ms, pot1_valid, pot1_permille);
+#endif
 }
 #endif

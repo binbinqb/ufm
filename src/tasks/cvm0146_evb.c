@@ -53,7 +53,9 @@ int main(void)
 	if (evb_i2c_init())
 		sys_error("I2C initialization failed\n");
 	evb_peripherals_init();
-#if !EVB_RTE_ACTIVE
+#if EVB_RTE_ACTIVE
+	bcm_lamp_t lamp = {0};
+#else
 	unsigned previous = 0;
 	show_buttons(previous);
 #endif
@@ -64,8 +66,9 @@ int main(void)
 #if CONFIG_DBC == 1 && CONFIG_EVB_RTE == 1
 		if (elapsed) {
 			uint32_t now_ms = time_get(0);
-			evb_load_requests_run(now_ms);
-			evb_rte_io_run(now_ms);
+			const bool s2_pressed = (evb_buttons() & EVB_S2) != 0u;
+			evb_load_requests_run(&lamp, now_ms, s2_pressed);
+			evb_rte_io_run(now_ms, lamp.stable_pressed);
 		}
 #endif
 		evb_canif_tx_run(elapsed);
