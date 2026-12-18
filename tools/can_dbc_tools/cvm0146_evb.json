@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "output": "../../src/mid/dbc/generated_evb",
+  "app_bindings": "cvm0146_evb_bindings.json",
+  "buses": [
+    {
+      "channel": 0,
+      "dbc": "../../src/mid/dbc/cvm0146_evb_can0.dbc",
+      "node": "EVB",
+      "timeout_ms": 1000,
+      "reserved_ids": [
+        2015,
+        2016,
+        2024
+      ],
+      "messages": {
+        "EvbActuatorCmd": { "timeout_ms": 200 },
+        "EvbRgbCmd": { "timeout_ms": 500 },
+        "EvbTimeSync": { "timeout_ms": 0 },
+        "EvbDiagRequest": { "timeout_ms": 0 }
+      }
+    },
+    {
+      "channel": 1,
+      "dbc": "../../src/mid/dbc/cvm0146_evb_can1.dbc",
+      "node": "EVB",
+      "timeout_ms": 1000,
+      "reserved_ids": [],
+      "messages": {
+        "EvbConfigCmd": { "timeout_ms": 1500 },
+        "TesterHeartbeat": { "timeout_ms": 600 }
+      }
+    }
+  ]
+}

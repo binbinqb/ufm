@@ -1,0 +1,172 @@
+"""Project persistence and DBC planning. Paths are relative to the project file."""
+from dataclasses import dataclass
+from pathlib import Path
+import json
+import os
+import tempfile
+
+import cantools
+from cantools.database.can import c_source
+
+
+def write_text(path, text):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n",
+                                     dir=path.parent, delete=False) as tmp:
+        tmp.write(text)
+    try:
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
+def load(path):
+    doc = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    if not isinstance(doc, dict) or doc.get("version") != 1 or not isinstance(doc.get("buses"), list):
+        raise ValueError("需要 version=1 和 buses 数组")
+    if not isinstance(doc.get("output"), str):
+        raise ValueError("output 应为目录路径")
+    if "app_bindings" in doc and not isinstance(doc["app_bindings"], str):
+        raise ValueError("app_bindings 应为应用绑定 JSON 文件路径")
+    for bus in doc["buses"]:
+        if not isinstance(bus, dict) or not isinstance(bus.get("dbc"), str) or not isinstance(bus.get("node"), str):
+            raise ValueError("通道须包含 dbc 路径和 node 节点名")
+        number(bus.get("channel"), "CAN", 3)
+        number(bus.get("timeout_ms", 1000), "timeout_ms")
+        if not isinstance(bus.get("messages", {}), dict):
+            raise ValueError("messages 应为对象")
+        if bus.get("encoding", "auto") not in ("auto", "utf-8-sig", "gb18030", "cp1252"):
+            raise ValueError("不支持的 DBC 编码")
+        for value in bus.get("reserved_ids", []):
+            number(value, "reserved_ids", 2047)
+    return doc
+
+
+def save(path, doc):
+    write_text(path, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+
+
+def read_dbc(path, encoding="auto"):
+    if encoding == "auto":
+        try:
+            path.read_text(encoding="utf-8-sig")
+            encoding = "utf-8-sig"
+        except UnicodeDecodeError:
+            encoding = "cp1252"
+    return cantools.database.load_file(path, database_format="dbc", encoding=encoding, strict=True)
+
+
+@dataclass
+class Frame:
+    channel: int
+    codec_prefix: str
+    msg: object
+    direction: str
+    period: int
+    timeout: int
+
+    @property
+    def symbol(self):
+        return f"can{self.channel}_" + c_source.camel_to_snake_case(self.msg.name)
+
+    @property
+    def codec(self):
+        return self.codec_prefix + "_" + c_source.camel_to_snake_case(self.msg.name)
+
+
+@dataclass
+class Plan:
+    output: Path
+    databases: dict
+    frames: list
+    channels: list
+    sources: dict
+    app_bindings: object = None
+
+    def rows(self):
+        return [dict(bus=f"CAN{f.channel}", name=f.msg.name, id=hex(f.msg.frame_id),
+                     extended=f.msg.is_extended_frame, dlc=f.msg.length, direction=f.direction,
+                     period_ms=f.period, timeout_ms=f.timeout, signals=len(f.msg.signals))
+                for f in self.frames]
+
+
+def number(value, label, limit=65535):
+    if type(value) is not int or not 0 <= value <= limit:
+        raise ValueError(f"{label} 应为 0..{limit} 整数")
+    return value
+
+
+def plan(doc, base, editing=False):
+    if not doc.get("output", "").strip() or not doc.get("buses"):
+        raise ValueError("需要输出目录和至少一个 CAN 通道")
+    result = Plan((base / doc["output"]).resolve(), {}, [], [], {})
+    loaded, channels = {}, set()
+    for bus in sorted(doc["buses"], key=lambda b: b["channel"]):
+        ch = number(bus["channel"], "CAN", 3)
+        if ch in channels:
+            raise ValueError(f"CAN{ch} 重复配置")
+        channels.add(ch)
+        path = (base / bus["dbc"]).resolve()
+        encoding = bus.get("encoding", "auto")
+        key = (path, encoding)
+        if key not in loaded:
+            loaded[key] = read_dbc(path, encoding)
+        db = loaded[key]
+        # Every channel owns its codec, even when two channels share a DBC file.
+        # Channel-suffixed prefixes keep type and function names unambiguous.
+        prefix = f"dbc_generated_can{ch}"
+        result.databases[prefix] = db
+        result.channels.append(ch)
+        node = bus["node"]
+        if node not in {n.name for n in db.nodes}:
+            raise ValueError(f"CAN{ch} 未找到节点 {node}，可选节点: {[n.name for n in db.nodes]}")
+        result.sources[ch] = {"dbc": bus["dbc"], "node": node}
+        overrides = bus.get("messages", {})
+        unknown = set(overrides) - {m.name for m in db.messages}
+        if unknown and not editing:
+            raise ValueError(f"CAN{ch} 配置引用了不存在的报文 {sorted(unknown)}")
+        ids, names = set(), set()
+        default = number(bus.get("timeout_ms", 1000), "timeout_ms")
+        if len(db.messages) > 65535:
+            raise ValueError("DbcComm 的报文数量超过 uint16_t 范围")
+        for m in db.messages:
+            label = f"CAN{ch} {m.name}"
+            if m.is_fd or not 1 <= m.length <= 8:
+                raise ValueError(f"{label} 仅支持经典 CAN，DLC 1..8")
+            if m.is_multiplexed():
+                raise ValueError(f"{label} 暂不支持复用信号")
+            if not m.signals or any(s.length > 64 or not s.scale for s in m.signals):
+                raise ValueError(f"{label} 信号为空、位宽超限或比例为零")
+            fields = [c_source.camel_to_snake_case(s.name) for s in m.signals]
+            name = c_source.camel_to_snake_case(m.name)
+            if name in names or len(set(fields)) != len(fields):
+                raise ValueError(f"{label} C 标识符冲突")
+            names.add(name)
+            opt = overrides.get(m.name, {})
+            extra = set(opt) - {"direction", "period_ms", "timeout_ms"}
+            if extra:
+                raise ValueError(f"{label} 未知参数 {extra}")
+            auto = "tx" if node in m.senders else ("rx" if node in m.receivers else "off")
+            direction = opt.get("direction", auto)
+            if direction not in ("rx", "tx", "off"):
+                raise ValueError(f"{label} 方向需为 rx/tx/off")
+            if not editing and direction != "off":
+                if m.frame_id in ids:
+                    raise ValueError(f"{label} DbcComm 同一通道 ID 重复")
+                if not m.is_extended_frame and m.frame_id in bus.get("reserved_ids", []):
+                    raise ValueError(f"{label} 占用保留 ID {m.frame_id:#x}")
+                ids.add(m.frame_id)
+            period = number(opt.get("period_ms", m.cycle_time or 0), label + " period_ms")
+            timeout = number(opt.get("timeout_ms", default), label + " timeout_ms")
+            result.frames.append(Frame(ch, prefix, m, direction, period, timeout))
+    for direction in ("rx", "tx"):
+        if sum(f.direction == direction for f in result.frames) > 65535:
+            raise ValueError(f"DbcComm {direction} 表超过 uint16_t 范围")
+    if not editing and not any(f.direction != "off" for f in result.frames):
+        raise ValueError("没有启用的收发报文，请检查节点和方向")
+    if doc.get("app_bindings"):
+        from .mapping import load_bindings
+        result.app_bindings = load_bindings((base / doc["app_bindings"]).resolve())
+        result.app_bindings["_file"] = doc["app_bindings"]
+    return result

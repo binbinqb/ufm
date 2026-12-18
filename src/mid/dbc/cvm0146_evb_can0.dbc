@@ -1,0 +1,183 @@
+VERSION "CVM0146-EVB CAN0 v1.0 500kbps classic CAN"
+
+
+NS_ : 
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	CAT_DEF_
+	CAT_
+	FILTER
+	BA_DEF_DEF_
+	EV_DATA_
+	ENVVAR_DATA_
+	SGTYPE_
+	SGTYPE_VAL_
+	BA_DEF_SGTYPE_
+	BA_SGTYPE_
+	SIG_TYPE_REF_
+	VAL_TABLE_
+	SIG_GROUP_
+	SIG_VALTYPE_
+	SIGTYPE_VALTYPE_
+	BO_TX_BU_
+	BA_DEF_REL_
+	BA_REL_
+	BA_DEF_DEF_REL_
+	BU_SG_REL_
+	BU_EV_REL_
+	BU_BO_REL_
+	SG_MUL_VAL_
+
+BS_:
+
+BU_: EVB Tester
+
+
+BO_ 256 EvbActuatorCmd: 8 Tester
+ SG_ ControlMode : 56|2@1+ (1,0) [0|3] ""  EVB
+ SG_ CmdChecksum : 48|8@1+ (1,0) [0|255] ""  EVB
+ SG_ BlinkOnMs : 32|16@1+ (1,0) [50|5000] "ms"  EVB
+ SG_ BlinkPeriodMs : 16|16@1+ (1,0) [100|10000] "ms"  EVB
+ SG_ CmdCounter : 8|8@1+ (1,0) [0|255] ""  EVB
+ SG_ OutputsEnabled : 6|1@1+ (1,0) [0|1] ""  EVB
+ SG_ Load2Request : 4|2@1+ (1,0) [0|3] ""  EVB
+ SG_ Load1Request : 2|2@1+ (1,0) [0|3] ""  EVB
+ SG_ Load0Request : 0|2@1+ (1,0) [0|3] ""  EVB
+
+BO_ 272 EvbRgbCmd: 4 Tester
+ SG_ RgbBluePct : 24|8@1+ (0.5,0) [0|100] "%"  EVB
+ SG_ RgbGreenPct : 16|8@1+ (0.5,0) [0|100] "%"  EVB
+ SG_ RgbRedPct : 8|8@1+ (0.5,0) [0|100] "%"  EVB
+ SG_ RgbMode : 0|2@1+ (1,0) [0|3] ""  EVB
+
+BO_ 2583691280 EvbTimeSync: 8 Tester
+ SG_ SyncChecksum : 56|8@1+ (1,0) [0|255] ""  EVB
+ SG_ SyncEnable : 40|1@1+ (1,0) [0|1] ""  EVB
+ SG_ SyncSeq : 32|8@1+ (1,0) [0|255] ""  EVB
+ SG_ HostTimeMs : 7|32@0+ (1,0) [0|4294967295] "ms"  EVB
+
+BO_ 2583691296 EvbDiagRequest: 8 Tester
+ SG_ DiagArg2 : 48|16@1+ (1,0) [0|65535] ""  EVB
+ SG_ DiagArg1 : 32|16@1+ (1,0) [0|65535] ""  EVB
+ SG_ DiagArg0 : 16|16@1+ (1,0) [0|65535] ""  EVB
+ SG_ DiagSeq : 8|8@1+ (1,0) [0|255] ""  EVB
+ SG_ DiagService : 0|8@1+ (1,0) [0|255] ""  EVB
+
+BO_ 2583691297 EvbDiagResponse: 8 EVB
+ SG_ DiagData : 32|32@1+ (1,0) [0|4294967295] ""  Tester
+ SG_ DiagResult : 16|8@1+ (1,0) [0|255] ""  Tester
+ SG_ DiagSeq : 8|8@1+ (1,0) [0|255] ""  Tester
+ SG_ DiagService : 0|8@1+ (1,0) [0|255] ""  Tester
+
+BO_ 384 EvbActuatorState: 8 EVB
+ SG_ StateChecksum : 56|8@1+ (1,0) [0|255] ""  Tester
+ SG_ Load2DutyPct : 32|8@1+ (1,0) [0|100] "%"  Tester
+ SG_ Load1DutyPct : 24|8@1+ (1,0) [0|100] "%"  Tester
+ SG_ Load0DutyPct : 16|8@1+ (1,0) [0|100] "%"  Tester
+ SG_ StateCounter : 8|8@1+ (1,0) [0|255] ""  Tester
+ SG_ Load2State : 4|2@1+ (1,0) [0|3] ""  Tester
+ SG_ Load1State : 2|2@1+ (1,0) [0|3] ""  Tester
+ SG_ Load0State : 0|2@1+ (1,0) [0|3] ""  Tester
+
+BO_ 385 EvbLoadCurrent: 8 EVB
+ SG_ CurrentCounter : 56|8@1+ (1,0) [0|255] ""  Tester
+ SG_ CurrentValidity : 48|2@1+ (1,0) [0|3] ""  Tester
+ SG_ Load2CurrentMa : 32|16@1+ (1,0) [0|5000] "mA"  Tester
+ SG_ Load1CurrentMa : 16|16@1+ (1,0) [0|5000] "mA"  Tester
+ SG_ Load0CurrentMa : 0|16@1+ (1,0) [0|5000] "mA"  Tester
+
+BO_ 416 EvbFaultRecord: 8 EVB
+ SG_ FaultDetail : 48|16@1+ (1,0) [0|65535] ""  Tester
+ SG_ FaultUptimeMs : 16|32@1+ (1,0) [0|4294967295] "ms"  Tester
+ SG_ FaultCount : 8|8@1+ (1,0) [0|255] ""  Tester
+ SG_ FaultCode : 4|4@1+ (1,0) [0|15] ""  Tester
+ SG_ FaultChannel : 0|4@1+ (1,0) [0|15] ""  Tester
+
+
+
+
+CM_ BO_ 256 "Tester -> EVB. Periodic command for the three logical load outputs (LED_R/G/B on the EVB). If this frame is missing longer than the configured timeout, EVB must switch all outputs off (fail-safe).";
+CM_ SG_ 256 ControlMode "Command interpretation mode. Normal = follow requests; Bench/Test = test bench behaviour.";
+CM_ SG_ 256 CmdChecksum "Reserved 8-bit checksum (CRC-8 polynomial to be fixed by the E2E profile). Validated only when E2E is enabled.";
+CM_ SG_ 256 BlinkOnMs "On time within one blink period. Default 250 ms.";
+CM_ SG_ 256 BlinkPeriodMs "Blink period used while a load is in a blinking mode. Default 500 ms.";
+CM_ SG_ 256 CmdCounter "Rolling counter, incremented by Tester for every new command frame. Reserved for E2E/liveness checks.";
+CM_ SG_ 256 OutputsEnabled "Global actuator enable. 0 disables all three outputs immediately.";
+CM_ SG_ 256 Load2Request "Load2 = LED_B logical load.";
+CM_ SG_ 256 Load1Request "Load1 = LED_G logical load.";
+CM_ SG_ 256 Load0Request "Load0 = LED_R logical load. Off/On/Blink/Invalid. Invalid command must be rejected, never energise the load.";
+CM_ BO_ 272 "Tester -> EVB. RGB LED control (PWM channels). Values above 100% must be rejected as invalid.";
+CM_ SG_ 272 RgbBluePct "Blue duty 0..100% in 0.5% steps.";
+CM_ SG_ 272 RgbGreenPct "Green duty 0..100% in 0.5% steps.";
+CM_ SG_ 272 RgbRedPct "Red duty 0..100% in 0.5% steps (raw 0..200).";
+CM_ SG_ 272 RgbMode "Off / Manual duty / Breath / Invalid.";
+CM_ BO_ 2583691280 "Tester -> EVB. Event-driven time sync request (extended frame, no cycle). Exercises a Motorola 32-bit signal plus an Intel tail in the same frame.";
+CM_ SG_ 2583691280 SyncChecksum "Reserved 8-bit checksum for this event frame.";
+CM_ SG_ 2583691280 SyncEnable "1 = EVB should adopt HostTimeMs.";
+CM_ SG_ 2583691280 SyncSeq "Sequence number of this sync request.";
+CM_ SG_ 2583691280 HostTimeMs "Tester monotonic time in ms, Motorola byte order (bytes 0..3).";
+CM_ BO_ 2583691296 "Tester -> EVB. Event-driven request (no cycle). Response is EvbDiagResponse with the same DiagService and DiagSeq. Exercises duplicate signal names across messages.";
+CM_ SG_ 2583691296 DiagArg2 "Service-dependent argument 2.";
+CM_ SG_ 2583691296 DiagArg1 "Service-dependent argument 1.";
+CM_ SG_ 2583691296 DiagArg0 "Service-dependent argument 0.";
+CM_ SG_ 2583691296 DiagSeq "Request sequence echoed by the response.";
+CM_ SG_ 2583691296 DiagService "Service opcode. Unknown opcodes must return BadService.";
+CM_ BO_ 2583691297 "EVB -> Tester. Event-driven response to EvbDiagRequest (no cycle; sent by application on demand).";
+CM_ SG_ 2583691297 DiagData "32-bit service-dependent response data.";
+CM_ SG_ 2583691297 DiagResult "Result code of the request.";
+CM_ SG_ 2583691297 DiagSeq "Request sequence copied from the request.";
+CM_ SG_ 2583691297 DiagService "Service opcode copied from the request.";
+CM_ BO_ 384 "EVB -> Tester. Periodic 20 ms feedback for the three logical loads: OFF/ON/FAULT/INVALID per channel, duty, rolling counter and reserved checksum.";
+CM_ SG_ 384 StateChecksum "Reserved 8-bit checksum for the state snapshot.";
+CM_ SG_ 384 Load2DutyPct "Actual output duty for Load2.";
+CM_ SG_ 384 Load1DutyPct "Actual output duty for Load1.";
+CM_ SG_ 384 Load0DutyPct "Actual output duty for Load0.";
+CM_ SG_ 384 StateCounter "Rolling counter incremented for every new state snapshot.";
+CM_ SG_ 384 Load2State "0 Off, 1 On, 2 Fault, 3 Invalid.";
+CM_ SG_ 384 Load1State "0 Off, 1 On, 2 Fault, 3 Invalid.";
+CM_ SG_ 384 Load0State "0 Off, 1 On, 2 Fault, 3 Invalid.";
+CM_ BO_ 385 "EVB -> Tester. Periodic 50 ms current feedback for the three logical loads. On the EVB bench the value is simulated from the ADC/potentiometer input; it is NOT a real HSD current measurement.";
+CM_ SG_ 385 CurrentCounter "Rolling counter for this current snapshot.";
+CM_ SG_ 385 CurrentValidity "Validity of the three current values.";
+CM_ SG_ 385 Load2CurrentMa "Load2 current in mA (0..5000).";
+CM_ SG_ 385 Load1CurrentMa "Load1 current in mA (0..5000).";
+CM_ SG_ 385 Load0CurrentMa "Load0 current in mA (0..5000).";
+CM_ BO_ 416 "EVB -> Tester. Event-driven fault record (no cycle; application sends on fault edges only).";
+CM_ SG_ 416 FaultDetail "Raw service-dependent fault detail (e.g. measured mA).";
+CM_ SG_ 416 FaultUptimeMs "EVB uptime when the fault was detected.";
+CM_ SG_ 416 FaultCount "Number of times this fault has been recorded.";
+CM_ SG_ 416 FaultCode "Fault reason code.";
+CM_ SG_ 416 FaultChannel "Channel that raised the fault.";
+BA_DEF_ BO_  "GenMsgCycleTime" INT 0 65535;
+BA_DEF_ SG_  "GenSigStartValue" FLOAT 0 100000000000;
+BA_DEF_DEF_  "GenMsgCycleTime" 0;
+BA_DEF_DEF_  "GenSigStartValue" 0.0;
+BA_ "GenMsgCycleTime" BO_ 256 50;
+BA_ "GenSigStartValue" SG_ 256 BlinkOnMs 250.0;
+BA_ "GenSigStartValue" SG_ 256 BlinkPeriodMs 500.0;
+BA_ "GenMsgCycleTime" BO_ 272 100;
+BA_ "GenMsgCycleTime" BO_ 384 20;
+BA_ "GenMsgCycleTime" BO_ 385 50;
+VAL_ 256 ControlMode 0 "Normal" 1 "Bench" 2 "Test" 3 "Invalid" ;
+VAL_ 256 OutputsEnabled 0 "Off" 1 "On" ;
+VAL_ 256 Load2Request 0 "Off" 1 "On" 2 "Blink" 3 "Invalid" ;
+VAL_ 256 Load1Request 0 "Off" 1 "On" 2 "Blink" 3 "Invalid" ;
+VAL_ 256 Load0Request 0 "Off" 1 "On" 2 "Blink" 3 "Invalid" ;
+VAL_ 272 RgbMode 0 "Off" 1 "Manual" 2 "Breath" 3 "Invalid" ;
+VAL_ 2583691280 SyncEnable 0 "Disabled" 1 "Enabled" ;
+VAL_ 2583691296 DiagService 0 "Ping" 1 "ReadInfo" 2 "ClearFaults" 3 "Echo" 4 "SetDebug" 255 "Invalid" ;
+VAL_ 2583691297 DiagResult 0 "Ok" 1 "BadService" 2 "BadArgument" 3 "Busy" 4 "NotSupported" 5 "Timeout" 255 "Invalid" ;
+VAL_ 2583691297 DiagService 0 "Ping" 1 "ReadInfo" 2 "ClearFaults" 3 "Echo" 4 "SetDebug" 255 "Invalid" ;
+VAL_ 384 Load2State 0 "Off" 1 "On" 2 "Fault" 3 "Invalid" ;
+VAL_ 384 Load1State 0 "Off" 1 "On" 2 "Fault" 3 "Invalid" ;
+VAL_ 384 Load0State 0 "Off" 1 "On" 2 "Fault" 3 "Invalid" ;
+VAL_ 385 CurrentValidity 0 "Valid" 1 "OverRange" 2 "NoSensor" 3 "Invalid" ;
+VAL_ 416 FaultCode 0 "None" 1 "OverCurrent" 2 "OpenLoad" 3 "OverTemperature" 4 "SensorInvalid" 5 "CommandInvalid" 6 "Watchdog" 15 "Invalid" ;
+VAL_ 416 FaultChannel 0 "Load0" 1 "Load1" 2 "Load2" 3 "Supply" 4 "Sensor" 5 "Config" 15 "Invalid" ;
+
+
+
+

@@ -1,0 +1,183 @@
+VERSION "CVM0146-EVB CAN1 v1.0 500kbps classic CAN"
+
+
+NS_ : 
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	CAT_DEF_
+	CAT_
+	FILTER
+	BA_DEF_DEF_
+	EV_DATA_
+	ENVVAR_DATA_
+	SGTYPE_
+	SGTYPE_VAL_
+	BA_DEF_SGTYPE_
+	BA_SGTYPE_
+	SIG_TYPE_REF_
+	VAL_TABLE_
+	SIG_GROUP_
+	SIG_VALTYPE_
+	SIGTYPE_VALTYPE_
+	BO_TX_BU_
+	BA_DEF_REL_
+	BA_REL_
+	BA_DEF_DEF_REL_
+	BU_SG_REL_
+	BU_EV_REL_
+	BU_BO_REL_
+	SG_MUL_VAL_
+
+BS_:
+
+BU_: EVB Tester
+
+
+BO_ 512 EvbDigitalInputs: 2 EVB
+ SG_ InputCounter : 8|8@1+ (1,0) [0|255] ""  Tester
+ SG_ AnyButtonPressed : 3|1@1+ (1,0) [0|1] ""  Tester
+ SG_ ButtonS4Pressed : 2|1@1+ (1,0) [0|1] ""  Tester
+ SG_ ButtonS3Pressed : 1|1@1+ (1,0) [0|1] ""  Tester
+ SG_ ButtonS2Pressed : 0|1@1+ (1,0) [0|1] ""  Tester
+
+BO_ 513 EvbLedStatus: 4 EVB
+ SG_ RgbBluePct : 24|8@1+ (0.5,0) [0|100] "%"  Tester
+ SG_ RgbGreenPct : 16|8@1+ (0.5,0) [0|100] "%"  Tester
+ SG_ RgbRedPct : 8|8@1+ (0.5,0) [0|100] "%"  Tester
+ SG_ RgbMode : 3|2@1+ (1,0) [0|3] ""  Tester
+ SG_ LedBlueOn : 2|1@1+ (1,0) [0|1] ""  Tester
+ SG_ LedGreenOn : 1|1@1+ (1,0) [0|1] ""  Tester
+ SG_ LedRedOn : 0|1@1+ (1,0) [0|1] ""  Tester
+
+BO_ 528 EvbAnalogInputs: 8 EVB
+ SG_ AnalogCounter : 56|8@1+ (1,0) [0|255] ""  Tester
+ SG_ AnalogValid : 48|1@1+ (1,0) [0|1] ""  Tester
+ SG_ BatteryVoltage : 32|16@1+ (0.001,0) [0|60] "V"  Tester
+ SG_ Pot2Permille : 16|16@1+ (1,0) [0|1000] "permille"  Tester
+ SG_ Pot1Permille : 0|16@1+ (1,0) [0|1000] "permille"  Tester
+
+BO_ 544 EvbAcceleration: 8 EVB
+ SG_ AccelValid : 56|1@1+ (1,0) [0|1] ""  Tester
+ SG_ AccelSeq : 48|8@1+ (1,0) [0|255] ""  Tester
+ SG_ AccelZMg : 32|16@1- (1,0) [-2000|2000] "mg"  Tester
+ SG_ AccelYMg : 16|16@1- (1,0) [-2000|2000] "mg"  Tester
+ SG_ AccelXMg : 0|16@1- (1,0) [-2000|2000] "mg"  Tester
+
+BO_ 560 EvbButtonEvent: 2 EVB
+ SG_ EventCounter : 8|8@1+ (1,0) [0|255] ""  Tester
+ SG_ ButtonAction : 3|2@1+ (1,0) [0|3] ""  Tester
+ SG_ ButtonId : 0|3@1+ (1,0) [0|7] ""  Tester
+
+BO_ 576 EvbConfigCmd: 8 Tester
+ SG_ ConfigValid : 56|1@1+ (1,0) [0|1] ""  EVB
+ SG_ InrushTimeMs : 40|16@1+ (1,0) [0|65535] "ms"  EVB
+ SG_ FaultDebounceMs : 24|16@1+ (1,0) [0|65535] "ms"  EVB
+ SG_ OvercurrentThresholdMa : 8|16@1+ (1,0) [0|10000] "mA"  EVB
+ SG_ ConfigSeq : 0|8@1+ (1,0) [0|255] ""  EVB
+
+BO_ 592 EvbHeartbeat: 1 EVB
+ SG_ ComReady : 7|1@1+ (1,0) [0|1] ""  Tester
+ SG_ FaultLatched : 6|1@1+ (1,0) [0|1] ""  Tester
+ SG_ OperatingMode : 4|2@1+ (1,0) [0|3] ""  Tester
+ SG_ AliveCounter : 0|4@1+ (1,0) [0|15] ""  Tester
+
+BO_ 593 TesterHeartbeat: 1 Tester
+ SG_ TestMode : 5|2@1+ (1,0) [0|3] ""  EVB
+ SG_ Authority : 4|1@1+ (1,0) [0|1] ""  EVB
+ SG_ AliveCounter : 0|4@1+ (1,0) [0|15] ""  EVB
+
+BO_ 2566848560 EvbUptime: 8 EVB
+ SG_ BuildNumber : 56|8@1+ (1,0) [0|255] ""  Tester
+ SG_ ResetReason : 40|4@1+ (1,0) [0|15] ""  Tester
+ SG_ BootCount : 32|8@1+ (1,0) [0|255] ""  Tester
+ SG_ UptimeMs : 0|32@1+ (1,0) [0|4294967295] "ms"  Tester
+
+
+
+
+CM_ BO_ 512 "EVB -> Tester. Debounced state of the three user buttons and a rolling snapshot counter.";
+CM_ SG_ 512 InputCounter "Sequence counter of this snapshot.";
+CM_ SG_ 512 AnyButtonPressed "OR of the three buttons.";
+CM_ SG_ 512 ButtonS4Pressed "S4 (PTA14) state: 1 = pressed.";
+CM_ SG_ 512 ButtonS3Pressed "S3 (PTA13) state: 1 = pressed.";
+CM_ SG_ 512 ButtonS2Pressed "S2 (PTA12) state: 1 = pressed.";
+CM_ BO_ 513 "EVB -> Tester. Actual single-LED on/off state and the RGB PWM duty status. Reuses signal names from EvbRgbCmd on purpose.";
+CM_ SG_ 513 RgbBluePct "Current blue duty.";
+CM_ SG_ 513 RgbGreenPct "Current green duty.";
+CM_ SG_ 513 RgbRedPct "Current red duty.";
+CM_ SG_ 513 RgbMode "Current RGB mode.";
+CM_ SG_ 513 LedBlueOn "Single blue LED output.";
+CM_ SG_ 513 LedGreenOn "Single green LED output.";
+CM_ SG_ 513 LedRedOn "Single red LED output: 0 Off, 1 On.";
+CM_ BO_ 528 "EVB -> Tester. Potentiometer/bench analog values. Pot1 = ADC0_SE12, Pot2 = ADC1_SE2; BatteryVoltage from the 0.23 divider is a scaled 16-bit signal.";
+CM_ SG_ 528 AnalogCounter "Sequence counter of this snapshot.";
+CM_ SG_ 528 AnalogValid "1 = analog conversion values are valid.";
+CM_ SG_ 528 BatteryVoltage "External input voltage (I_AN_VBAT), 0..60 V, 1 mV resolution.";
+CM_ SG_ 528 Pot2Permille "Potentiometer 2 position, 0..1000 permille.";
+CM_ SG_ 528 Pot1Permille "Potentiometer 1 position, 0..1000 permille.";
+CM_ BO_ 544 "EVB -> Tester. LIS3DHTR 3-axis acceleration in mg. Signed 16-bit signals (little endian) plus a sequence counter and a valid flag.";
+CM_ SG_ 544 AccelValid "1 = LIS3DH data valid; 0 = sensor read failed/stale.";
+CM_ SG_ 544 AccelSeq "Sequence counter of this acceleration snapshot.";
+CM_ SG_ 544 AccelZMg "Z acceleration in mg (signed).";
+CM_ SG_ 544 AccelYMg "Y acceleration in mg (signed).";
+CM_ SG_ 544 AccelXMg "X acceleration in mg (signed).";
+CM_ BO_ 560 "EVB -> Tester. Event-driven button edge report (no cycle; application sends only on debounced press/release edges).";
+CM_ SG_ 560 EventCounter "Rolling event sequence number.";
+CM_ SG_ 560 ButtonAction "Edge/action type.";
+CM_ SG_ 560 ButtonId "Which button produced the event.";
+CM_ BO_ 576 "Tester -> EVB. Periodic HSD-like threshold configuration for the bench logic. Missing frame for the configured timeout must leave the last valid configuration in place and set link-lost.";
+CM_ SG_ 576 ConfigValid "1 = apply the new configuration; 0 = ignore this frame.";
+CM_ SG_ 576 InrushTimeMs "Inrush blanking time after switching a load on.";
+CM_ SG_ 576 FaultDebounceMs "Fault debounce time.";
+CM_ SG_ 576 OvercurrentThresholdMa "Over-current threshold applied by the load monitor.";
+CM_ SG_ 576 ConfigSeq "Configuration sequence number.";
+CM_ BO_ 592 "EVB -> Tester. 1-byte heartbeat; AliveCounter wraps 0..15. Tests a DLC=1 frame and a 1000 ms cycle.";
+CM_ SG_ 592 ComReady "1 = CAN communication layer is ready.";
+CM_ SG_ 592 FaultLatched "1 = a load fault is latched.";
+CM_ SG_ 592 OperatingMode "Current EVB application mode.";
+CM_ SG_ 592 AliveCounter "Wraps 0..15 on every heartbeat.";
+CM_ BO_ 593 "Tester -> EVB. 200 ms heartbeat. Missing heartbeat is the link-loss signal for the bench application. Reuses AliveCounter (same name as EvbHeartbeat) on purpose.";
+CM_ SG_ 593 TestMode "Bench test mode requested by Tester.";
+CM_ SG_ 593 Authority "1 = Tester is allowed to control the EVB bench outputs.";
+CM_ SG_ 593 AliveCounter "Wraps 0..15 on every heartbeat.";
+CM_ BO_ 2566848560 "EVB -> Tester. Extended-frame uptime/status. Exercises a 32-bit unsigned signal and an extended 29-bit frame on CAN1.";
+CM_ SG_ 2566848560 BuildNumber "Firmware build number.";
+CM_ SG_ 2566848560 ResetReason "Last reset reason.";
+CM_ SG_ 2566848560 BootCount "Number of boots (persisted/wrapping).";
+CM_ SG_ 2566848560 UptimeMs "EVB uptime in milliseconds (32-bit, wraps after ~49.7 days).";
+BA_DEF_ BO_  "GenMsgCycleTime" INT 0 65535;
+BA_DEF_DEF_  "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 512 50;
+BA_ "GenMsgCycleTime" BO_ 513 100;
+BA_ "GenMsgCycleTime" BO_ 528 100;
+BA_ "GenMsgCycleTime" BO_ 544 20;
+BA_ "GenMsgCycleTime" BO_ 576 500;
+BA_ "GenMsgCycleTime" BO_ 592 1000;
+BA_ "GenMsgCycleTime" BO_ 593 200;
+BA_ "GenMsgCycleTime" BO_ 2566848560 500;
+VAL_ 512 AnyButtonPressed 0 "No" 1 "Yes" ;
+VAL_ 512 ButtonS4Pressed 0 "Released" 1 "Pressed" ;
+VAL_ 512 ButtonS3Pressed 0 "Released" 1 "Pressed" ;
+VAL_ 512 ButtonS2Pressed 0 "Released" 1 "Pressed" ;
+VAL_ 513 RgbMode 0 "Off" 1 "Manual" 2 "Breath" 3 "Invalid" ;
+VAL_ 513 LedBlueOn 0 "Off" 1 "On" ;
+VAL_ 513 LedGreenOn 0 "Off" 1 "On" ;
+VAL_ 513 LedRedOn 0 "Off" 1 "On" ;
+VAL_ 528 AnalogValid 0 "Invalid" 1 "Valid" ;
+VAL_ 544 AccelValid 0 "Invalid" 1 "Valid" ;
+VAL_ 560 ButtonAction 0 "Press" 1 "Release" 2 "Repeat" 3 "Invalid" ;
+VAL_ 560 ButtonId 0 "S2" 1 "S3" 2 "S4" 7 "Invalid" ;
+VAL_ 576 ConfigValid 0 "Invalid" 1 "Valid" ;
+VAL_ 592 ComReady 0 "Invalid" 1 "Valid" ;
+VAL_ 592 FaultLatched 0 "NotLatched" 1 "Latched" ;
+VAL_ 592 OperatingMode 0 "Init" 1 "Normal" 2 "Degraded" 3 "Invalid" ;
+VAL_ 593 TestMode 0 "Normal" 1 "Loopback" 2 "InjectFault" 3 "Invalid" ;
+VAL_ 593 Authority 0 "None" 1 "Tester" ;
+VAL_ 2566848560 ResetReason 0 "PowerOn" 1 "Watchdog" 2 "Software" 3 "BrownOut" 4 "Debug" 15 "Invalid" ;
+
+
+
+

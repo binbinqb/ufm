@@ -1,0 +1,7 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+hex "mmheap pool size" CONFIG_TOS_POOLSZ 8000

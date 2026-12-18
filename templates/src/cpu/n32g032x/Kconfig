@@ -1,0 +1,13 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+#choice 'cpu model select'	" \
+#	N32G032F8(16K/64K)    CONFIG_CPU_N32G032F8 \
+#" N32G032F8(16K/64K)
+
+bool "With lib-ALGO" CONFIG_N32G032X_ALGO
+if [ "$CONFIG_N32G032X_ALGO" = "y"]; then
+fi

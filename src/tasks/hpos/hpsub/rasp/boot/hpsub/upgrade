@@ -1,0 +1,39 @@
+#!/bin/bash
+# /boot/hpsub/monitor_upgrade
+
+name_rasp_app="rasp_app.zip"
+
+echo `date` ": - monitoring upgrade"
+mountpoint -q ./nfs
+if [ $? != 0 ]
+then
+	#not mounted???
+	echo "mouting 10.20.46.4:/opt/minipc/rasp ..."
+	#sudo umount ./nfs
+	sudo mount -t nfs 10.20.46.4:/opt/minipc/rasp ./nfs
+fi
+
+mountpoint -q ./nfs
+if [ $? == 0 ]
+then
+	echo "checking remote app signature ..."
+	diff ./nfs/rasp_app.md5 ./rasp_app.md5
+	if [ $? != 0 ]
+	then
+		echo "downloading rasp_app ..."
+		sudo cp ./nfs/rasp_app.* ./
+	fi
+fi
+
+if [ -f "./$name_rasp_app" ]; then
+	echo "upgrading rasp_app ..."
+	sudo sh -c 'echo "===================================="  >> ./rasp_app.log'
+	sudo sh -c 'cat rasp_app.md5 >> ./rasp_app.log'
+	sudo rm -rf ./app
+	sudo unzip "./$name_rasp_app"
+	sudo rm -rf "./$name_rasp_app"
+	exit 1
+fi
+
+#0 indicates no upgrade
+exit 0

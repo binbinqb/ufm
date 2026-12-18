@@ -1,0 +1,73 @@
+2020-12-13
+禁用linux缺省声卡 /home/pi/.asoundrc
+
+defaults.ctl.card 1
+defaults.pcm.card 1
+
+#pcm.!default {
+#    type asym
+#    playback.pcm {
+#        type plug
+#        slave.pcm "hw:1,0"
+#    }
+#    capture.pcm {
+#        type plug
+#        slave.pcm "hw:1,0"
+#}
+
+
+2020-12-14 注意安装软件包要修改IP地址 否则会DNS错误啥的
+pip install python-vlc
+sudo apt-get install aptitude （降级libasound2软件包用 否则libasound2-dev安装不上）
+sudo aptitude install libasound2-dev
+pip install pyalsaaudio
+
+播放控制：{"path": "music/yunsi.mp3", "cmd": 65}
+音量控制: {"vol": 0.1, "dst": 20, "cmd": 64}
+
+===================================================
+pi@raspberrypi:~ $ sudo aptitude install libasound2-dev
+The following NEW packages will be installed:
+  libasound2-dev{b}
+0 packages upgraded, 1 newly installed, 0 to remove and 17 not upgraded.
+Need to get 145 kB of archives. After unpacking 546 kB will be used.
+The following packages have unmet dependencies:
+ libasound2-dev : Depends: libasound2 (= 1.1.8-1) but 1.1.8-1+rpt1 is installed
+The following actions will resolve these dependencies:
+
+     Keep the following packages at their current version:
+1)     libasound2-dev [Not Installed]
+
+
+
+Accept this solution? [Y/n/q/?] n
+The following actions will resolve these dependencies:
+
+     Downgrade the following packages:
+1)     libasound2 [1.1.8-1+rpt1 (now) -> 1.1.8-1 (stable)]
+2)     libasound2-data [1.1.8-1+rpt1 (now) -> 1.1.8-1 (stable)]
+
+
+
+Accept this solution? [Y/n/q/?] Y
+The following packages will be DOWNGRADED:
+  libasound2 libasound2-data
+The following NEW packages will be installed:
+  libasound2-dev
+0 packages upgraded, 1 newly installed, 2 downgraded, 0 to remove and 17 not upgraded.
+Need to get 509 kB of archives. After unpacking 547 kB will be used.
+Do you want to continue? [Y/n/?] Y
+===================================================
+pi@raspberrypi:~ $ pip install pyalsaaudio
+DEPRECATION: Python 2.7 reached the end of its life on January 1st, 2020. Please upgrade your Python as Python 2.7 is no longer maintained. pip 21.0 will drop support for Python 2.7 in January 2021. More details about Python 2 support in pip can be found at https://pip.pypa.io/en/latest/development/release-process/#python-2-support pip 21.0 will remove support for this functionality.
+Defaulting to user installation because normal site-packages is not writeable
+     |â–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆ| 370 kB 975 kB/s
+Building wheels for collected packages: pyalsaaudioâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–
+  Building wheel for pyalsaaudio (setup.py) ... done–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–
+  Created wheel for pyalsaaudio: filename=pyalsaaudio-0.9.0-cp27-cp27mu-linux_armv6l.whl size=61579 sha256=fd9083943e0eea46dbe7fe0ecfd15160ecf83756fad636df37ff545eb40fef04
+  Stored in directory: /home/pi/.cache/pip/wheels/49/97/d2/071f04950418634c92eda2c3a7df26993c779c62999368069d
+Successfully built pyalsaaudio
+Installing collected packages: pyalsaaudio
+Successfully installed pyalsaaudio-0.9.0
+WARNING: You are using pip version 20.2.3; however, version 20.3.1 is available.
+You should consider upgrading via the '/usr/bin/python -m pip install --upgrade pip' command.

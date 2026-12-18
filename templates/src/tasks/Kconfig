@@ -1,0 +1,70 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+int "board erp nr" CONFIG_BOARD_ERP 0
+string "board name" CONFIG_BOARD_NAME "ULP"
+
+choice 'tasks configuration'	" \
+	TEST            CONFIG_TASK_TEST \
+	NCL103          CONFIG_TASK_NCL103\
+	KVM             CONFIG_TASK_KVM \
+	HPOS            CONFIG_TASK_HPOS \
+	IRT             CONFIG_TASK_IRT \
+	HVT             CONFIG_TASK_HVT \
+	BCM             CONFIG_TASK_BCM \
+	ISPNET          CONFIG_TASK_ISPNET \
+	USBHUB          CONFIG_TASK_USBHUB \
+	CPD             CONFIG_TASK_CPD \
+" TEST
+
+if [ "$CONFIG_TASK_IRT" = "y"]; then
+mainmenu_option next_comment
+  comment 'task - irt'
+  source src/tasks/irt/Kconfig
+endmenu
+fi
+
+if [ "$CONFIG_TASK_HVT" = "y"]; then
+mainmenu_option next_comment
+  comment 'task - hvt'
+  source src/tasks/hvt/Kconfig
+endmenu
+fi
+
+if [ "$CONFIG_TASK_BCM" = "y"]; then
+mainmenu_option next_comment
+  comment 'task - bcm'
+  source src/tasks/bcm/Kconfig
+endmenu
+fi
+
+if [ "$CONFIG_TASK_HPOS" = "y"]; then
+mainmenu_option next_comment
+  comment 'task - hpos'
+  source src/tasks/hpos/Kconfig
+endmenu
+fi
+
+if [ "$CONFIG_TASK_ISPNET" = "y"]; then
+mainmenu_option next_comment
+  comment 'task - ispnet'
+  source src/tasks/ispnet/Kconfig
+endmenu
+fi
+
+if [ "$CONFIG_TASK_USBHUB" = "y"]; then
+mainmenu_option next_comment
+  comment 'task - usbhub'
+  source src/tasks/usbhub/Kconfig
+endmenu
+fi
+
+if [ "$CONFIG_TASK_CPD" = "y"]; then
+mainmenu_option next_comment
+  comment 'task - cpd'
+  source src/tasks/cpd/Kconfig
+endmenu
+fi

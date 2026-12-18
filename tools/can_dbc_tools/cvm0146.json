@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "output": "../../src/mid/dbc/generated",
+  "buses": [
+    {
+      "channel": 0,
+      "dbc": "../../src/mid/dbc/dbc_example.dbc",
+      "node": "EVB",
+      "timeout_ms": 1000,
+      "reserved_ids": [
+        2015,
+        2016,
+        2024
+      ],
+      "messages": {}
+    },
+    {
+      "channel": 1,
+      "dbc": "../../src/mid/dbc/dbc_example.dbc",
+      "node": "EVB",
+      "timeout_ms": 1000,
+      "reserved_ids": [],
+      "messages": {}
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+place in RAM_region   { section .nvm.ram };
+keep { section .nvm.ram };

@@ -1,0 +1,9 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+choice 'app configuration'	" \
+	LS                CONFIG_CPD_LS \
+" LS

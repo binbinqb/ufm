@@ -1,0 +1,4 @@
+--c99 --gnu -c --cpu Cortex-M3 -D__MICROLIB -g -O1 --apcs=interwork --split_sections -I ..\.\ -I ..\..\src\lib\common -I ..\..\src\lib\uv5 -I ..\..\src\lib\sys -I ..\..\src\include -I ..\..\src\cpu\ch32f20x\EVT\SRC\CMSIS -I ..\..\src\cpu\ch32f20x\EVT\SRC\StdPeriphDriver\inc -I ..\..\src\cpu\ch32f20x -I ..\..\scripts -I ..\..\src\tasks\usbhub -I ..\..\src\tasks\hvt\plc -I ..\..\src\tasks\bcm --diag_suppress=231
+-IC:\Users\Administrator\AppData\Local\Arm\Packs\Keil\WCH32F2xx_DFP\1.0.3\Device\Include
+-D__UVISION_VERSION="541" -DSTACK_SIZE="0x800" -DHEAP_SIZE="0x1000" -DHSE_VALUE="16000000" -DLSE_VALUE="32768" -DCORE_MHZ="144" -DUSE_STDPERIPH -DCH32F20x_D8C
+-o .\obj\ch32f20x_pwr.o --omf_browse .\obj\ch32f20x_pwr.crf --depend .\obj\ch32f20x_pwr.d "..\..\src\cpu\ch32f20x\EVT\SRC\StdPeriphDriver\src\ch32f20x_pwr.c"

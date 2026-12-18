@@ -1,0 +1,13 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+choice 'app configuration'	" \
+	HPCARD          CONFIG_TASK_HPCARD \
+	HPBASE          CONFIG_TASK_HPBASE \
+	HPSUB           CONFIG_TASK_HPSUB \
+	HPBASE_CHARGER  CONFIG_TASK_HPBASE_CHARGER \
+	HPSENSOR        CONFIG_TASK_HPSENSOR \
+" HPSUB

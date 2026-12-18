@@ -1,0 +1,22 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+bool "general mac drivers?" CONFIG_DRIVER_MAC
+if [ "$CONFIG_DRIVER_MAC" = "y" ]; then
+	choice 'mac chip'	" \
+		MCU_BUILT_IN        CONFIG_MAC_MCU \
+		ENC424J600(100M)    CONFIG_MAC_ENC424J600 \
+		ENC28J60(10M)       CONFIG_MAC_ENC28J60 \
+	" MCU_BUILT_IN
+
+	choice 'phy chip'	" \
+		NONE			CONFIG_PHY_NONE \
+		DP83848C		CONFIG_PHY_DP83848C \
+		LAN8720			CONFIG_PHY_LAN8720 \
+		KS8721B			CONFIG_PHY_KS8721B \
+		DM9161A			CONFIG_PHY_DM9161A \
+	" NONE
+fi

@@ -1,0 +1,30 @@
+#!/bin/bash
+# /boot/hpsub/hpsub
+
+### BEGIN INIT INFO
+# Provides: www.ulicar.com
+### END INIT INFO
+
+#echo "hello world#####" > /boot/hpsub/hpsub.log
+#echo $@ > /boot/hpsub/hpsub.log
+
+case "$1" in
+	start)
+		echo `date` ": Starting hpsub"
+		/boot/hpsub/app/hpsub stop
+		sudo rm -rf /home/pi/hpsub.log
+		sudo -u pi python /boot/hpsub/app/main.py > /home/pi/hpsub.log &
+        ;;
+	restart)
+		/boot/hpsub/app/hpsub stop
+		/boot/hpsub/app/hpsub start
+		;;
+	stop)
+		echo "Stopping hpsub"
+		PID=$(ps aux | grep -m 1 'app/main.py' | awk '{ print $2 }')
+		echo pid@main.py = $PID
+		sudo kill $PID
+		sudo kill -9 $PID
+		;;
+esac
+exit 0

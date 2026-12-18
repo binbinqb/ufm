@@ -1,0 +1,63 @@
+#include "ulp/sys.h"
+#include "wdg_cvm0146.h"
+#include "ulp/led.h"
+#include "ulp/gpio.h"
+#include "ulp/sys_timer.h"
+#include "shell/shell.h"
+
+McuType cvm_mcu;
+
+void sys_reset(void)
+{
+#if CONFIG_DRIVER_CONSOLE == 1 && CONFIG_CONSOLE_UART2 == 1
+	/* Drain the last echoed byte, with a bound even if SysTick is masked. */
+	if (console_get(NULL)) {
+		for (unsigned i = 0; i < 100000; ++i) {
+			if (UartDrv_GetStatus(&cvm_mcu.uartDrv2, UARTDRV_STATUS_TC))
+				break;
+		}
+	}
+#endif
+	NVIC_SystemReset();
+}
+
+void SysTick_Handler(void)
+{
+	time_isr();
+	__sys_tick();
+}
+
+void sys_init(void)
+{
+	Mcu_Init(&cvm_mcu);
+#if CONFIG_SYS_TIMER == 1
+	sys_timer_init();
+#endif
+	__sys_init();
+	time_init();
+#if CONFIG_DRIVER_GPIO == 1
+	gpio_init();
+#endif
+	led_init();
+#if CONFIG_DRIVER_CONSOLE == 1
+	console_Init();
+#if CONFIG_LIB_SHELL == 1
+	shell_Init();
+#endif
+#endif
+	cvm_wdg_init();
+	__sys_ready();
+}
+
+__weak void __sys_on_halt(void) {}
+__weak void __sys_on_wake(void) {}
+
+void sys_halt(int32_t ms_to_wakeup)
+{
+	/* SysTick remains active in shallow sleep. */
+	if (ms_to_wakeup > 0) {
+		__sys_on_halt();
+		__WFI();
+		__sys_on_wake();
+	}
+}

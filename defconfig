@@ -1,0 +1,67 @@
+#
+# Automatically generated make config: don't edit
+#
+
+#
+# cpu
+#
+CONFIG_CPU_STM8L=y
+
+#
+# CPU CONFIG - STM8L
+#
+CONFIG_HSE_VALUE=12000000
+CONFIG_LSE_VALUE=32768
+
+#
+# software - drivers
+#
+CONFIG_DRIVER_CONSOLE=y
+CONFIG_CONSOLE_UART1=y
+# CONFIG_CONSOLE_UART2 is not set
+CONFIG_CONSOLE_BAUD=115200
+CONFIG_DRIVER_UART1=y
+CONFIG_DRIVER_UART1=y
+CONFIG_UART1_RXFIFO_SZ=64
+# CONFIG_DRIVER_UART2 is not set
+# CONFIG_DRIVER_SPI1 is not set
+# CONFIG_SPI_MCP23S17 is not set
+
+#
+# software - modules
+#
+CONFIG_LIB_SHELL=y
+
+#
+# iar
+#
+CONFIG_IAR_REDIRECT=y
+
+#
+# shell
+#
+CONFIG_SHELL_BANNER="Welcome to Ulicar Console"
+CONFIG_SHELL_PROMPT="ulicar# "
+CONFIG_SHELL_LEN_CMD_MAX=64
+CONFIG_SHELL_NR_PARA_MAX=8
+CONFIG_SHELL_LEN_HIS_MAX=64
+CONFIG_SHELL_MULTI=y
+# CONFIG_CMD_PATTERN is not set
+# CONFIG_CMD_REPEAT is not set
+# CONFIG_CMD_RET_OPT is not set
+# CONFIG_CMD_FUNCTION is not set
+# CONFIG_SHELL_AUTORUN is not set
+CONFIG_CMD_SHELL=y
+
+#
+# software - tasks
+#
+# CONFIG_TASK_TEST is not set
+# CONFIG_TASK_KVM is not set
+CONFIG_TASK_HPCARD=y
+
+#
+# build options
+#
+CONFIG_TARGET_BIN=y
+# CONFIG_TARGET_LIB is not set

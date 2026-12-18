@@ -1,0 +1,11 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+choice 'stm32g0xx cpu select'	" \
+	stm32g0b1   CONFIG_STM32G0B1xx \
+	stm32g071	CONFIG_STM32G071xx \
+	stm32g030	CONFIG_STM32G030xx \
+" stm32g071

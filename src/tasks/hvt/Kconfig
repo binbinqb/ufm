@@ -1,0 +1,12 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+choice 'app configuration'	" \
+	HVCTRL            CONFIG_HVCTRL \
+	HVCTRL_LV         CONFIG_HVCTRL_LV \
+	HVSLOT            CONFIG_HVSLOT \
+	HVPLC             CONFIG_HVPLC \
+" HVCTRL

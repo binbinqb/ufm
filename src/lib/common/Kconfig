@@ -1,0 +1,16 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by dusk@2010
+#
+bool "crc8 algo" CONFIG_COMMON_CRC8
+bool "crc16 algo" CONFIG_COMMON_CRC16
+bool "crc32 algo" CONFIG_COMMON_CRC32
+bool "posix crc algo" CONFIG_COMMON_CRC_POSIX
+bool "cJSON support" CONFIG_COMMON_CJSON
+bool "dds support" CONFIG_COMMON_DDS
+bool "with font - asc16x08" CONFIG_FONT_ASC16X08
+bool "with font - asc20x10" CONFIG_FONT_ASC20X10
+bool "with font - asc24x12" CONFIG_FONT_ASC24X12
+bool "with font - asc28x14" CONFIG_FONT_ASC28X14
+bool "with font - asc32x16" CONFIG_FONT_ASC32X16

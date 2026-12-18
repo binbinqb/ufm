@@ -1,0 +1,22 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+choice 'toolchain'	" \
+	IAR	CONFIG_IAR \
+	UV5	CONFIG_UV5 \
+	GCC	CONFIG_GCC \
+" IAR
+
+choice 'target type'	" \
+	bin	CONFIG_TARGET_BIN \
+	hex	CONFIG_TARGET_HEX \
+	lib	CONFIG_TARGET_LIB \
+" bin
+
+bool 'with assert check' CONFIG_DEBUG y
+hex "stack size(hex)" CONFIG_STACK_SIZE 800
+hex "heap size(hex)" CONFIG_HEAP_SIZE 1000
+int "sys_line buf size" CONFIG_SYS_LINE_SIZE 128

@@ -1,0 +1,55 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+#common config options
+bool "uart Parity/Bits/.. Support" CONFIG_UART_PARITY
+bool "uart LIN support" CONFIG_UART_WITH_LIN
+bool "cmd - 'uart' support" CONFIG_UART_CMD
+if [ "$CONFIG_UART_WITH_LIN" = "y" ]; then
+	bool "cmd - 'uart' with lin support" CONFIG_UART_CMD_WITH_LIN
+	bool "cmd - 'jlin' support" CONFIG_UART_CMD_JLIN
+fi
+
+bool 'uart0 driver' CONFIG_DRIVER_UART0 n
+if [ "$CONFIG_DRIVER_UART0" = "y"]; then
+	int 'uart0 txfifo size' CONFIG_UART0_TXFIFO_SZ 0
+	int 'uart0 rxfifo size' CONFIG_UART0_RXFIFO_SZ 64
+fi
+bool 'uart1 driver' CONFIG_DRIVER_UART1 n
+if [ "$CONFIG_DRIVER_UART1" = "y"]; then
+	int 'uart1 txfifo size' CONFIG_UART1_TXFIFO_SZ 0
+	int 'uart1 rxfifo size' CONFIG_UART1_RXFIFO_SZ 64
+fi
+bool 'uart2 driver' CONFIG_DRIVER_UART2 n
+if [ "$CONFIG_DRIVER_UART2" = "y"]; then
+	int 'uart2 txfifo size' CONFIG_UART2_TXFIFO_SZ 0
+	int 'uart2 rxfifo size' CONFIG_UART2_RXFIFO_SZ 64
+fi
+bool 'uart3 driver' CONFIG_DRIVER_UART3 n
+if [ "$CONFIG_DRIVER_UART3" = "y"]; then
+	int 'uart3 txfifo size' CONFIG_UART3_TXFIFO_SZ 0
+	int 'uart3 rxfifo size' CONFIG_UART3_RXFIFO_SZ 64
+fi
+bool 'uart4 driver' CONFIG_DRIVER_UART4 n
+if [ "$CONFIG_DRIVER_UART4" = "y"]; then
+	int 'uart4 txfifo size' CONFIG_UART4_TXFIFO_SZ 0
+	int 'uart4 rxfifo size' CONFIG_UART4_RXFIFO_SZ 64
+fi
+bool 'uart5 driver' CONFIG_DRIVER_UART5 n
+if [ "$CONFIG_DRIVER_UART5" = "y"]; then
+	int 'uart5 txfifo size' CONFIG_UART5_TXFIFO_SZ 0
+	int 'uart5 rxfifo size' CONFIG_UART5_RXFIFO_SZ 64
+fi
+bool 'uart6 driver' CONFIG_DRIVER_UART6 n
+if [ "$CONFIG_DRIVER_UART6" = "y"]; then
+	int 'uart6 txfifo size' CONFIG_UART6_TXFIFO_SZ 0
+	int 'uart6 rxfifo size' CONFIG_UART6_RXFIFO_SZ 64
+fi
+bool 'uart7 driver' CONFIG_DRIVER_UART7 n
+if [ "$CONFIG_DRIVER_UART7" = "y"]; then
+	int 'uart7 txfifo size' CONFIG_UART7_TXFIFO_SZ 0
+	int 'uart7 rxfifo size' CONFIG_UART7_RXFIFO_SZ 64
+fi

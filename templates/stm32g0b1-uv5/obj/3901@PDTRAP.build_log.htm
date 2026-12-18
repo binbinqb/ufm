@@ -1,0 +1,535 @@
+<html>
+<body>
+<pre>
+<h1>µVision Build Log</h1>
+<h2>Tool Versions:</h2>
+IDE-Version: ¦ÌVision V5.25.2.0
+Copyright (C) 2018 ARM Ltd and ARM Germany GmbH. All rights reserved.
+License Information: 11 admin, 1, LIC=X96CK-ZG76E-NN8AF-63J3K-Q96M8-BQGF9
+ 
+Tool Versions:
+Toolchain:       MDK-ARM Plus  Version: 5.25.2.0
+Toolchain Path:  C:\Keil_v5\ARM\ARMCC\Bin
+C Compiler:      Armcc.exe V5.06 update 6 (build 750)
+Assembler:       Armasm.exe V5.06 update 6 (build 750)
+Linker/Locator:  ArmLink.exe V5.06 update 6 (build 750)
+Library Manager: ArmAr.exe V5.06 update 6 (build 750)
+Hex Converter:   FromElf.exe V5.06 update 6 (build 750)
+CPU DLL:         SARMCM3.DLL V5.25.2.0
+Dialog DLL:      DARMCM1.DLL V1.19.1.0 
+<h2>Project:</h2>
+G:\ulp\ulp8\templates\stm32g0b1-uv5\Project.uvprojx
+Project File Date:  07/09/2025
+
+<h2>Output:</h2>
+*** Using Compiler 'V5.06 update 6 (build 750)', folder: 'C:\Keil_v5\ARM\ARMCC\Bin'
+Build target 'PDTRAP'
+Before Build - User command #1: py -3 ../scripts/prebuild.py
+C:\Users\admin\AppData\Local\Programs\Python\Python312\python.exe: can't open file 'G:\\ulp\\ulp8\\templates\\scripts\\prebuild.py': [Errno 2] No such file or directory
+assembling startup_stm32g0b1xx.s...
+compiling time_stm32g.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/time_stm32g.c: 0 warnings, 1 error
+compiling led.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/led.c: 0 warnings, 1 error
+compiling console.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/console.c: 0 warnings, 1 error
+compiling console_fifo.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/console_fifo.c: 0 warnings, 1 error
+compiling stm32g0xx_uart1.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/uart/stm32g0xx_uart1.c: 0 warnings, 1 error
+compiling system_stm32g0xx.c...
+compiling uart_cmd.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/uart/uart_cmd.c: 0 warnings, 1 error
+compiling spi2_stm32l4xx.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/spi/spi2_stm32l4xx.c: 0 warnings, 1 error
+compiling stm32g0xx_can1.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/can/stm32g0xx_can1.c: 0 warnings, 1 error
+compiling can_cmd.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/can/can_cmd.c: 0 warnings, 1 error
+compiling stm32g0xx_pwm3.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/pwm/stm32g0xx_pwm3.c: 0 warnings, 1 error
+compiling flash_stm32g0.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/flash/flash_stm32g0.c: 0 warnings, 1 error
+compiling nvm.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/flash/nvm.c: 0 warnings, 1 error
+compiling gpio_ulp.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/gpio/gpio_ulp.c: 0 warnings, 1 error
+compiling gpio_stm32g0.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/gpio/gpio_stm32g0.c: 0 warnings, 1 error
+compiling adc_cmd.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/adc/adc_cmd.c: 0 warnings, 1 error
+compiling adc_scope.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/adc/adc_scope.c: 0 warnings, 1 error
+compiling adc0_stm32g0xx.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/adc/adc0_stm32g0xx.c: 0 warnings, 1 error
+compiling dac_cmd.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/dac/dac_cmd.c: 0 warnings, 1 error
+compiling lcd.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/lcd/lcd.c: 0 warnings, 1 error
+compiling stm32g0xx_dac0.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/dac/stm32g0xx_dac0.c: 0 warnings, 1 error
+compiling lcd_cmd.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/lcd/lcd_cmd.c: 0 warnings, 1 error
+compiling st7735s.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/lcd/st7735s.c: 0 warnings, 1 error
+compiling ucpd.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/ucpd/ucpd.c: 0 warnings, 1 error
+compiling ucpd_cmd.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/ucpd/ucpd_cmd.c: 0 warnings, 1 error
+compiling ucpd_trap.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/ucpd/ucpd_trap.c: 0 warnings, 1 error
+compiling stm32gx_ucpd1.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/drivers/ucpd/stm32gx_ucpd1.c: 0 warnings, 1 error
+compiling redirect.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/lib/uv5/redirect.c: 0 warnings, 1 error
+compiling ulib.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/lib/common/ulib.c: 0 warnings, 1 error
+compiling geometry.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/lib/common/geometry.c: 0 warnings, 1 error
+compiling bitops.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/lib/common/bitops.c: 0 warnings, 1 error
+compiling circbuf.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/lib/common/circbuf.c: 0 warnings, 1 error
+compiling font.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/lib/common/font.c: 0 warnings, 1 error
+compiling font_asc16x08.c...
+compiling cJSON.c...
+../src/lib/common/cJSON.c(1894): warning:  #2803-D: unrecognized GCC pragma
+      #pragma GCC diagnostic push
+../src/lib/common/cJSON.c(1897): warning:  #2803-D: unrecognized GCC pragma
+  #pragma GCC diagnostic ignored "-Wcast-qual"
+../src/lib/common/cJSON.c(1905): warning:  #2803-D: unrecognized GCC pragma
+      #pragma GCC diagnostic pop
+../src/lib/common/cJSON.c: 3 warnings, 0 errors
+compiling font_asc20x10.c...
+compiling font_asc24x12.c...
+compiling font_asc28x14.c...
+compiling font_asc32x16.c...
+compiling sys.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/lib/sys/sys.c: 0 warnings, 1 error
+compiling sys_timer.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/lib/sys/sys_timer.c: 0 warnings, 1 error
+compiling sys_stm32g0xx.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/lib/sys/sys_stm32g0xx.c: 0 warnings, 1 error
+compiling shell.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/lib/shell/shell.c: 0 warnings, 1 error
+compiling history.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/lib/shell/history.c: 0 warnings, 1 error
+compiling cmd.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/lib/shell/cmd.c: 0 warnings, 1 error
+compiling pdtrap.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/tasks/usbhub/pdtrap/pdtrap.c: 0 warnings, 1 error
+compiling pdtrap_bsp.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/tasks/usbhub/pdtrap/pdtrap_bsp.c: 0 warnings, 1 error
+compiling pdtrap_can.c...
+..\src\include\ulp/console_fifo.h(50): error:  #5: cannot open source input file "lwip/tcp.h": No such file or directory
+  #include "lwip/tcp.h"
+../src/tasks/usbhub/pdtrap/pdtrap_can.c: 0 warnings, 1 error
+compiling stm32g0xx_hal.c...
+compiling stm32g0xx_hal_adc_ex.c...
+compiling stm32g0xx_hal_adc.c...
+compiling stm32g0xx_hal_cec.c...
+compiling stm32g0xx_hal_comp.c...
+compiling stm32g0xx_hal_cortex.c...
+compiling stm32g0xx_hal_cryp.c...
+compiling stm32g0xx_hal_crc_ex.c...
+compiling stm32g0xx_hal_crc.c...
+compiling stm32g0xx_hal_dac_ex.c...
+compiling stm32g0xx_hal_cryp_ex.c...
+compiling stm32g0xx_hal_dac.c...
+compiling stm32g0xx_hal_dma_ex.c...
+compiling stm32g0xx_hal_exti.c...
+compiling stm32g0xx_hal_dma.c...
+compiling stm32g0xx_hal_flash.c...
+compiling stm32g0xx_hal_flash_ex.c...
+compiling stm32g0xx_hal_fdcan.c...
+compiling stm32g0xx_hal_gpio.c...
+compiling stm32g0xx_hal_hcd.c...
+compiling stm32g0xx_hal_i2c.c...
+compiling stm32g0xx_hal_i2c_ex.c...
+compiling stm32g0xx_hal_i2s.c...
+compiling stm32g0xx_hal_irda.c...
+compiling stm32g0xx_hal_iwdg.c...
+compiling stm32g0xx_hal_lptim.c...
+compiling stm32g0xx_hal_pcd.c...
+compiling stm32g0xx_hal_pcd_ex.c...
+compiling stm32g0xx_hal_pwr.c...
+compiling stm32g0xx_hal_pwr_ex.c...
+compiling stm32g0xx_hal_rng.c...
+compiling stm32g0xx_hal_rcc.c...
+compiling stm32g0xx_hal_rcc_ex.c...
+compiling stm32g0xx_hal_rtc.c...
+compiling stm32g0xx_hal_rtc_ex.c...
+compiling stm32g0xx_hal_smartcard.c...
+compiling stm32g0xx_hal_smartcard_ex.c...
+compiling stm32g0xx_hal_smbus.c...
+compiling stm32g0xx_hal_spi.c...
+compiling stm32g0xx_hal_spi_ex.c...
+compiling stm32g0xx_hal_tim_ex.c...
+compiling stm32g0xx_hal_tim.c...
+compiling stm32g0xx_hal_uart_ex.c...
+compiling stm32g0xx_hal_uart.c...
+compiling stm32g0xx_hal_usart.c...
+compiling stm32g0xx_ll_adc.c...
+compiling stm32g0xx_ll_comp.c...
+compiling stm32g0xx_ll_crc.c...
+compiling stm32g0xx_ll_crs.c...
+compiling stm32g0xx_ll_dac.c...
+compiling stm32g0xx_ll_dma.c...
+compiling stm32g0xx_ll_exti.c...
+compiling stm32g0xx_ll_gpio.c...
+compiling stm32g0xx_ll_i2c.c...
+compiling stm32g0xx_ll_lptim.c...
+compiling stm32g0xx_ll_lpuart.c...
+compiling stm32g0xx_ll_pwr.c...
+compiling stm32g0xx_ll_rcc.c...
+compiling stm32g0xx_ll_rng.c...
+compiling stm32g0xx_ll_rtc.c...
+compiling stm32g0xx_ll_spi.c...
+compiling stm32g0xx_ll_tim.c...
+compiling stm32g0xx_hal_wwdg.c...
+compiling stm32g0xx_hal_usart_ex.c...
+compiling stm32g0xx_ll_ucpd.c...
+compiling stm32g0xx_ll_usart.c...
+compiling stm32g0xx_ll_utils.c...
+compiling stm32g0xx_ll_usb.c...
+".\obj\3901@PDTRAP.axf" - 41 Error(s), 3 Warning(s).
+
+<h2>Software Packages used:</h2>
+
+Package Vendor: ARM
+                http://www.keil.com/pack/ARM.CMSIS.5.3.0.pack
+                ARM.CMSIS.5.3.0
+                CMSIS (Cortex Microcontroller Software Interface Standard)
+   * Component: CORE Version: 5.1.1
+
+Package Vendor: Keil
+                http://www.keil.com/pack/Keil.STM32G0xx_DFP.1.3.0.pack
+                Keil.STM32G0xx_DFP.1.3.0
+                STMicroelectronics STM32G0 Series Device Support
+   * Component: ADC Version: 1.4.0
+   * Component: CEC Version: 1.4.0
+   * Component: COMP Version: 1.4.0
+   * Component: CRC Version: 1.4.0
+   * Component: CRYP Version: 1.4.0
+   * Component: Common Version: 1.4.0
+   * Component: Cortex Version: 1.4.0
+   * Component: DAC Version: 1.4.0
+   * Component: DMA Version: 1.4.0
+   * Component: EXTI Version: 1.4.0
+   * Component: FDCAN Version: 1.4.0
+   * Component: Flash Version: 1.4.0
+   * Component: GPIO Version: 1.4.0
+   * Component: HCD Version: 1.4.0
+   * Component: I2C Version: 1.4.0
+   * Component: I2S Version: 1.4.0
+   * Component: IRDA Version: 1.4.0
+   * Component: IWDG Version: 1.4.0
+   * Component: LPTIM Version: 1.4.0
+   * Component: PCD Version: 1.4.0
+   * Component: PWR Version: 1.4.0
+   * Component: RCC Version: 1.4.0
+   * Component: RNG Version: 1.4.0
+   * Component: RTC Version: 1.4.0
+   * Component: SMBUS Version: 1.4.0
+   * Component: SPI Version: 1.4.0
+   * Component: Smartcard Version: 1.4.0
+   * Component: TIM Version: 1.4.0
+   * Component: UART Version: 1.4.0
+   * Component: USART Version: 1.4.0
+   * Component: WWDG Version: 1.4.0
+   * Component: ADC Version: 1.4.0
+   * Component: COMP Version: 1.4.0
+   * Component: CRC Version: 1.4.0
+   * Component: CRS Version: 1.4.0
+   * Component: Common Version: 1.4.0
+   * Component: DAC Version: 1.4.0
+   * Component: DMA Version: 1.4.0
+   * Component: EXTI Version: 1.4.0
+   * Component: GPIO Version: 1.4.0
+   * Component: I2C Version: 1.4.0
+   * Component: LPTIM Version: 1.4.0
+   * Component: LPUART Version: 1.4.0
+   * Component: PWR Version: 1.4.0
+   * Component: RCC Version: 1.4.0
+   * Component: RNG Version: 1.4.0
+   * Component: RTC Version: 1.4.0
+   * Component: SPI Version: 1.4.0
+   * Component: TIM Version: 1.4.0
+   * Component: UCPD Version: 1.4.0
+   * Component: USART Version: 1.4.0
+   * Component: USB Version: 1.4.0
+   * Component: UTILS Version: 1.4.0
+
+<h2>Collection of Component include folders:</h2>
+  .\RTE\_PDTRAP
+  C:\Keil_v5\ARM\PACK\ARM\CMSIS\5.3.0\CMSIS\Include
+  C:\Keil_v5\ARM\PACK\Keil\STM32G0xx_DFP\1.3.0\Drivers\CMSIS\Device\ST\STM32G0xx\Include
+  C:\Keil_v5\ARM\PACK\Keil\STM32G0xx_DFP\1.3.0\Drivers\STM32G0xx_HAL_Driver\Inc
+  C:\Keil_v5\ARM\PACK\Keil\STM32G0xx_DFP\1.3.0\Drivers\STM32G0xx_HAL_Driver\Inc\Legacy
+
+<h2>Collection of Component Files used:</h2>
+
+   * Component: ARM::CMSIS:CORE:5.1.1
+
+   * Component: Keil::Device:STM32Cube HAL:ADC:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_adc.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_adc_ex.c
+
+   * Component: Keil::Device:STM32Cube HAL:CEC:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_cec.c
+
+   * Component: Keil::Device:STM32Cube HAL:COMP:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_comp.c
+
+   * Component: Keil::Device:STM32Cube HAL:CRC:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_crc.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_crc_ex.c
+
+   * Component: Keil::Device:STM32Cube HAL:CRYP:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_cryp.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_cryp_ex.c
+
+   * Component: Keil::Device:STM32Cube HAL:Common:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal.c
+      Include file:  Drivers\STM32G0xx_HAL_Driver\Inc\stm32g0xx_hal.h
+
+   * Component: Keil::Device:STM32Cube HAL:Cortex:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_cortex.c
+
+   * Component: Keil::Device:STM32Cube HAL:DAC:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_dac.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_dac_ex.c
+
+   * Component: Keil::Device:STM32Cube HAL:DMA:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_dma_ex.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_dma.c
+
+   * Component: Keil::Device:STM32Cube HAL:EXTI:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_exti.c
+
+   * Component: Keil::Device:STM32Cube HAL:FDCAN:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_fdcan.c
+
+   * Component: Keil::Device:STM32Cube HAL:Flash:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_flash.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_flash_ex.c
+
+   * Component: Keil::Device:STM32Cube HAL:GPIO:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_gpio.c
+
+   * Component: Keil::Device:STM32Cube HAL:HCD:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_hcd.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_usb.c
+
+   * Component: Keil::Device:STM32Cube HAL:I2C:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_i2c.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_i2c_ex.c
+
+   * Component: Keil::Device:STM32Cube HAL:I2S:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_i2s.c
+
+   * Component: Keil::Device:STM32Cube HAL:IRDA:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_irda.c
+
+   * Component: Keil::Device:STM32Cube HAL:IWDG:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_iwdg.c
+
+   * Component: Keil::Device:STM32Cube HAL:LPTIM:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_lptim.c
+
+   * Component: Keil::Device:STM32Cube HAL:PCD:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_pcd.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_pcd_ex.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_usb.c
+
+   * Component: Keil::Device:STM32Cube HAL:PWR:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_pwr_ex.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_pwr.c
+
+   * Component: Keil::Device:STM32Cube HAL:RCC:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_rcc.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_rcc_ex.c
+
+   * Component: Keil::Device:STM32Cube HAL:RNG:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_rng.c
+
+   * Component: Keil::Device:STM32Cube HAL:RTC:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_rtc.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_rtc_ex.c
+
+   * Component: Keil::Device:STM32Cube HAL:SMBUS:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_smbus.c
+
+   * Component: Keil::Device:STM32Cube HAL:SPI:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_spi_ex.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_spi.c
+
+   * Component: Keil::Device:STM32Cube HAL:Smartcard:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_smartcard.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_smartcard_ex.c
+
+   * Component: Keil::Device:STM32Cube HAL:TIM:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_tim.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_tim_ex.c
+
+   * Component: Keil::Device:STM32Cube HAL:UART:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_uart.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_uart_ex.c
+
+   * Component: Keil::Device:STM32Cube HAL:USART:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_usart.c
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_usart_ex.c
+
+   * Component: Keil::Device:STM32Cube HAL:WWDG:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_hal_wwdg.c
+
+   * Component: Keil::Device:STM32Cube LL:ADC:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_adc.c
+
+   * Component: Keil::Device:STM32Cube LL:COMP:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_comp.c
+
+   * Component: Keil::Device:STM32Cube LL:CRC:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_crc.c
+
+   * Component: Keil::Device:STM32Cube LL:CRS:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_crs.c
+
+   * Component: Keil::Device:STM32Cube LL:Common:1.4.0
+
+   * Component: Keil::Device:STM32Cube LL:DAC:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_dac.c
+
+   * Component: Keil::Device:STM32Cube LL:DMA:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_dma.c
+
+   * Component: Keil::Device:STM32Cube LL:EXTI:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_exti.c
+
+   * Component: Keil::Device:STM32Cube LL:GPIO:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_gpio.c
+
+   * Component: Keil::Device:STM32Cube LL:I2C:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_i2c.c
+
+   * Component: Keil::Device:STM32Cube LL:LPTIM:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_lptim.c
+
+   * Component: Keil::Device:STM32Cube LL:LPUART:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_lpuart.c
+
+   * Component: Keil::Device:STM32Cube LL:PWR:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_pwr.c
+
+   * Component: Keil::Device:STM32Cube LL:RCC:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_rcc.c
+
+   * Component: Keil::Device:STM32Cube LL:RNG:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_rng.c
+
+   * Component: Keil::Device:STM32Cube LL:RTC:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_rtc.c
+
+   * Component: Keil::Device:STM32Cube LL:SPI:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_spi.c
+
+   * Component: Keil::Device:STM32Cube LL:TIM:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_tim.c
+
+   * Component: Keil::Device:STM32Cube LL:UCPD:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_ucpd.c
+
+   * Component: Keil::Device:STM32Cube LL:USART:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_usart.c
+
+   * Component: Keil::Device:STM32Cube LL:USB:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_usb.c
+
+   * Component: Keil::Device:STM32Cube LL:UTILS:1.4.0
+      Source file:   Drivers\STM32G0xx_HAL_Driver\Src\stm32g0xx_ll_utils.c
+Target not created.
+Build Time Elapsed:  00:01:53
+</pre>
+</body>
+</html>

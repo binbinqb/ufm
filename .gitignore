@@ -1,0 +1,42 @@
+#
+# NOTE! Don't add files that are generated in specific
+# subdirectories here. Add them in the ".gitignore" file
+# in that subdirectory instead.
+#
+# Normal rules
+#
+
+*.rej
+*.orig
+*.a
+*.o
+*.exe
+*~
+*.swp
+*.patch
+*.dep
+.*
+version.h
+
+#debug files
+*.gdbinit
+
+#target files
+*.elf
+*.bin
+make.env
+
+#ewarm files
+build/*
+projects/*
+export-src/*
+*.pyc
+config.help
+
+#config
+.config
+.config.old
+autoconfig.h
+main.tk
+lconfig.tk
+

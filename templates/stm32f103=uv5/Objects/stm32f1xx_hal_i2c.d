@@ -1,0 +1,11 @@
+.\objects\stm32f1xx_hal_i2c.o: ..\src\cpu\stm32f10x\STM32F1xx_HAL_Driver\Src\stm32f1xx_hal_i2c.c
+.\objects\stm32f1xx_hal_i2c.o: ..\src\cpu\stm32f10x\STM32F1xx_HAL_Driver\Inc\stm32f1xx_hal.h
+.\objects\stm32f1xx_hal_i2c.o: ..\src\cpu\stm32f10x\cubemx\stm32f1xx_hal_conf.h
+.\objects\stm32f1xx_hal_i2c.o: ..\src\include\ulp/config.h
+.\objects\stm32f1xx_hal_i2c.o: ..\src\cpu\stm32f10x\STM32F1xx_HAL_Driver\Inc\stm32f1xx_hal_rcc.h
+.\objects\stm32f1xx_hal_i2c.o: ..\src\cpu\stm32f10x\STM32F1xx_HAL_Driver\Inc\stm32f1xx_hal_def.h
+.\objects\stm32f1xx_hal_i2c.o: ..\src\cpu\stm32f10x\CMSIS\Device\ST\Include\stm32f1xx.h
+.\objects\stm32f1xx_hal_i2c.o: ..\src\cpu\stm32f10x\CMSIS\Device\ST\Include\stm32f103xb.h
+.\objects\stm32f1xx_hal_i2c.o: ..\src\cpu\stm32f10x\CMSIS\Device\ST\Include\core_cm3.h
+.\objects\stm32f1xx_hal_i2c.o: C:\Keil_v5\ARM\ARMCC\Bin\..\include\stdint.h
+.\objects\stm32f1xx_hal_i2c.o: ..\src\cpu\stm32f10x\CMSIS\Device\ST\Include\cmsis_version.h

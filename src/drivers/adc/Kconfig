@@ -1,0 +1,18 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2021
+#
+
+bool "with adc0" CONFIG_DRIVER_ADC0
+bool "with adc1" CONFIG_DRIVER_ADC1
+if [ "$CONFIG_CPU_CVM0146" = "y" ]; then
+	if [ "$CONFIG_DRIVER_ADC0" = "y" ]; then
+		bool "ADC0 continuous scan (eDMA channel 0)" CONFIG_ADC0_DMA
+	fi
+	if [ "$CONFIG_DRIVER_ADC1" = "y" ]; then
+		bool "ADC1 continuous scan (eDMA channel 1)" CONFIG_ADC1_DMA
+	fi
+fi
+bool "with adc cmd" CONFIG_ADC_CMD
+bool "with adc scope" CONFIG_ADC_SCOPE

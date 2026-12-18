@@ -1,0 +1,33 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+bool 'spi0 driver' CONFIG_DRIVER_SPI0 n
+bool 'spi1 driver' CONFIG_DRIVER_SPI1 n
+bool 'spi2 driver' CONFIG_DRIVER_SPI2 n
+bool 'spi3 driver' CONFIG_DRIVER_SPI3 n
+bool 'spi4 driver' CONFIG_DRIVER_SPI4 n
+
+bool "enable spi dma support" CONFIG_SPI_DMA
+
+comment "↓↓↓CHIPS↓↓↓"
+bool "chip 74hct595 (shift register)" CONFIG_DRIVER_74HCT595
+bool "chip mbi5025 (shift register)" CONFIG_DRIVER_MBI5025
+bool "chip mcp23s17 (io expander)" CONFIG_DRIVER_MCP23S17
+bool "chip TM770x (16/24BIT ΣΔ ADC)" CONFIG_DRIVER_TM770X
+bool "chip NRF24L01+(wireless 2.4G)" CONFIG_DRIVER_NRF24
+bool "chip LISxDH(MEMS inertial sensor)" CONFIG_DRIVER_LISxDH
+bool "chip WS2812C(24bit true color led)" CONFIG_DRIVER_WS2812
+
+#09MHZ/18MHZ for MCU@72MHZ
+#12MHZ for MCU@64MHZ/48MHZ
+if [ "$CONFIG_DRIVER_WS2812" = "y"]; then
+	choice 'WS2812C CLK_MHZ'	" \
+		09MHZ@MCU72MHZ			CONFIG_WS2812_09MHZ \
+		18MHZ@MCU72MHZ			CONFIG_WS2812_18MHZ \
+		18MHZ@MCU72MHZ			CONFIG_WS2812_18MHZ \
+		12MHZ@MCU48MHZ			CONFIG_WS2812_12MHZ \
+	" 12MHZ@MCU48MHZ
+fi

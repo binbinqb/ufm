@@ -1,0 +1,115 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+if [ "$CONFIG_CPU_CVM0146" = "y" ]; then
+	source src/drivers/crc/Kconfig
+fi
+int 'watchdog interval(mS)' CONFIG_IWDG_INTERVAL 0
+bool 'led_red = sys_ecode ? y : n' CONFIG_LED_SYS_ECODE y
+bool 'console driver' CONFIG_DRIVER_CONSOLE y
+if [ "$CONFIG_DRIVER_CONSOLE" = "y" ]; then
+	choice 'default console select'	" \
+		NONE	CONFIG_CONSOLE_NONE \
+		UART0	CONFIG_CONSOLE_UART0 \
+		UART1	CONFIG_CONSOLE_UART1 \
+		UART2	CONFIG_CONSOLE_UART2 \
+	" UART1
+
+	if [ "$CONFIG_CONSOLE_UART0" = "y"]; then
+		define_bool CONFIG_DRIVER_UART0 y
+	fi
+	if [ "$CONFIG_CONSOLE_UART1" = "y"]; then
+		define_bool CONFIG_DRIVER_UART1 y
+	fi
+	if [ "$CONFIG_CONSOLE_UART2" = "y"]; then
+		define_bool CONFIG_DRIVER_UART2 y
+	fi
+
+	bool "multiple console support" CONFIG_CONSOLE_MULTI
+	if [ "$CONFIG_CONSOLE_MULTI" = "y" ]; then
+		bool "default console to last active" CONFIG_CONSOLE_LAST_ACTIVE n
+		bool "console bridge support" CONFIG_CONSOLE_BRIDGE n
+		bool "virtual fifo console support" CONFIG_CONSOLE_FIFO n
+		if [ "$CONFIG_CONSOLE_FIFO" = "y" ]; then
+			bool "virtual fifo console - net" CONFIG_CONSOLE_NET n
+			bool "virtual fifo console - can" CONFIG_CONSOLE_CAN n
+		fi
+	fi
+	int 'default console baudrate' CONFIG_CONSOLE_BAUD 115200
+fi
+
+bool 'gpio driver' CONFIG_DRIVER_GPIO y
+if [ "$CONFIG_DRIVER_GPIO" = "y" ]; then
+	bool 'dummy gpio extension driver' CONFIG_GPIO_DUMMY
+	bool 'jtag pins used as GPIO' CONFIG_GPIO_JTAG
+	bool 'mcp23s gpio extension driver' CONFIG_GPIO_MCP
+	bool 'hc595 gpio extension driver' CONFIG_GPIO_HC595
+	bool 'mbi502x gpio extension driver' CONFIG_GPIO_MBI
+	bool 'pca955x gpio extension driver' CONFIG_GPIO_PCA955X
+fi
+
+if [ "$CONFIG_GPIO_PCA955X" = "y" ]; then
+	int 'pca955x gpio extension chips max' CONFIG_GPIO_PCA955X_MAX 4
+	bool 'pca955x gpio extension use irq' CONFIG_GPIO_PCA955X_IRQ
+fi
+
+bool 'rtc driver' CONFIG_DRIVER_RTC n
+bool 'temperature sensor - ds18b20' CONFIG_DRIVER_DS18B20 n
+
+mainmenu_option next_comment
+  comment 'uart'
+  source src/drivers/uart/Kconfig
+endmenu
+
+mainmenu_option next_comment
+  comment 'spi'
+  source src/drivers/spi/Kconfig
+endmenu
+
+mainmenu_option next_comment
+  comment 'i2c'
+  source src/drivers/i2c/Kconfig
+endmenu
+
+mainmenu_option next_comment
+  comment 'can'
+  source src/drivers/can/Kconfig
+endmenu
+
+mainmenu_option next_comment
+	comment 'flash config'
+	source src/drivers/flash/Kconfig
+endmenu
+
+mainmenu_option next_comment
+	comment 'pwm config'
+	source src/drivers/pwm/Kconfig
+endmenu
+
+mainmenu_option next_comment
+	comment 'adc config'
+	source src/drivers/adc/Kconfig
+endmenu
+
+mainmenu_option next_comment
+	comment 'dac config'
+	source src/drivers/dac/Kconfig
+endmenu
+
+mainmenu_option next_comment
+	comment 'lcd/oled config'
+	source src/drivers/lcd/Kconfig
+endmenu
+
+mainmenu_option next_comment
+	comment 'mac config'
+	source src/drivers/mac/Kconfig
+endmenu
+
+mainmenu_option next_comment
+	comment 'ucpd config'
+	source src/drivers/ucpd/Kconfig
+endmenu

@@ -1,0 +1,34 @@
+#!/bin/bash
+# /boot/hpsub/hpsub
+
+### BEGIN INIT INFO
+# Provides: www.ulicar.com
+### END INIT INFO
+
+#echo "hello world#####" > /boot/hpsub/hpsub.log
+#echo $@ > /boot/hpsub/hpsub.log
+
+case "$1" in
+	start)
+		echo `date` ": Starting player"
+		/boot/hpsub/app/player stop
+		sudo rm -rf /home/pi/player.log
+		sudo -u pi python /boot/hpsub/app/player.py > /home/pi/player.log &
+        ;;
+	restart)
+		/boot/hpsub/app/player stop
+		/boot/hpsub/app/player start
+		;;
+	stop)
+		echo "Stopping player"
+		PID=$(ps aux | grep -m 1 'app/player.py' | awk '{ print $2 }')
+		echo pid@player.py = $PID
+		sudo kill $PID
+		sudo kill -9 $PID
+		PID=$(ps aux | grep -m 1 'app/player.py' | awk '{ print $2 }')
+		echo pid@player.py = $PID
+		sudo kill $PID
+		sudo kill -9 $PID
+		;;
+esac
+exit 0

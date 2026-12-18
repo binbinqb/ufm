@@ -1,0 +1,13 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+choice 'tasks configuration'	" \
+	PDTRAP            CONFIG_TASK_PDTRAP \
+	PDPLC             CONFIG_TASK_PDPLC \
+	PDPLC_AUX         CONFIG_TASK_PDPLC_AUX \
+	PDSIG             CONFIG_TASK_PDSIG \
+	PDIOX             CONFIG_TASK_PDIOX \
+" PDTRAP

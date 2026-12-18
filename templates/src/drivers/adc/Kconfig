@@ -1,0 +1,10 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2021
+#
+
+bool "with adc0" CONFIG_DRIVER_ADC0
+bool "with adc1" CONFIG_DRIVER_ADC1
+bool "with adc cmd" CONFIG_ADC_CMD
+bool "with adc scope" CONFIG_ADC_SCOPE

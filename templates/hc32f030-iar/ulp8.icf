@@ -1,0 +1,7 @@
+place in ROM_region   { section .shell.cmd };
+keep { section .shell.cmd };
+place in ROM_region   { section .gpio };
+keep { section .gpio };
+
+place in RAM_region   { section .nvm.ram };
+keep { section .nvm.ram };

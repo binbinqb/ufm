@@ -1,0 +1,426 @@
+{
+  "version": 1,
+  "model": "cvm0146_evb_signals.json",
+  "signals": [
+    {
+      "name": "load0_request",
+      "direction": "in",
+      "channel": 0,
+      "message": "EvbActuatorCmd",
+      "signal": "Load0Request"
+    },
+    {
+      "name": "load1_request",
+      "direction": "in",
+      "channel": 0,
+      "message": "EvbActuatorCmd",
+      "signal": "Load1Request"
+    },
+    {
+      "name": "load2_request",
+      "direction": "in",
+      "channel": 0,
+      "message": "EvbActuatorCmd",
+      "signal": "Load2Request"
+    },
+    {
+      "name": "outputs_enabled",
+      "direction": "in",
+      "channel": 0,
+      "message": "EvbActuatorCmd",
+      "signal": "OutputsEnabled"
+    },
+    {
+      "name": "cmd_counter",
+      "direction": "in",
+      "channel": 0,
+      "message": "EvbActuatorCmd",
+      "signal": "CmdCounter"
+    },
+    {
+      "name": "blink_period_ms",
+      "direction": "in",
+      "channel": 0,
+      "message": "EvbActuatorCmd",
+      "signal": "BlinkPeriodMs"
+    },
+    {
+      "name": "blink_on_ms",
+      "direction": "in",
+      "channel": 0,
+      "message": "EvbActuatorCmd",
+      "signal": "BlinkOnMs"
+    },
+    {
+      "name": "host_time_ms",
+      "direction": "in",
+      "channel": 0,
+      "message": "EvbTimeSync",
+      "signal": "HostTimeMs"
+    },
+    {
+      "name": "rgb_request_mode",
+      "direction": "in",
+      "channel": 0,
+      "message": "EvbRgbCmd",
+      "signal": "RgbMode"
+    },
+    {
+      "name": "rgb_request_red_pct",
+      "direction": "in",
+      "channel": 0,
+      "message": "EvbRgbCmd",
+      "signal": "RgbRedPct"
+    },
+    {
+      "name": "rgb_request_green_pct",
+      "direction": "in",
+      "channel": 0,
+      "message": "EvbRgbCmd",
+      "signal": "RgbGreenPct"
+    },
+    {
+      "name": "rgb_request_blue_pct",
+      "direction": "in",
+      "channel": 0,
+      "message": "EvbRgbCmd",
+      "signal": "RgbBluePct"
+    },
+    {
+      "name": "button_s2_pressed",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbDigitalInputs",
+      "signal": "ButtonS2Pressed"
+    },
+    {
+      "name": "button_s3_pressed",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbDigitalInputs",
+      "signal": "ButtonS3Pressed"
+    },
+    {
+      "name": "button_s4_pressed",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbDigitalInputs",
+      "signal": "ButtonS4Pressed"
+    },
+    {
+      "name": "any_button_pressed",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbDigitalInputs",
+      "signal": "AnyButtonPressed"
+    },
+    {
+      "name": "pot1_permille",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbAnalogInputs",
+      "signal": "Pot1Permille"
+    },
+    {
+      "name": "pot2_permille",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbAnalogInputs",
+      "signal": "Pot2Permille"
+    },
+    {
+      "name": "battery_voltage",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbAnalogInputs",
+      "signal": "BatteryVoltage"
+    },
+    {
+      "name": "analog_valid",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbAnalogInputs",
+      "signal": "AnalogValid"
+    },
+    {
+      "name": "accel_x_mg",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbAcceleration",
+      "signal": "AccelXMg"
+    },
+    {
+      "name": "accel_y_mg",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbAcceleration",
+      "signal": "AccelYMg"
+    },
+    {
+      "name": "accel_z_mg",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbAcceleration",
+      "signal": "AccelZMg"
+    },
+    {
+      "name": "accel_seq",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbAcceleration",
+      "signal": "AccelSeq"
+    },
+    {
+      "name": "accel_valid",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbAcceleration",
+      "signal": "AccelValid"
+    },
+    {
+      "name": "tester_alive_counter",
+      "direction": "in",
+      "channel": 1,
+      "message": "TesterHeartbeat",
+      "signal": "AliveCounter"
+    },
+    {
+      "name": "tester_authority",
+      "direction": "in",
+      "channel": 1,
+      "message": "TesterHeartbeat",
+      "signal": "Authority"
+    },
+    {
+      "name": "tester_test_mode",
+      "direction": "in",
+      "channel": 1,
+      "message": "TesterHeartbeat",
+      "signal": "TestMode"
+    },
+    {
+      "name": "config_seq",
+      "direction": "in",
+      "channel": 1,
+      "message": "EvbConfigCmd",
+      "signal": "ConfigSeq"
+    },
+    {
+      "name": "overcurrent_threshold_ma",
+      "direction": "in",
+      "channel": 1,
+      "message": "EvbConfigCmd",
+      "signal": "OvercurrentThresholdMa"
+    },
+    {
+      "name": "fault_debounce_ms",
+      "direction": "in",
+      "channel": 1,
+      "message": "EvbConfigCmd",
+      "signal": "FaultDebounceMs"
+    },
+    {
+      "name": "inrush_time_ms",
+      "direction": "in",
+      "channel": 1,
+      "message": "EvbConfigCmd",
+      "signal": "InrushTimeMs"
+    },
+    {
+      "name": "config_valid",
+      "direction": "in",
+      "channel": 1,
+      "message": "EvbConfigCmd",
+      "signal": "ConfigValid"
+    },
+    {
+      "name": "load0_state",
+      "direction": "out",
+      "channel": 0,
+      "message": "EvbActuatorState",
+      "signal": "Load0State"
+    },
+    {
+      "name": "load1_state",
+      "direction": "out",
+      "channel": 0,
+      "message": "EvbActuatorState",
+      "signal": "Load1State"
+    },
+    {
+      "name": "load2_state",
+      "direction": "out",
+      "channel": 0,
+      "message": "EvbActuatorState",
+      "signal": "Load2State"
+    },
+    {
+      "name": "state_counter",
+      "direction": "out",
+      "channel": 0,
+      "message": "EvbActuatorState",
+      "signal": "StateCounter"
+    },
+    {
+      "name": "load0_duty_pct",
+      "direction": "out",
+      "channel": 0,
+      "message": "EvbActuatorState",
+      "signal": "Load0DutyPct"
+    },
+    {
+      "name": "load1_duty_pct",
+      "direction": "out",
+      "channel": 0,
+      "message": "EvbActuatorState",
+      "signal": "Load1DutyPct"
+    },
+    {
+      "name": "load2_duty_pct",
+      "direction": "out",
+      "channel": 0,
+      "message": "EvbActuatorState",
+      "signal": "Load2DutyPct"
+    },
+    {
+      "name": "load0_current_ma",
+      "direction": "out",
+      "channel": 0,
+      "message": "EvbLoadCurrent",
+      "signal": "Load0CurrentMa"
+    },
+    {
+      "name": "load1_current_ma",
+      "direction": "out",
+      "channel": 0,
+      "message": "EvbLoadCurrent",
+      "signal": "Load1CurrentMa"
+    },
+    {
+      "name": "load2_current_ma",
+      "direction": "out",
+      "channel": 0,
+      "message": "EvbLoadCurrent",
+      "signal": "Load2CurrentMa"
+    },
+    {
+      "name": "current_validity",
+      "direction": "out",
+      "channel": 0,
+      "message": "EvbLoadCurrent",
+      "signal": "CurrentValidity"
+    },
+    {
+      "name": "current_counter",
+      "direction": "out",
+      "channel": 0,
+      "message": "EvbLoadCurrent",
+      "signal": "CurrentCounter"
+    },
+    {
+      "name": "led_red_on",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbLedStatus",
+      "signal": "LedRedOn"
+    },
+    {
+      "name": "led_green_on",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbLedStatus",
+      "signal": "LedGreenOn"
+    },
+    {
+      "name": "led_blue_on",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbLedStatus",
+      "signal": "LedBlueOn"
+    },
+    {
+      "name": "led_rgb_mode",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbLedStatus",
+      "signal": "RgbMode"
+    },
+    {
+      "name": "led_rgb_red_pct",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbLedStatus",
+      "signal": "RgbRedPct"
+    },
+    {
+      "name": "led_rgb_green_pct",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbLedStatus",
+      "signal": "RgbGreenPct"
+    },
+    {
+      "name": "led_rgb_blue_pct",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbLedStatus",
+      "signal": "RgbBluePct"
+    },
+    {
+      "name": "evb_alive_counter",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbHeartbeat",
+      "signal": "AliveCounter"
+    },
+    {
+      "name": "operating_mode",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbHeartbeat",
+      "signal": "OperatingMode"
+    },
+    {
+      "name": "fault_latched",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbHeartbeat",
+      "signal": "FaultLatched"
+    },
+    {
+      "name": "com_ready",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbHeartbeat",
+      "signal": "ComReady"
+    },
+    {
+      "name": "uptime_ms",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbUptime",
+      "signal": "UptimeMs"
+    },
+    {
+      "name": "boot_count",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbUptime",
+      "signal": "BootCount"
+    },
+    {
+      "name": "reset_reason",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbUptime",
+      "signal": "ResetReason"
+    },
+    {
+      "name": "build_number",
+      "direction": "out",
+      "channel": 1,
+      "message": "EvbUptime",
+      "signal": "BuildNumber"
+    }
+  ]
+}

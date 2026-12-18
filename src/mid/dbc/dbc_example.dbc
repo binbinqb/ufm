@@ -1,0 +1,22 @@
+VERSION "ULP8 CVM0146 bench v1"
+
+NS_ :
+
+BS_:
+
+BU_: Tester EVB
+
+BO_ 256 BenchRequest: 8 Tester
+ SG_ Voltage : 0|16@1+ (0.125,0) [0|100] "V" EVB
+ SG_ Temperature : 16|16@1- (0.25,0) [-100|200] "degC" EVB
+ SG_ Counter : 32|4@1+ (1,0) [0|15] "" EVB
+ SG_ Enabled : 36|1@1+ (1,0) [0|1] "" EVB
+ SG_ Tag : 55|16@0+ (1,0) [0|65535] "" EVB
+
+BO_ 384 BenchReply: 8 EVB
+ SG_ Tag : 0|16@1+ (1,0) [0|65535] "" Tester
+ SG_ Counter : 16|4@1+ (1,0) [0|15] "" Tester
+ SG_ Enabled : 20|1@1+ (1,0) [0|1] "" Tester
+ SG_ Bus : 21|1@1+ (1,0) [0|1] "" Tester
+ SG_ Temperature : 32|16@1+ (0.25,-100) [-100|200] "degC" Tester
+ SG_ Voltage : 55|16@0+ (0.0625,0) [0|100] "V" Tester

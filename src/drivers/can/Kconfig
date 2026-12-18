@@ -1,0 +1,26 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+bool "with CAN1" CONFIG_DRIVER_CAN1
+if [ "$CONFIG_DRIVER_CAN1" = "y" ]; then
+	int "rx fifo size" CONFIG_CAN1_RFSZ 0
+fi
+
+bool "with CAN2" CONFIG_DRIVER_CAN2
+if [ "$CONFIG_DRIVER_CAN2" = "y" ]; then
+	int "rx fifo size" CONFIG_CAN2_RFSZ 0
+fi
+
+if [ "$CONFIG_CPU_CVM0146" = "y" ]; then
+	bool "with CAN0" CONFIG_DRIVER_CAN0
+	bool "with CAN3" CONFIG_DRIVER_CAN3
+fi
+
+if [ "$CONFIG_CPU_CVM0146" = "y" ]; then
+	source src/mid/canif/Kconfig
+fi
+bool "with 'can' command" CONFIG_CAN_CMD
+bool "enable json cmd i/f" CONFIG_CMD_JCAN
+bool "can uds flow control auto ack" CONFIG_CAN_UDS_AA

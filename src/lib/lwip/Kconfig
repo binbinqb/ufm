@@ -1,0 +1,27 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+string "default ip_addr" CONFIG_LWIP_IP "192.168.31.200"
+string "default netmask" CONFIG_LWIP_NM "255.255.255.0"
+string "default gateway" CONFIG_LWIP_GW "192.168.31.1"
+bool "retrieve ip through dhcp" CONFIG_LWIP_DHCP n
+int "net console packet time(mS)" CONFIG_LWIP_NCPT 10
+
+bool "with IPV4 support" CONFIG_LWIP_IPV4 y
+bool "with IPV6 support" CONFIG_LWIP_IPV6 n
+int "max ethernet packet size(<1520)" CONFIG_LWIP_MAC_MTU 540
+int "heap size(used by mem_malloc())" CONFIG_LWIP_HEAP_SZ 2048
+int "pbuf pool size(nr of pbuf in pool)" CONFIG_LWIP_PBUF_POOL_SZ 16
+int "pbuf size" CONFIG_LWIP_PBUF_SZ 256
+int "max udp connections(nr of udp_pcb)" CONFIG_LWIP_UDP_NR 3
+int "max tcp connections(nr of tcp_pcb)" CONFIG_LWIP_TCP_NR 16
+
+if [ "$CONFIG_WITH_RTOS" = "y"]; then
+	bool "with socket like API support" CONFIG_LWIP_SOCKET y
+fi
+
+bool "with app - echo" CONFIG_NET_ECHO y
+bool "with app - ispnet" CONFIG_NET_ISPNET y

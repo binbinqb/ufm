@@ -1,0 +1,18 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+#common config options
+bool "with - debug command" CONFIG_UCPD_CMD
+bool "with - trap function" CONFIG_UCPD_TRAP
+
+bool 'ucpd1 driver' CONFIG_DRIVER_UCPD1 n
+if [ "$CONFIG_DRIVER_UCPD1" = "y"]; then
+	int 'ucpd1 rxfifo size(@dma)' CONFIG_UCPD1_RXFIFO_SZ 64
+fi
+bool 'ucpd2 driver' CONFIG_DRIVER_UCPD2 n
+if [ "$CONFIG_DRIVER_UCPD2" = "y"]; then
+	int 'ucpd2 rxfifo size(@dma)' CONFIG_UCPD2_RXFIFO_SZ 64
+fi

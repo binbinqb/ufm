@@ -1,0 +1,62 @@
+"""Compile independent application definitions and check transport compatibility."""
+import re
+
+
+def build_model(bindings, entries):
+    mapped = {s["name"]: s for s in entries}
+    rules = {s["name"]: s for s in bindings["signals"]}
+    signals, enums = [], []
+    for name, spec in bindings["_model"].items():
+        if not re.fullmatch("[a-z][a-z0-9_]*", name) or name == "count" or not isinstance(spec, dict):
+            raise ValueError(f"Invalid application signal {name}")
+        ctype = spec.get("type")
+        initial = spec.get("default", 0)
+        item = mapped.pop(name, {"name": name, "upper": name.upper(), "direction": "local"})
+        if ctype == "enum":
+            values = spec.get("values")
+            if (not isinstance(values, list) or not values or
+                    not all(isinstance(v, str) and re.fullmatch("[A-Z0-9_]+", v) for v in values)
+                    or len(set(values)) != len(values)):
+                raise ValueError(f"{name}: invalid enum")
+            ctype = f"app_{name}_t"
+            constants = [{"name": f"APP_{name.upper()}_{v}", "value": i} for i, v in enumerate(values)]
+            enums.append(dict(name=ctype, constants=constants))
+            low, high = 0, len(values)-1
+            if name in rules:
+                labels = [c["name"][len(name)+5:] for c in item.get("enum_constants", [])]
+                # Each element names the application value for this raw code.
+                codes = rules[name].get("raw_values", labels)
+                if (not labels or not isinstance(codes, list) or len(codes) != len(labels)
+                        or not all(v in values for v in codes)
+                        or (item["direction"] == "out" and sorted(codes) != sorted(values))):
+                    raise ValueError(f"{name}: incompatible raw_values")
+                if item["direction"] == "in":
+                    item["decode"] = [constants[values.index(v)]["name"] for v in codes]
+                else:
+                    item["encode"] = [codes.index(v) for v in values]
+        elif ctype in ("bool", "float"):
+            low, high = (0, 1) if ctype == "bool" else (-3.4e38, 3.4e38)
+        elif isinstance(ctype, str) and re.fullmatch("u?int(8|16|32|64)_t", ctype):
+            bits = int(re.search(r"\d+", ctype).group())
+            low = 0 if ctype.startswith("u") else -(1 << (bits-1))
+            high = low + (1 << bits) - 1
+        else:
+            raise ValueError(f"{name}: unsupported type {ctype}")
+        if item.get("type", ctype) != ctype:
+            raise ValueError(f"{name}: incompatible application and transport types")
+        if type(initial) is not int or not low <= initial <= high:
+            raise ValueError(f"{name}: invalid integer default")
+        item.update(type=ctype, initial=initial, limit=high if spec["type"] == "enum" else None)
+        item["guard"] = None
+        if item["direction"] == "out":
+            width = item["desc"]["length"]
+            if item["kind"] == "int" and width not in (32, 64):
+                if item["desc"]["signed"]:
+                    bound = 1 << (width - 1)
+                    item["guard"] = f"value < -{bound}LL || value >= {bound}LL"
+                else:
+                    item["guard"] = f"value >= {1 << width}ULL"
+        signals.append(item)
+    if mapped or not signals:
+        raise ValueError(f"Missing application definitions: {list(mapped)}")
+    return dict(signals=signals, enums=enums)

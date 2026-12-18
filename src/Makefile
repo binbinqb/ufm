@@ -1,0 +1,23 @@
+inc-y               += include/pt-1.4/
+obj-y				+= cpu/
+obj-y				+= drivers/
+obj-y				+= lib/
+obj-y				+= tasks/
+
+ifeq ($(CONFIG_CPU_CVM0146)$(CONFIG_DRIVER_FLASH)$(CONFIG_FLASH_NVM),yyy)
+	obj-y += mid/nvm/
+endif
+
+ifeq ($(CONFIG_CANIF),y)
+	inc-y += mid/canif/
+	obj-y += mid/canif/
+	obj-$(CONFIG_DBC) += mid/dbc/
+	obj-$(CONFIG_ISOTP) += mid/isotp/
+	obj-$(CONFIG_UDS) += mid/uds/
+endif
+
+#please call these macros in startup.S
+ifeq ($(CONFIG_UV5),y)
+	def-y += STACK_SIZE=0x$(CONFIG_STACK_SIZE)
+	def-y += HEAP_SIZE=0x$(CONFIG_HEAP_SIZE)
+endif

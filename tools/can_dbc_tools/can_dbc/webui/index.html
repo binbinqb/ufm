@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAN / DBC 工作台</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <h1>CAN / DBC 工作台</h1>
+      <div class="project-line">
+        <span id="projectName" class="project-name"></span>
+        <span id="dirtyMark" class="dirty hidden">● 未保存</span>
+        <span id="projectPath" class="project-path"></span>
+      </div>
+    </div>
+    <nav class="toolbar" aria-label="工程操作">
+      <button class="btn" type="button" data-command="new_project" title="新建工程">新建</button>
+      <button class="btn" type="button" data-command="open_project" title="打开工程 (Ctrl+O)">打开</button>
+      <button class="btn" type="button" data-command="save" title="保存 (Ctrl+S)">保存</button>
+      <button class="btn" type="button" data-command="save_as" title="另存为工程">另存为</button>
+      <button class="btn" id="editRte">RTE 信号</button>
+      <button class="btn" type="button" data-command="validate">校验工程</button>
+      <button class="btn primary" type="button" data-command="build">生成 C 代码</button>
+    </nav>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar panel">
+      <section class="side-block">
+        <div class="block-head">
+          <h2>CAN 通道</h2>
+          <span id="busCount" class="count"></span>
+        </div>
+        <div id="busList" class="bus-list"></div>
+        <div class="btn-row">
+          <button class="btn" type="button" id="addDbc">+ 添加 DBC</button>
+          <button class="btn" type="button" id="removeDbc">移除</button>
+        </div>
+      </section>
+      <section class="side-block">
+        <div class="block-head"><h2>通道设置</h2></div>
+        <div id="busForm" class="form-grid">
+          <label for="busChannel">通道</label>
+          <select id="busChannel" class="select"></select>
+          <label>文件</label>
+          <button class="btn file-btn" type="button" id="replaceDbc"><span id="busFile"></span></button>
+          <label for="busEncoding">编码</label>
+          <select id="busEncoding" class="select">
+            <option value="auto">auto</option>
+            <option value="utf-8-sig">utf-8-sig</option>
+            <option value="gb18030">gb18030</option>
+            <option value="cp1252">cp1252</option>
+          </select>
+          <label for="busNode">本机节点</label>
+          <select id="busNode" class="select"></select>
+          <label for="busTimeout">默认超时</label>
+          <div class="unit-input">
+            <input id="busTimeout" class="input mono" type="number" min="0" max="65535" step="1" autocomplete="off">
+            <span>ms</span>
+          </div>
+          <label for="busReserved">保留 ID</label>
+          <input id="busReserved" class="input mono" placeholder="0x7df, 0x7e0" spellcheck="false" autocomplete="off">
+        </div>
+        <div id="noBus" class="empty-note hidden">还没有通道，点击“添加 DBC”开始配置。</div>
+        <button class="btn block-btn" type="button" id="resetMessages">恢复 DBC 默认方向和时序</button>
+      </section>
+    </aside>
+
+    <section class="editor panel">
+      <div class="editor-head">
+        <div id="summary" class="summary"></div>
+        <input id="filter" class="input search" placeholder="筛选报文名称或十六进制 ID" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="message-area">
+        <table class="table" id="messageTable">
+          <thead>
+            <tr>
+              <th>报文</th>
+              <th>ID</th>
+              <th>格式</th>
+              <th class="num">DLC</th>
+              <th>方向</th>
+              <th class="num">周期 ms</th>
+              <th class="num">超时 ms</th>
+              <th class="num">信号</th>
+            </tr>
+          </thead>
+          <tbody id="messageRows"></tbody>
+        </table>
+      </div>
+      <div class="tabs" role="tablist">
+        <button class="tab active" type="button" data-tab="signals" role="tab">信号详情</button>
+        <button class="tab" type="button" data-tab="preview" role="tab">代码预览</button>
+      </div>
+      <div id="signalsPane" class="tab-pane">
+        <div class="table-scroll">
+          <table class="table signal-table">
+            <thead>
+              <tr>
+                <th>信号</th>
+                <th class="num">起始位</th>
+                <th class="num">位宽</th>
+                <th>字节序</th>
+                <th>类型</th>
+                <th class="num">比例</th>
+                <th class="num">偏移</th>
+                <th>单位</th>
+              </tr>
+            </thead>
+            <tbody id="signalRows"></tbody>
+          </table>
+        </div>
+      </div>
+      <div id="previewPane" class="tab-pane hidden">
+        <div class="preview-bar">
+          <select id="previewFile" class="select mono" aria-label="预览文件"></select>
+          <span id="previewInfo" class="muted"></span>
+        </div>
+        <pre id="code" class="code" tabindex="0"></pre>
+        <div id="previewEmpty" class="empty hidden">校验通过后可预览生成代码。</div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="output-row">
+      <label for="outputDir">输出目录</label>
+      <input id="outputDir" class="input mono" spellcheck="false" autocomplete="off">
+      <button class="btn" type="button" id="browseOutput">浏览…</button>
+    </div>
+    <div id="status" class="status"><span class="status-dot"></span><span id="statusText">就绪</span></div>
+  </footer>
+</div>
+<dialog id="rte" aria-labelledby="rteTitle">
+  <header><h2 id="rteTitle">应用信号与通信映射</h2><span id="rCount"></span>
+    <button class="btn" id="rNew">＋ 新增信号</button></header>
+  <div class="rBody">
+    <section class="rSide">
+      <div class="rRow"><input class="input" id="rFind" placeholder="搜索信号、报文、类型" type="search">
+        <select class="select" id="rFilter"><option value="">全部</option><option value="in">接收</option><option value="out">发送</option><option value="local">内部</option></select></div>
+      <div id="rList"></div>
+    </section>
+    <section class="rForm">
+      <div id="rEmpty">新增或选择应用信号以编辑配置。</div>
+      <div id="rFields">
+        <div class="rRow"><h2>应用定义</h2><button class="btn" id="rDelete">删除信号</button></div>
+        <label>信号名称<input id="rName" class="input mono" spellcheck="false" placeholder="low_beam_enable"></label>
+        <div class="rRow"><label>数据类型<select id="rType" class="select"></select></label>
+          <label>默认值<input id="rDefault" class="input mono" placeholder="整数或枚举下标"></label></div>
+        <label id="rEnum">枚举成员 · 从 0 开始，按顺序用逗号分隔<input id="rValues" class="input mono" placeholder="OFF, ON, FAULT, INVALID"></label>
+        <h2>通信映射</h2>
+        <div class="rRow"><select class="select" id="rDir"><option value="local">内部信号</option><option value="in">接收 RX</option><option value="out">发送 TX</option></select>
+          <input id="rSearch" type="search" class="input" placeholder="筛选 CAN 通道、报文、DBC 信号"></div>
+        <select class="select" id="rTarget" aria-label="DBC 信号"></select>
+        <p id="rHint" class="muted"></p>
+        <div id="rCodes"></div>
+      </div>
+    </section>
+  </div>
+  <footer><div id="rNote" role="status"></div><button id="rCancel" class="btn">取消</button><button id="rApply" class="btn primary">应用到工程</button></footer>
+</dialog>
+<script src="app.js"></script>
+<script src="rte.js"></script>
+</body>
+</html>

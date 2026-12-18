@@ -1,0 +1,110 @@
+#! armclang --target=arm-arm-none-eabi -mcpu=cortex-m4 -xc -E
+
+/*
+** ###################################################################
+**     Processor:           CVM0146
+**     Compiler:            ARM Compiler
+**
+**     Copyright (c) 2022, Shenzhen CVA Innovation CO.,LTD
+**     All rights reserved.
+**
+**     Shenzhen CVA Innovation CO.,LTD (CVA chip) is supplying this file for use
+**     exclusively with CVA's microcontroller products. This file can be freely
+**     distributed within development tools that are supporting such microcontroller
+**     products.
+** 
+**     THIS SOFTWARE IS PROVIDED "AS IS".  NO WARRANTIES, WHETHER EXPRESS, IMPLIED
+**     OR STATUTORY, INCLUDING, BUT NOT LIMITED TO, IMPLIED WARRANTIES OF
+**     MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE APPLY TO THIS SOFTWARE.
+**     CVA SHALL NOT, IN ANY CIRCUMSTANCES, BE LIABLE FOR SPECIAL, INCIDENTAL,
+**     OR CONSEQUENTIAL DAMAGES, FOR ANY REASON WHATSOEVER.
+**
+**     http:                 www.cvachip.com
+**
+** ###################################################################
+*/
+
+#if (defined(__flash_vector_table__))
+  #define __ram_vector_table_size__    0x00000000
+#else
+  #define __ram_vector_table_size__    0x00000400
+#endif
+
+#define m_interrupts_start             0x00000000
+#define m_interrupts_size              0x00000400
+
+#define m_text_start                   (m_interrupts_start + m_interrupts_size)
+#define m_text_size                    (0x00100000 - m_text_start)
+
+#define m_custom_start                 0x1FFF0000
+#define m_custom_size                  0x00000400
+
+#define m_interrupts_ram_start         (m_custom_start + m_custom_size)
+#define m_interrupts_ram_size          __ram_vector_table_size__
+
+#define m_data_start                   (m_interrupts_ram_start + __ram_vector_table_size__)
+#define m_data_size                    (0x00010000 - m_custom_size - __ram_vector_table_size__)
+
+#define m_data_2_start                 0x20000000
+#define m_data_2_size                  0x0000F000
+
+/* Sizes */
+#if (defined(__stack_size__))
+  #define Stack_Size                   __stack_size__
+#else
+  #define Stack_Size                   0x00000800
+#endif
+
+#if (defined(__heap_size__))
+  #define Heap_Size                    __heap_size__
+#else
+  #define Heap_Size                    0x00000100
+#endif
+
+LR_m_text m_interrupts_start m_text_start+m_text_size-m_interrupts_start { ; load region size_region
+  VECTOR_ROM m_interrupts_start m_interrupts_size {                        ; load address = execution address
+    startup_M014*.o (RESET +First)
+  }
+
+#if (defined(__flash_vector_table__))
+  VECTOR_RAM m_interrupts_start EMPTY 0 {
+  }
+#else
+  VECTOR_RAM m_interrupts_ram_start EMPTY m_interrupts_ram_size {
+  }
+#endif
+
+  ER_m_text_const m_text_start  { ; load address = execution address
+    .ANY (+RO-DATA)
+  }
+
+  ER_m_text +0 m_text_size { ; load address = execution address
+    * (InRoot$$Sections)
+    .ANY (+RO)
+  }
+
+  RW_m_data m_data_start { ; RW data
+    .ANY (+RW-DATA)
+  }
+
+  RW_m_code +0 m_data_size { ; RW data
+    .ANY (.code_ram)
+  }
+
+  /* Custom Section Block that can be used to place data at absolute address. */
+  /* Use __attribute__((section (".customSection"))) to place data here. */
+  /* Use this section only when MTB (Micro Trace Buffer) is not used, because MTB uses the same RAM area. */
+  RW_m_custom_section m_custom_start ALIGN 0x4 {
+    .ANY (.customSection)  /* Keep section even if not referenced. */
+  }
+
+  RW_m_data_2 m_data_2_start m_data_2_size-Stack_Size-Heap_Size { ; RW data
+    .ANY (+ZI)
+  }
+
+  ARM_LIB_HEAP ((ImageLimit(RW_m_data_2) == m_data_2_start) ? m_data_2_start : +0) EMPTY Heap_Size { ; Heap region growing up
+  }
+
+  ARM_LIB_STACK m_data_2_start+m_data_2_size EMPTY -Stack_Size { ; Stack region growing down
+  }
+}

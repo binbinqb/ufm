@@ -1,0 +1,20 @@
+can id              plc    slot
+↓HVT_CAN_ID_CMD       √      √     CAN控制台请求
+↑HVT_CAN_ID_ACK       √      √     CAN控制台应答
+
+↓HVT_CAN_ID_EXEC      ×      √     执行继电器切换
+↓HVT_CAN_ID_XALL      -      √     全断开
+↑HVT_CAN_ID_ESTOP     ×      √     急停全断开(plc卡发出)
+
+↓HVT_CAN_ID_PING      √      √     周期性查询板卡状态
+↑HVT_CAN_ID_RPT       √      √     板卡查询的应答
+
+↓HVT_CAN_ID_REQ(req)  √      √     自定义请求(可以一对多，假如一对一优先考虑CAN控制台)
+↑HVT_CAN_ID_RET(req)  √      √     自定义请求的应答(注意最多同时只能有一个从机应答!!!)
+
+//request(req)
+HVREQ_TEST            √      ×     测试主机将sql_id通知某个工位的PLC卡(测试程序通过plc_TEST POLL获取)
+HVREQ_GPIO            √      ×     设定PLC卡的GPIO状态(GUI调试接口)
+HVREQ_NAME            -      ×     工装名称(第一次PLC卡出现时CTRL卡自动获取，注：本项目的PLC卡未在工装上)
+HVREQ_UUID            -      ×     卡的唯一识别码(实际未使用)
+HVREQ_MODE            -      √     设定仪表工作模式

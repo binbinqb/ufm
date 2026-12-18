@@ -1,0 +1,243 @@
+<html>
+<body>
+<pre>
+<h1>µVision Build Log</h1>
+<h2>Tool Versions:</h2>
+IDE-Version: ¦ÌVision V5.41.0.0
+Copyright (C) 2024 ARM Ltd and ARM Germany GmbH. All rights reserved.
+License Information: 1 Administrator, 1, LIC=----
+ 
+Tool Versions:
+Toolchain:       MDK-ARM Plus  Version: 5.41.0.0
+Toolchain Path:  C:\Users\Administrator\AppData\Local\Keil_v5\ARM\ARMCC\Bin
+C Compiler:      Armcc.exe V5.06 update 7 (build 960)
+Assembler:       Armasm.exe V5.06 update 7 (build 960)
+Linker/Locator:  ArmLink.exe V5.06 update 7 (build 960)
+Library Manager: ArmAr.exe V5.06 update 7 (build 960)
+Hex Converter:   FromElf.exe V5.06 update 7 (build 960)
+CPU DLL:         SARMCM3.DLL V5.41.0.0
+Dialog DLL:      DCM.DLL V1.17.5.0
+Target DLL:      CMSIS_AGDI.dll V1.33.21.0
+Dialog DLL:      TCM.DLL V1.56.4.0
+ 
+<h2>Project:</h2>
+J:\ulp\ulp8\templates\ch32f207-uv5 - ¸±±¾\Project.uvprojx
+Project File Date:  01/19/2025
+
+<h2>Output:</h2>
+*** Using Compiler 'V5.06 update 7 (build 960)', folder: 'C:\Users\Administrator\AppData\Local\Keil_v5\ARM\ARMCC\Bin'
+Rebuild target 'PDIOX'
+compiling system_ch32f20x.c...
+compiling core_cm3.c...
+compiling ch32f20x_adc.c...
+compiling ch32f20x_bkp.c...
+compiling ch32f20x_can.c...
+compiling ch32f20x_crc.c...
+compiling ch32f20x_dac.c...
+compiling ch32f20x_dbgmcu.c...
+compiling ch32f20x_dma.c...
+compiling ch32f20x_dvp.c...
+compiling ch32f20x_eth.c...
+compiling ch32f20x_exti.c...
+compiling ch32f20x_flash.c...
+compiling ch32f20x_fsmc.c...
+compiling ch32f20x_gpio.c...
+compiling ch32f20x_i2c.c...
+compiling ch32f20x_iwdg.c...
+compiling ch32f20x_misc.c...
+compiling ch32f20x_opa.c...
+compiling ch32f20x_pwr.c...
+compiling ch32f20x_rcc.c...
+compiling ch32f20x_rng.c...
+compiling ch32f20x_rtc.c...
+compiling ch32f20x_sdio.c...
+compiling ch32f20x_spi.c...
+compiling ch32f20x_tim.c...
+compiling ch32f20x_usart.c...
+compiling ch32f20x_wwdg.c...
+assembling startup_ch32f20x_D8C.s...
+compiling time_cm3.c...
+compiling led.c...
+compiling console_fifo.c...
+..\..\src\drivers\console_fifo.c(37): warning:  #940-D: missing return statement at end of non-void function "_cnsl_fifo_send" 
+  }
+..\..\src\drivers\console_fifo.c: 1 warning, 0 errors
+compiling console.c...
+compiling ch32f20x_uart1.c...
+compiling spi2_ch32f20x.c...
+compiling 74hct595.c...
+compiling ch32f20x_i2c2.c...
+compiling pca955x.c...
+..\..\src\drivers\i2c\pca955x.c(49): warning:  #223-D: function "memset" declared implicitly
+                memset(chip, 0x00, sz);
+..\..\src\drivers\i2c\pca955x.c: 1 warning, 0 errors
+compiling eeprom.c...
+..\..\src\drivers\i2c\eeprom.c(115): warning:  #223-D: function "memset" declared implicitly
+        memset(data, val, size);
+..\..\src\drivers\i2c\eeprom.c(205): warning:  #111-D: statement is unreachable
+                break;
+..\..\src\drivers\i2c\eeprom.c: 2 warnings, 0 errors
+compiling ch32f20x_i2c1.c...
+compiling can1_ch32f20x.c...
+compiling can_cmd.c...
+..\..\src\drivers\can\can_cmd.c(154): warning:  #111-D: statement is unreachable
+                break;
+..\..\src\drivers\can\can_cmd.c(177): warning:  #111-D: statement is unreachable
+                break;
+..\..\src\drivers\can\can_cmd.c: 2 warnings, 0 errors
+compiling flash_ch32f20x.c...
+..\..\src\drivers\flash\flash_ch32f20x.c(201): warning:  #167-D: argument of type "uint8_t *" is incompatible with parameter of type "uint32_t *"
+                        flash_program_fast(addr + page_ofst, (uint8_t *) psrc + i, bytes_to_prog);
+..\..\src\drivers\flash\flash_ch32f20x.c(109): warning:  #177-D: function "FlashWriteBuf"  was declared but never referenced
+  static int FlashWriteBuf( uint32_t addr, uint32_t *pbuf, int bytes)
+..\..\src\drivers\flash\flash_ch32f20x.c: 2 warnings, 0 errors
+compiling nvm.c...
+..\..\src\drivers\flash\nvm.c(32): warning:  #550-D: variable "bak"  was set but never used
+        char *src, *dst, *bak;
+..\..\src\drivers\flash\nvm.c(168): warning:  #177-D: variable "bak"  was declared but never referenced
+        char *dest, *bak;
+..\..\src\drivers\flash\nvm.c: 2 warnings, 0 errors
+compiling gpio_ulp.c...
+..\..\src\drivers\gpio\gpio_ulp.c(203): warning:  #940-D: missing return statement at end of non-void function "gpio_inv_hw" 
+  }
+..\..\src\drivers\gpio\gpio_ulp.c(258): warning:  #940-D: missing return statement at end of non-void function "gpio_inv_h" 
+  }
+..\..\src\drivers\gpio\gpio_ulp.c(269): warning:  #514-D: pointless comparison of unsigned integer with a negative constant
+        sys_verify(mode != NOT_IN_LIST);
+..\..\src\drivers\gpio\gpio_ulp.c(420): warning:  #177-D: label "error"  was declared but never referenced
+  error:
+..\..\src\drivers\gpio\gpio_ulp.c(433): warning:  #186-D: pointless comparison of unsigned integer with zero
+        if((gpio->mode >= 0) && (gpio->mode < GPIO_NR_OF_MODE)) {
+..\..\src\drivers\gpio\gpio_ulp.c(648): warning:  #111-D: statement is unreachable
+        return 0;
+..\..\src\drivers\gpio\gpio_ulp.c(199): warning:  #177-D: function "gpio_inv_hw"  was declared but never referenced
+  static inline int gpio_inv_hw(gpio_t *gpio)
+..\..\src\drivers\gpio\gpio_ulp.c(480): warning:  #177-D: function "gpio_wimg"  was declared but never referenced
+  static int gpio_wimg(const void *pattern, int bits, uint32_t image)
+..\..\src\drivers\gpio\gpio_ulp.c(499): warning:  #177-D: function "gpio_rimg"  was declared but never referenced
+  static int gpio_rimg(const void *pattern, int bits, uint32_t *pimage)
+..\..\src\drivers\gpio\gpio_ulp.c: 9 warnings, 0 errors
+compiling gpio_ch32f20x.c...
+compiling gpio_dummy.c...
+compiling gpio_hc595.c...
+compiling gpio_pca955x.c...
+compiling ucpd.c...
+compiling redirect.c...
+compiling ulib.c...
+compiling geometry.c...
+..\..\src\lib\common\geometry.c(78): warning:  #550-D: variable "result"  was set but never used
+        rect_t *result = NULL;
+..\..\src\lib\common\geometry.c: 1 warning, 0 errors
+compiling bitops.c...
+compiling circbuf.c...
+compiling sys.c...
+compiling sys_timer.c...
+compiling sys_ch32f20x.c...
+..\..\src\lib\sys\sys_ch32f20x.c(34): warning:  #177-D: variable "sram_size_list"  was declared but never referenced
+  static int sram_size_list[0];
+..\..\src\lib\sys\sys_ch32f20x.c: 1 warning, 0 errors
+compiling cmd.c...
+..\..\src\lib\shell\cmd.c(437): warning:  #177-D: variable "suffix"  was declared but never referenced
+        const char *suffix = NULL;
+..\..\src\lib\shell\cmd.c(439): warning:  #177-D: variable "random"  was declared but never referenced
+        int random = 0;
+..\..\src\lib\shell\cmd.c(440): warning:  #177-D: variable "loop_y"  was declared but never referenced
+        int loop_y = 0;
+..\..\src\lib\shell\cmd.c(441): warning:  #177-D: variable "period"  was declared but never referenced
+        int period = 1000;
+..\..\src\lib\shell\cmd.c(442): warning:  #177-D: variable "nloops"  was declared but never referenced
+        int nloops = 65535;
+..\..\src\lib\shell\cmd.c(841): warning:  #177-D: label "error"  was declared but never referenced
+  error:
+..\..\src\lib\shell\cmd.c(24): warning:  #550-D: variable "cmd_update_uS"  was set but never used
+  static int cmd_update_uS;
+..\..\src\lib\shell\cmd.c(41): warning:  #177-D: function "cmd_queue_add"  was declared but never referenced
+  static void cmd_queue_add(shell_t *shell, cmd_context_t *context);
+..\..\src\lib\shell\cmd.c: 8 warnings, 0 errors
+compiling history.c...
+compiling shell.c...
+compiling bcmplc.c...
+..\..\src\tasks\bcm\bcmplc.c(292): warning:  #111-D: statement is unreachable
+                break;
+..\..\src\tasks\bcm\bcmplc.c(420): warning:  #167-D: argument of type "uint32_t *" is incompatible with parameter of type "int *"
+                sys_verify(!xtoi(argv[2], &bcm_sql));
+..\..\src\tasks\bcm\bcmplc.c(24): warning:  #550-D: variable "bcm_state_timer"  was set but never used
+  static time_t bcm_state_timer = 0;
+..\..\src\tasks\bcm\bcmplc.c(51): warning:  #177-D: function "update_gpio_status"  was declared but never referenced
+  static int update_gpio_status(void);
+..\..\src\tasks\bcm\bcmplc.c: 4 warnings, 0 errors
+compiling bcmplc_bsp.c...
+..\..\src\tasks\bcm\bcmplc_bsp.c(232): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(CP),       //00 GPO0
+..\..\src\tasks\bcm\bcmplc_bsp.c(233): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPO1),
+..\..\src\tasks\bcm\bcmplc_bsp.c(234): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPO2),
+..\..\src\tasks\bcm\bcmplc_bsp.c(235): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPO3),
+..\..\src\tasks\bcm\bcmplc_bsp.c(236): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPO4),       //04
+..\..\src\tasks\bcm\bcmplc_bsp.c(237): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPO5),       //05 RL
+..\..\src\tasks\bcm\bcmplc_bsp.c(238): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPO6),       //06 GL
+..\..\src\tasks\bcm\bcmplc_bsp.c(239): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPO7),       //07 YL
+..\..\src\tasks\bcm\bcmplc_bsp.c(241): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPI0),       //08
+..\..\src\tasks\bcm\bcmplc_bsp.c(242): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPI1),
+..\..\src\tasks\bcm\bcmplc_bsp.c(243): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPI2),
+..\..\src\tasks\bcm\bcmplc_bsp.c(244): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPI3),
+..\..\src\tasks\bcm\bcmplc_bsp.c(245): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPI4),       //12
+..\..\src\tasks\bcm\bcmplc_bsp.c(246): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPI5),
+..\..\src\tasks\bcm\bcmplc_bsp.c(247): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(GPI6),
+..\..\src\tasks\bcm\bcmplc_bsp.c(250): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(RC1),        //16
+..\..\src\tasks\bcm\bcmplc_bsp.c(251): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(RC2),
+..\..\src\tasks\bcm\bcmplc_bsp.c(252): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(RC3),
+..\..\src\tasks\bcm\bcmplc_bsp.c(253): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(RC4),
+..\..\src\tasks\bcm\bcmplc_bsp.c(255): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(RCV),        //20
+..\..\src\tasks\bcm\bcmplc_bsp.c(260): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(PCNT_CLR),   //virtual gpio
+..\..\src\tasks\bcm\bcmplc_bsp.c(261): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(FORCE_NG),   //virtual gpio
+..\..\src\tasks\bcm\bcmplc_bsp.c(262): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(RFA),        //virtual gpio
+..\..\src\tasks\bcm\bcmplc_bsp.c(263): warning:  #1296-D: extended constant initialiser used
+        GPIO_HANDLE(RFQ),        //virtual gpio
+..\..\src\tasks\bcm\bcmplc_bsp.c(311): warning:  #223-D: function "gpio_hc595_init" declared implicitly
+        gpio_hc595_init(&bsp_hc595, &bsp_hc595_image, sizeof(bsp_hc595_image));
+..\..\src\tasks\bcm\bcmplc_bsp.c(437): warning:  #167-D: argument of type "uint32_t *" is incompatible with parameter of type "int *"
+                        sys_verify(!xtoi(argv[2], &bsp_pressed));
+..\..\src\tasks\bcm\bcmplc_bsp.c: 26 warnings, 0 errors
+linking...
+Program Size: Code=23980 RO-data=4748 RW-data=368 ZI-data=7376  
+FromELF: creating hex file...
+After Build - User command #1: cmd /C echo //added to force rebuild at next time >> ../version.h
+".\obj\3887.axf" - 0 Error(s), 59 Warning(s).
+
+<h2>Software Packages used:</h2>
+
+Package Vendor: Keil
+                http://www.wch.cn/Keil.WCH32F2xx_DFP.1.0.3.pack
+                Keil::WCH32F2xx_DFP@1.0.3
+                WCH CH32F2 Series Device Support, Drivers and Examples
+
+<h2>Collection of Component include folders:</h2>
+  C:/Users/Administrator/AppData/Local/Arm/Packs/Keil/WCH32F2xx_DFP/1.0.3/Device/Include
+
+<h2>Collection of Component Files used:</h2>
+Build Time Elapsed:  00:00:34
+</pre>
+</body>
+</html>

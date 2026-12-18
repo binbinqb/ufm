@@ -1,0 +1,10 @@
+#
+# bldc configuration written in linux configuration language
+#
+# Written by miaofng@2010
+#
+
+choice 'hc32f460 cpu select'	" \
+	HC32F460xC(256K)  CONFIG_HC32F460XC \
+	HC32F460xE(512K)  CONFIG_HC32F460XE \
+" HC32F460xC(256K)
