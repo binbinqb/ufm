@@ -3,7 +3,21 @@
 #define ULP_RTE_COMM_H
 #include <stdbool.h>
 #include <stdint.h>
-void rte_comm_poll(uint32_t now_ms);
+struct dbc_generated_can0_evb_actuator_cmd_t;
+void rte_receive_can0_evb_actuator_cmd(const struct dbc_generated_can0_evb_actuator_cmd_t *msg, uint32_t received_ms);
+void rte_invalidate_can0_evb_actuator_cmd(void);
+struct dbc_generated_can0_evb_rgb_cmd_t;
+void rte_receive_can0_evb_rgb_cmd(const struct dbc_generated_can0_evb_rgb_cmd_t *msg, uint32_t received_ms);
+void rte_invalidate_can0_evb_rgb_cmd(void);
+struct dbc_generated_can0_evb_time_sync_t;
+void rte_receive_can0_evb_time_sync(const struct dbc_generated_can0_evb_time_sync_t *msg, uint32_t received_ms);
+void rte_invalidate_can0_evb_time_sync(void);
+struct dbc_generated_can1_evb_config_cmd_t;
+void rte_receive_can1_evb_config_cmd(const struct dbc_generated_can1_evb_config_cmd_t *msg, uint32_t received_ms);
+void rte_invalidate_can1_evb_config_cmd(void);
+struct dbc_generated_can1_tester_heartbeat_t;
+void rte_receive_can1_tester_heartbeat(const struct dbc_generated_can1_tester_heartbeat_t *msg, uint32_t received_ms);
+void rte_invalidate_can1_tester_heartbeat(void);
 struct dbc_generated_can0_evb_actuator_state_t;
 bool rte_prepare_can0_evb_actuator_state(struct dbc_generated_can0_evb_actuator_state_t *snapshot);
 struct dbc_generated_can0_evb_load_current_t;

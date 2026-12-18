@@ -20,19 +20,31 @@
 
 #include "dbc_internal.h"
 
-bool DbcComm_SendByIndex(DbcCommType *obj, uint16_t index)
+/* Generated configurations run at one tick per millisecond. */
+enum
+{
+    TX_BUSY_RETRY_TICKS = 10u,
+    TX_OFFLINE_RETRY_TICKS = 50u
+};
+
+static DbcComm_TxResult send_by_index(DbcCommType *obj, uint16_t index, bool latest_only)
 {
     DbcComm_CanMsgType msg = CAN_MSG_DEFAULT;
 
-    if (!obj || !obj->txMsgArray || index >= obj->txMsgNum || !obj->sendCanMsg)
+    if (!obj || !obj->txMsgArray || index >= obj->txMsgNum ||
+        (!obj->trySendCanMsg && !obj->sendCanMsg))
     {
-        return false;
+        return DBC_TX_INVALID;
     }
 
     const DbcComm_TxMsgInfoType *info = obj->txMsgArray[index].pInfo;
-    if (!info || (unsigned)info->node >= DBCCOMM_NODE_NUM || !obj->enableNodeTx[info->node])
+    if (!info || (unsigned)info->node >= DBCCOMM_NODE_NUM)
     {
-        return false;
+        return DBC_TX_INVALID;
+    }
+    if (!obj->enableNodeTx[info->node])
+    {
+        return DBC_TX_OFFLINE;
     }
 
     if (info->packMsg)
@@ -43,17 +55,33 @@ bool DbcComm_SendByIndex(DbcCommType *obj, uint16_t index)
     else if (!info->tryPack || !info->tryPack(obj, &msg))
     {
         ++obj->packErrors;
-        return false;
+        return DBC_TX_INVALID;
     }
 
     if (msg.length > sizeof(msg.data))
     {
         ++obj->packErrors;
-        return false;
+        return DBC_TX_INVALID;
     }
 
+    if (obj->trySendCanMsg)
+    {
+        return obj->trySendCanMsg(info->node, &msg, latest_only);
+    }
     obj->sendCanMsg(info->node, &msg);
-    return true;
+    return DBC_TX_ACCEPTED;
+}
+
+bool DbcComm_SendByIndex(DbcCommType *obj, uint16_t index)
+{
+    const DbcComm_TxResult result = send_by_index(obj, index, false);
+    if (result == DBC_TX_ACCEPTED)
+    {
+        obj->txMsgArray[index].pending = false;
+        obj->txMsgArray[index].retryTicks = 0u;
+        return true;
+    }
+    return false;
 }
 
 void DbcComm_RunTx(DbcCommType *obj, uint32_t elapsed)
@@ -85,7 +113,27 @@ void DbcComm_RunTx(DbcCommType *obj, uint32_t elapsed)
         {
             /* Skip missed periods, preserve phase and send only the latest sample. */
             slot->periodCnt = (elapsed - remaining) % slot->periodCntMax;
-            (void)DbcComm_SendByIndex(obj, i);
+            slot->pending = true;
+        }
+        if (elapsed < slot->retryTicks)
+        {
+            slot->retryTicks -= (uint8_t)elapsed;
+            continue;
+        }
+
+        slot->retryTicks = 0u;
+        if (slot->pending)
+        {
+            const DbcComm_TxResult result = send_by_index(obj, i, true);
+            slot->pending = result == DBC_TX_BUSY || result == DBC_TX_OFFLINE;
+            if (result == DBC_TX_BUSY)
+            {
+                slot->retryTicks = TX_BUSY_RETRY_TICKS;
+            }
+            else if (result == DBC_TX_OFFLINE)
+            {
+                slot->retryTicks = TX_OFFLINE_RETRY_TICKS;
+            }
         }
     }
 }
@@ -107,6 +155,8 @@ void DbcComm_EnableTx(DbcCommType *obj, DbcComm_CanNodeType node, bool enable)
                 if(obj->txMsgArray[i].periodCntMax > 0)
                 {
                     obj->txMsgArray[i].periodCnt = obj->txMsgArray[i].periodCntMax;
+                    obj->txMsgArray[i].pending = false;
+                    obj->txMsgArray[i].retryTicks = 0u;
                 }
             }
         }

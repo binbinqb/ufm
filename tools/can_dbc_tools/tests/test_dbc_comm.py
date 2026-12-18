@@ -108,7 +108,7 @@ int main(void)
 #define CAN_CID_IDE 0x80000000u
 #define CAN_CID_RTR 0x40000000u
 #define CAN_IOCTL_ISR_RX0 1
-typedef struct { unsigned id, ide, rtr, dlc; } can_msg_t;
+typedef struct { unsigned id, ide, rtr, dlc; unsigned char data[8]; } can_msg_t;
 typedef struct { int (*ioctl)(int, ...); int (*send)(can_msg_t *); } can_bus_t;
 typedef void (*can_rx_handler_t)(const can_bus_t *, can_msg_t *);
 uint32_t time_get(int ms);
@@ -121,7 +121,7 @@ uint32_t time_get(int ms);
 #include <stdarg.h>
 #include "canif.h"
 static uint32_t now;
-static unsigned calls, sent;
+static unsigned calls, sent, last_value, dbc_rx, uds_rx, dbc_value;
 static can_rx_handler_t irq;
 uint32_t time_get(int ms) { return now + ms; }
 static int install(int cmd, ...)
@@ -135,6 +135,7 @@ static int install(int cmd, ...)
 static int submit(can_msg_t *msg)
 {
     assert(msg->id == 1);
+    last_value = msg->data[0];
     ++sent;
     return 0;
 }
@@ -144,15 +145,36 @@ static void route(unsigned ch, const can_msg_t *msg, uint32_t stamp)
     assert(now - stamp == 4 - calls);
     ++calls;
 }
+static void dbc_route(unsigned ch, const can_msg_t *msg)
+{
+    assert(ch == 0 && msg->id == 0x100);
+    ++dbc_rx;
+    dbc_value = msg->data[0];
+}
+static void uds_route(unsigned ch, const can_msg_t *msg)
+{
+    assert(ch == 0 && msg->id == 0x7e0);
+    ++uds_rx;
+}
 int main(void)
 {
     can_bus_t bus = {install, submit};
     canif_channel_t port = {.bus=&bus};
-    canif_route_t r = {.receive_timed=route};
+    canif_rx_fence_t fence = {0};
+    const canif_route_t routes[] = {
+        {.mask=0x700, .receive_timed=route},
+        {.cid=0x100, .mask=CAN_MSK_SID, .receive=dbc_route, .rx_fence=&fence},
+        {.cid=0x7e0, .mask=CAN_MSK_SID, .receive=uds_route}
+    };
     can_msg_t msg = {.id=1};
-    assert(canif_init(&port, 1, &r, 1) == 0);
-    assert(canif_send(0, &msg) == 0);
-    assert(canif_send(0, &msg) < 0 && port.tx_drop == 1);
+    assert(!canif_rx_fence_arm(0, &fence));
+    assert(canif_init(&port, 1, routes, sizeof(routes)/sizeof(routes[0])) == 0);
+    assert(canif_send(1, &msg) == CANIF_TX_INVALID);
+    port.bus_off = 1;
+    assert(canif_send(0, &msg) == CANIF_TX_OFFLINE && !port.pending);
+    port.bus_off = 0;
+    assert(canif_send(0, &msg) == CANIF_TX_ACCEPTED);
+    assert(canif_send(0, &msg) == CANIF_TX_BUSY && port.tx_drop == 2);
     now = UINT32_MAX - 1;
     irq(&bus, &msg);
     ++now;
@@ -165,6 +187,54 @@ int main(void)
     assert(calls == 2 && sent == 0);
     canif_tx_run();
     assert(sent == 1 && !port.pending);
+
+    /* The software queue retains only the latest periodic payload. */
+    msg.id = 1;
+    msg.data[0] = 10;
+    assert(canif_send_latest(0, &msg) == CANIF_TX_ACCEPTED);
+    msg.data[0] = 11;
+    assert(canif_send_latest(0, &msg) == CANIF_TX_ACCEPTED && port.pending == 1);
+    msg.ide = 1;
+    assert(canif_send_latest(0, &msg) == CANIF_TX_BUSY);
+    msg.ide = 0;
+    assert(canif_send(0, &msg) == CANIF_TX_BUSY);
+    canif_tx_run();
+    assert(sent == 2 && last_value == 11 && !port.pending);
+
+    /* The latest-state path cannot replace an ordinary FIFO frame. */
+    msg.data[0] = 20;
+    assert(canif_send(0, &msg) == CANIF_TX_ACCEPTED);
+    msg.data[0] = 21;
+    assert(canif_send_latest(0, &msg) == CANIF_TX_BUSY && port.pending == 1);
+    canif_tx_run();
+    assert(sent == 3 && last_value == 20 && !port.pending);
+
+    /* Starting at ring index 2, both queued frames predate the fence. */
+    msg.id = 0x100;
+    msg.data[0] = 30;
+    irq(&bus, &msg);
+    msg.id = 0x7e0;
+    irq(&bus, &msg);
+    assert(port.head < port.tail);
+    assert(canif_rx_fence_arm(0, &fence));
+    canif_rx_run();
+    assert(dbc_rx == 0 && uds_rx == 1 && fence.armed);
+
+    /* The first new frame is UDS, so the fence must retire without a DBC match.
+     * Both old and new frames share the same millisecond timestamp. */
+    irq(&bus, &msg);
+    msg.id = 0x100;
+    msg.data[0] = 31;
+    irq(&bus, &msg);
+    canif_rx_run();
+    assert(!fence.armed && dbc_rx == 1 && dbc_value == 31 && uds_rx == 2);
+
+    /* Arming an empty queue accepts the next frame, even in the same tick. */
+    assert(canif_rx_fence_arm(0, &fence));
+    msg.data[0] = 32;
+    irq(&bus, &msg);
+    canif_rx_run();
+    assert(dbc_rx == 2 && dbc_value == 32);
     return 0;
 }
 """)

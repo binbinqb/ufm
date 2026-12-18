@@ -122,7 +122,7 @@ int main(void)
         self.assertEqual((dest.parent / reopened.doc["app_bindings"]).resolve(),
                          self.base / "copy_bindings.json")
         self.assertIsNotNone(reopened.validate(), reopened.status_text)
-        self.assertEqual(len(reopened.preview()), 18)
+        self.assertEqual(len(reopened.preview()), 20)
 
     def test_session_editing(self):
         from can_dbc.session import Session
@@ -187,19 +187,26 @@ int main(void)
         doc = self._board_project()
         p = plan(doc, self.base)
         files = render(p)
-        self.assertEqual(len(files), 18)
+        self.assertEqual(len(files), 20)
         self.assertIn("comm_signals.h", files)
-        self.assertIn("app_signals.h", files)
-        self.assertIn("comm_signals.o app_signals.o", files["Makefile"])
+        self.assertIn("rte/app_signals.h", files)
+        self.assertIn("comm_signals.o rte_comm.o rte/", files["Makefile"])
+        self.assertIn("inc-y += rte/", files["Makefile"].splitlines())
+        self.assertIn("obj-y += app_signals.o", files["rte/Makefile"])
         self.assertIn("COMM_SIG_CAN0_EVB_ACTUATOR_CMD_LOAD0_REQUEST", files["comm_signals.h"])
-        self.assertIn("app_signal_read_load0_request(app_load0_request_t *value", files["app_signals.h"])
-        self.assertIn("APP_LOAD0_REQUEST_BLINK = 2", files["app_signals.h"])
-        self.assertIn("app_signal_write_load0_state", files["app_signals.h"])
-        self.assertIn("app_signal_write_accel_x_mg(int32_t value)", files["app_signals.h"])
-        self.assertIn("app_signal_write_battery_voltage(float value)", files["app_signals.h"])
-        self.assertIn("app_signal_write_uptime_ms(uint32_t value)", files["app_signals.h"])
-        self.assertIn("app_signal_read_host_time_ms(uint32_t *value", files["app_signals.h"])
-        self.assertIn("app_signal_read_rgb_request_red_pct(float *value", files["app_signals.h"])
+        self.assertIn("app_signal_read_load0_request(app_load0_request_t *value", files["rte/app_signals.h"])
+        self.assertIn("RTE_LOAD_REQUEST_BLINK = 2", files["rte/rte_types.h"])
+        self.assertIn("#define APP_LOAD0_REQUEST_BLINK RTE_LOAD_REQUEST_BLINK", files["rte/rte_types.h"])
+        self.assertIn("typedef rte_load_request_t app_load2_request_t;", files["rte/rte_types.h"])
+        self.assertEqual(files["rte/rte_internal.h"].count("app_signal_status_t rx_can0_evb_actuator_cmd;"), 1)
+        self.assertNotIn("status[APP_SIGNAL_COUNT]", files["rte/rte_internal.h"])
+        self.assertIn("bool status_battery_voltage;", files["rte/rte_internal.h"])
+        self.assertIn("app_signal_write_load0_state", files["rte/app_signals.h"])
+        self.assertIn("app_signal_write_accel_x_mg(int32_t value)", files["rte/app_signals.h"])
+        self.assertIn("app_signal_write_battery_voltage(float value)", files["rte/app_signals.h"])
+        self.assertIn("app_signal_write_uptime_ms(uint32_t value)", files["rte/app_signals.h"])
+        self.assertIn("app_signal_read_host_time_ms(uint32_t *value", files["rte/app_signals.h"])
+        self.assertIn("app_signal_read_rgb_request_red_pct(float *value", files["rte/app_signals.h"])
         generate(p)
         self.assertFalse(generate(p))
         # Removing RTE also detaches the snapshot builders from both bindings.
@@ -207,11 +214,12 @@ int main(void)
         bare.pop("app_bindings")
         stale = generate(plan(bare, self.base))
         self.assertEqual(set(stale), {
-            "comm_signals.h", "comm_signals.c", "app_signals.h", "app_signals.c",
-            "rte_internal.h", "rte_comm.h", "rte_comm.c", "Makefile",
+            "comm_signals.h", "comm_signals.c", "rte/app_signals.h", "rte/app_signals.c",
+            "rte/rte_types.h", "rte/rte_internal.h", "rte/Makefile",
+            "rte_comm.h", "rte_comm.c", "Makefile",
             "dbc_binding_can0.c", "dbc_binding_can1.c",
         })
-        self.assertFalse((p.output / "app_signals.h").exists())
+        self.assertFalse((p.output / "rte/app_signals.h").exists())
         self.assertTrue((p.output / "dbc_generated_can0.h").exists())
 
     def test_board_app_bindings_are_validated(self):
@@ -239,7 +247,6 @@ int main(void)
         harness = self.base / "board_main.c"
         harness.write_text(r'''
 #include "app_signals.h"
-#include "comm_service.h"
 #include "rte_comm.h"
 #include "evb_load_requests.h"
 #include "dbc_bindings.h"
@@ -248,18 +255,30 @@ int main(void)
 #include <string.h>
 
 static unsigned analog_sent;
-static void send_shim(DbcComm_CanNodeType node, const DbcComm_CanMsgType *m)
+static DbcComm_TxResult tx_result = DBC_TX_ACCEPTED;
+static unsigned periodic_attempts, explicit_attempts;
+static DbcComm_TxResult send_shim(DbcComm_CanNodeType node, const DbcComm_CanMsgType *m,
+                                bool latest_only)
 {
-    if (node == DBCCOMM_NODE_1 && m->id == 0x210)
+    if (node == DBCCOMM_NODE_1 && m->id == 0x210) {
+        if (latest_only)
+            ++periodic_attempts;
+        else
+            ++explicit_attempts;
+        if (tx_result != DBC_TX_ACCEPTED)
+            return tx_result;
         ++analog_sent;
+    }
+    return DBC_TX_ACCEPTED;
 }
 
-static void receive0(const uint8_t *data, uint32_t id, uint8_t len, uint8_t extended)
+static void receive0(const uint8_t *data, uint32_t id, uint8_t len, uint8_t extended,
+                     uint32_t received_ms)
 {
     DbcComm_CanMsgType m = {0};
     m.id = id; m.length = len; m.extended = extended;
     memcpy(m.data, data, len);
-    dbc_bind_receive(DBCCOMM_NODE_0, &m);
+    dbc_bind_receive_timed(DBCCOMM_NODE_0, &m, 0, received_ms);
 }
 
 int main(void)
@@ -269,15 +288,13 @@ int main(void)
     app_outputs_enabled_t en;
     uint32_t u32;
     float f32;
-    comm_value_t cv;
     int i;
 
-    dbc_bind_init(send_shim);
+    dbc_bind_init_checked(send_shim);
     dbc_bind_enable_rx(DBCCOMM_NODE_0, true);
     dbc_bind_enable_rx(DBCCOMM_NODE_1, true);
     dbc_bind_enable_tx(DBCCOMM_NODE_0, true);
     dbc_bind_enable_tx(DBCCOMM_NODE_1, true);
-    comm_service_init();
     app_signal_init();
     assert(!app_signal_read_load0_request(&req, &st) && req == APP_LOAD0_REQUEST_INVALID);
     bool enable;
@@ -297,13 +314,13 @@ int main(void)
     cmd.blink_period_ms = 500;
     cmd.blink_on_ms = 250;
     assert(dbc_generated_can0_evb_actuator_cmd_pack(data, &cmd, sizeof(data)) == 8);
-    receive0(data, DBC_GENERATED_CAN0_EVB_ACTUATOR_CMD_FRAME_ID, 8, 0);
+    receive0(data, DBC_GENERATED_CAN0_EVB_ACTUATOR_CMD_FRAME_ID, 8, 0, 10);
     DbcComm_CanMsgType hb = {0};
     hb.id = DBC_GENERATED_CAN1_TESTER_HEARTBEAT_FRAME_ID;
     hb.length = 1;
     hb.data[0] = 0x10;
-    dbc_bind_receive(DBCCOMM_NODE_1, &hb);
-    rte_comm_poll(10);
+    assert(dbc_bind_receive_timed(DBCCOMM_NODE_1, &hb, 0, 10));
+    app_signal_tick(10);
     evb_load_requests_run(10);
     assert(app_signal_read_load0_enable(&enable, &st) && enable);
     assert(app_signal_read_load1_enable(&enable, &st) && enable);
@@ -313,11 +330,15 @@ int main(void)
     assert(app_signal_read_load0_request(&req, &st));
     assert(req == APP_LOAD0_REQUEST_BLINK && st.valid && st.generation == 1 && st.updated_ms == 10);
     assert(app_signal_read_cmd_counter(&u32, &st) && u32 == 7);
+    assert(st.generation == 1 && st.updated_ms == 10 && st.valid);
+    rte_load_request_t other_request;
+    assert(app_signal_read_load1_request(&other_request, &st) && other_request == RTE_LOAD_REQUEST_ON);
+    assert(st.generation == 1 && st.updated_ms == 10 && st.valid);
     assert(app_signal_read_blink_period_ms(&u32, &st) && u32 == 500);
     assert(app_signal_read_outputs_enabled(&en, &st) && en == APP_OUTPUTS_ENABLED_ON);
 
-    receive0(data, DBC_GENERATED_CAN0_EVB_ACTUATOR_CMD_FRAME_ID, 7, 0);
-    rte_comm_poll(20);
+    receive0(data, DBC_GENERATED_CAN0_EVB_ACTUATOR_CMD_FRAME_ID, 7, 0, 20);
+    receive0(data, DBC_GENERATED_CAN0_EVB_ACTUATOR_CMD_FRAME_ID, 8, 1, 21);
     assert(app_signal_read_cmd_counter(&u32, &st) && u32 == 7 && st.generation == 1 && st.updated_ms == 10);
 
     struct dbc_generated_can0_evb_time_sync_t ts = {0};
@@ -327,8 +348,7 @@ int main(void)
     ts.sync_enable = 1;
     ts.sync_checksum = 0x5A;
     assert(dbc_generated_can0_evb_time_sync_pack(tdata, &ts, sizeof(tdata)) == 8);
-    receive0(tdata, DBC_GENERATED_CAN0_EVB_TIME_SYNC_FRAME_ID, 8, 1);
-    rte_comm_poll(30);
+    receive0(tdata, DBC_GENERATED_CAN0_EVB_TIME_SYNC_FRAME_ID, 8, 1, 30);
     assert(app_signal_read_host_time_ms(&u32, &st));
     assert(u32 == 0xFFFFFFF0u && st.valid);
 
@@ -337,8 +357,7 @@ int main(void)
     rgb.rgb_mode = 1;
     rgb.rgb_red_pct = 100;
     assert(dbc_generated_can0_evb_rgb_cmd_pack(rdata, &rgb, sizeof(rdata)) == 4);
-    receive0(rdata, DBC_GENERATED_CAN0_EVB_RGB_CMD_FRAME_ID, 4, 0);
-    rte_comm_poll(40);
+    receive0(rdata, DBC_GENERATED_CAN0_EVB_RGB_CMD_FRAME_ID, 4, 0, 40);
     assert(app_signal_read_rgb_request_red_pct(&f32, &st));
     assert(st.valid && fabsf(f32 - 50.0f) < 1e-4f);
 
@@ -348,8 +367,6 @@ int main(void)
     assert(app_signal_read_accel_x_mg(&local, &st) && local == -1234);
     assert(can1_evb_acceleration_send());
     assert(can1_evb_acceleration.accel_x_mg == -1234);
-    assert(comm_service_read(COMM_SIG_CAN1_EVB_ACCELERATION_ACCEL_X_MG, &cv));
-    assert(cv.physical == -1234.0f);
     assert(app_signal_write_accel_x_mg(32768));
     assert(!can1_evb_acceleration_send());
     assert(can1_evb_acceleration.accel_x_mg == -1234);
@@ -357,6 +374,8 @@ int main(void)
     assert(can1_evb_acceleration_send());
     assert(can1_evb_acceleration.accel_x_mg == 123);
     assert(app_signal_write_battery_voltage(12.345f));
+    assert(app_signal_read_battery_voltage(&f32, &st));
+    assert(st.valid && st.generation == 0 && st.updated_ms == 0);
     assert(can1_evb_analog_inputs_send());
     assert(can1_evb_analog_inputs.battery_voltage == 12345);
     assert(app_signal_write_pot1_permille(1200));
@@ -393,20 +412,59 @@ int main(void)
     for (i = 0; i < 100; ++i)
         dbc_bind_run();
     assert(analog_sent == 3);
-    rte_comm_poll(1000);
+    app_signal_tick(1000);
     evb_load_requests_run(1000);
     assert(app_signal_read_load1_enable(&enable, &st) && !enable);
     assert(!app_signal_read_cmd_counter(&u32, &st));
     assert(u32 == 7 && st.generation == 1 && st.updated_ms == 10 && !st.valid);
+
+    /* Aged data must not restore the command; an accepted frame publishes immediately. */
+    DbcComm_CanMsgType saved = {0};
+    saved.id = DBC_GENERATED_CAN0_EVB_ACTUATOR_CMD_FRAME_ID;
+    saved.length = 8;
+    memcpy(saved.data, data, 8);
+    assert(!dbc_bind_receive_timed(DBCCOMM_NODE_0, &saved, 200, 800));
+    assert(!app_signal_read_cmd_counter(&u32, &st));
+    assert(dbc_bind_receive_timed(DBCCOMM_NODE_0, &saved, 15, 985));
+    assert(app_signal_read_cmd_counter(&u32, &st) && st.updated_ms == 985);
+    dbc_bind_rx_elapsed(184);
+    assert(app_signal_read_cmd_counter(&u32, &st));
+    dbc_bind_rx_elapsed(1);
+    assert(!app_signal_read_cmd_counter(&u32, &st));
+    dbc_bind_enable_rx(DBCCOMM_NODE_0, false);
+    assert(!app_signal_read_host_time_ms(&u32, &st)); /* Even without a timeout. */
+    dbc_bind_enable_rx(DBCCOMM_NODE_0, true);
+    assert(!app_signal_read_cmd_counter(&u32, &st));
+
+    tx_result = DBC_TX_BUSY;
+    explicit_attempts = periodic_attempts = 0;
+    assert(!can1_evb_analog_inputs_send());
+    assert(explicit_attempts == 1);
+    dbc_bind_tx_elapsed(200);
+    assert(analog_sent == 3 && periodic_attempts == 1);
+    for (i = 0; i < 9; ++i)
+        dbc_bind_tx_elapsed(1);
+    assert(periodic_attempts == 1);
+    tx_result = DBC_TX_OFFLINE;
+    dbc_bind_tx_elapsed(1);
+    assert(periodic_attempts == 2);
+    assert(analog_sent == 3);
+    assert(app_signal_write_pot1_permille(777));
+    tx_result = DBC_TX_ACCEPTED;
+    dbc_bind_tx_elapsed(49);
+    assert(analog_sent == 3 && periodic_attempts == 2);
+    dbc_bind_tx_elapsed(1);
+    assert(analog_sent == 4 && periodic_attempts == 3);
+    assert(can1_evb_analog_inputs.pot1_permille == 777);
     return 0;
 }
 ''')
         exe = self.base / "board_test.exe"
         subprocess.run(
-            ["gcc", "-std=c99", "-Wall", "-Wextra", "-I", DBC, "-I", p.output,
+            ["gcc", "-std=c99", "-Wall", "-Wextra", "-I", DBC, "-I", p.output, "-I", p.output / "rte",
              "-I", DBC.parents[1] / "tasks", DBC.parents[1] / "tasks/evb_load_requests.c",
-             harness, DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c", DBC / "comm_service.c",
-             *p.output.glob("*.c"), "-o", exe], check=True)
+             harness, DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c",
+             *p.output.glob("*.c"), p.output / "rte/app_signals.c", "-o", exe], check=True)
         subprocess.run([exe], check=True, timeout=5)
 
     @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
@@ -437,8 +495,8 @@ int main(void)
         tasks = DBC.parents[1] / "tasks"
         exe = self.base / "local.exe"
         subprocess.run(["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
-                        "-I", p.output, "-I", tasks, tasks / "evb_load_requests.c",
-                        p.output / "app_signals.c", harness, "-o", exe], check=True)
+                        "-I", p.output / "rte", "-I", tasks, tasks / "evb_load_requests.c",
+                        p.output / "rte/app_signals.c", harness, "-o", exe], check=True)
         subprocess.run([exe], check=True, timeout=5)
 
     def test_rte_draft_roundtrip_and_build(self):
@@ -452,8 +510,11 @@ int main(void)
         data["bindings"][0]["raw_values"] = ["ON", "OFF", "BLINK", "INVALID"]
         reply = api.apply_rte(data["model"], data["bindings"])
         self.assertTrue(reply["state"]["dirty"])
-        self.assertIn("app_signal_write_local_enable", session.preview()["app_signals.h"])
-        self.assertIn("APP_LOAD0_REQUEST_ON, APP_LOAD0_REQUEST_OFF", session.preview()["rte_comm.c"])
+        self.assertIn("app_signal_write_local_enable", session.preview()["rte/app_signals.h"])
+        self.assertIn("RTE_LOAD_REQUEST_ON, RTE_LOAD_REQUEST_OFF", session.preview()["rte_comm.c"])
+        data["model"]["load1_request"]["values"] = ["ON", "OFF", "BLINK", "INVALID"]
+        self.assertIn("error", api.apply_rte(data["model"], data["bindings"]))
+        data["model"]["load1_request"]["values"] = ["OFF", "ON", "BLINK", "INVALID"]
         data["model"]["local_enable"]["default"] = "2"
         self.assertIn("error", api.apply_rte(data["model"], data["bindings"]))
         self.assertEqual(session.rte_data()["model"]["local_enable"]["default"], "1")
@@ -464,7 +525,7 @@ int main(void)
         reopened.set_output("clone_output")
         self.assertTrue(reopened.build(), reopened.status_text)
         self.assertIn("app_signal_write_local_enable",
-                      (self.base / "clone_output/app_signals.h").read_text(encoding="utf-8"))
+                      (self.base / "clone_output/rte/app_signals.h").read_text(encoding="utf-8"))
         self.assertNotIn("local_enable", Session(ROOT / "cvm0146_evb.json").rte_data()["model"])
 
     def test_rte_add_to_plain_project_and_protect_existing_files(self):

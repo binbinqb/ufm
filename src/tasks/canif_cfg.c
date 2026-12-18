@@ -4,9 +4,7 @@
 #if CONFIG_DBC == 1
 #if CONFIG_EVB_RTE == 1
 #include "dbc_bindings.h"
-#include "comm_service.h"
 #include "app_signals.h"
-#include "rte_comm.h"
 #else
 #include "../mid/dbc/generated/dbc_bindings.h"
 #endif
@@ -31,6 +29,9 @@
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define STD_DATA (CAN_MSK_IDE | CAN_MSK_RTR | CAN_MSK_SID)
 static canif_channel_t ports[] = {{.bus = &can0}, {.bus = &can1}};
+#if CONFIG_DBC == 1
+static canif_rx_fence_t dbc_rx_fence[COUNT(ports)];
+#endif
 static uint32_t last_ms;
 
 #if CONFIG_DBC == 1
@@ -94,13 +95,24 @@ static void bench_print(unsigned ch)
 }
 #endif
 
-static void dbc_send(DbcComm_CanNodeType node, const DbcComm_CanMsgType *m)
+static DbcComm_TxResult dbc_send(DbcComm_CanNodeType node, const DbcComm_CanMsgType *m,
+                                bool latest_only)
 {
-	if ((unsigned)node >= COUNT(ports) || !dbc_bind_tx_enabled(node) || m->length > 8)
-		return;
-	can_msg_t frame = {.id = m->id, .dlc = m->length, .ide = m->extended, .rtr = m->remote};
-	memcpy(frame.data, m->data, m->length);
-	canif_send(node, &frame);
+    if (m->length > sizeof(m->data))
+    {
+        return DBC_TX_INVALID;
+    }
+    can_msg_t frame = {.id = m->id, .dlc = m->length, .ide = m->extended, .rtr = m->remote};
+    memcpy(frame.data, m->data, m->length);
+    const canif_tx_result_t result = latest_only ? canif_send_latest(node, &frame)
+                                                 : canif_send(node, &frame);
+    switch (result)
+    {
+    case CANIF_TX_ACCEPTED: return DBC_TX_ACCEPTED;
+    case CANIF_TX_BUSY:     return DBC_TX_BUSY;
+    case CANIF_TX_OFFLINE:  return DBC_TX_OFFLINE;
+    default:               return DBC_TX_INVALID;
+    }
 }
 
 static void dbc_receive(unsigned ch, const can_msg_t *m, uint32_t received_ms)
@@ -117,7 +129,7 @@ static void dbc_receive(unsigned ch, const can_msg_t *m, uint32_t received_ms)
 	/* An IRQ may enqueue a fresh frame just after this loop sampled last_ms. */
 	if (age > INT32_MAX)
 		age = 0;
-	dbc_bind_receive_aged((DbcComm_CanNodeType)ch, &frame, age);
+	dbc_bind_receive_timed((DbcComm_CanNodeType)ch, &frame, age, received_ms);
 }
 #endif
 
@@ -163,28 +175,47 @@ static void diag_receive(unsigned ch, const can_msg_t *m)
 
 static const canif_route_t routes[] = {
 #if CONFIG_DBC == 1
-	{0, 0, CAN_MSK_RTR, NULL, dbc_receive},
-	{1, 0, CAN_MSK_RTR, NULL, dbc_receive},
+	{.channel = 0, .mask = CAN_MSK_RTR, .receive_timed = dbc_receive,
+	 .rx_fence = &dbc_rx_fence[0]},
+	{.channel = 1, .mask = CAN_MSK_RTR, .receive_timed = dbc_receive,
+	 .rx_fence = &dbc_rx_fence[1]},
 #endif
 #if CONFIG_UDS == 1
-	{0, EVB_DIAG_PHYS, STD_DATA, diag_receive},
-	{0, EVB_DIAG_FUNC, STD_DATA, diag_receive},
+	{.channel = 0, .cid = EVB_DIAG_PHYS, .mask = STD_DATA, .receive = diag_receive},
+	{.channel = 0, .cid = EVB_DIAG_FUNC, .mask = STD_DATA, .receive = diag_receive},
 #endif
 	{0} /* sentinel */
 };
 
+#if CONFIG_DBC == 1
+/* DbcComm owns validity; CanIf only excludes software-queued frames. */
+static bool set_dbc_rx(unsigned channel, bool enable)
+{
+    if (channel >= COUNT(ports))
+    {
+        return false;
+    }
+
+    const DbcComm_CanNodeType node = (DbcComm_CanNodeType)channel;
+    if (enable != dbc_bind_rx_enabled(node))
+    {
+        if (enable && !canif_rx_fence_arm(channel, &dbc_rx_fence[channel]))
+        {
+            return false;
+        }
+        dbc_bind_enable_rx(node, enable);
+    }
+    return true;
+}
+#endif
+
 int evb_canif_init(void)
 {
 #if CONFIG_DBC == 1
-	dbc_bind_init(dbc_send);
+	dbc_bind_init_checked(dbc_send);
 #if CONFIG_EVB_RTE == 1
-	comm_service_init();
 	app_signal_init();
 #endif
-	for (unsigned i = 0; i < COUNT(ports); ++i) {
-		dbc_bind_enable_rx((DbcComm_CanNodeType)i, true);
-		dbc_bind_enable_tx((DbcComm_CanNodeType)i, true);
-	}
 #endif
 #if CONFIG_UDS == 1
 	const Uds_ParamsType server = {
@@ -204,7 +235,18 @@ int evb_canif_init(void)
 	Uds_Init(&uds, &server);
 #endif
 	last_ms = time_get(0);
-	return canif_init(ports, COUNT(ports), routes, COUNT(routes)-1);
+	const int result = canif_init(ports, COUNT(ports), routes, COUNT(routes) - 1);
+	if (result != 0)
+		return result;
+
+#if CONFIG_DBC == 1
+	for (unsigned i = 0; i < COUNT(ports); ++i) {
+		if (!set_dbc_rx(i, true))
+			return -1;
+		dbc_bind_enable_tx((DbcComm_CanNodeType)i, true);
+	}
+#endif
+	return 0;
 }
 
 uint32_t evb_canif_rx_run(void)
@@ -236,8 +278,7 @@ uint32_t evb_canif_rx_run(void)
 #endif
 	canif_rx_run();
 #if CONFIG_DBC == 1 && CONFIG_EVB_RTE == 1
-	if (elapsed)
-		rte_comm_poll(now);
+	app_signal_tick(now);
 #endif
 	return elapsed;
 }
@@ -259,6 +300,15 @@ static int cmd_canif(int argc, char **argv)
 	    (!strcmp(argv[2], "0") || !strcmp(argv[2], "1"))) {
 		for (unsigned i = 0; i < COUNT(ports); ++i)
 			dbc_bind_enable_tx((DbcComm_CanNodeType)i, argv[2][0] == '1');
+	}
+	if (argc == 4 && !strcmp(argv[1], "rx") &&
+	    (!strcmp(argv[2], "0") || !strcmp(argv[2], "1")) &&
+	    (!strcmp(argv[3], "0") || !strcmp(argv[3], "1"))) {
+		const unsigned channel = (unsigned)(argv[2][0] - '0');
+		const bool enable = argv[3][0] == '1';
+		if (!set_dbc_rx(channel, enable))
+			cmd_return_e_exec("DBC RX unavailable");
+		printf("CAN%u DBC RX=%u\n", channel, (unsigned)enable);
 	}
 	printf("RTE flush_errors=%u\n", dbc_can0.packErrors + dbc_can1.packErrors);
 #endif
@@ -288,5 +338,5 @@ static int cmd_canif(int argc, char **argv)
 #endif
 	return 0;
 }
-DECLARE_CMD(entry_canif) = {"CANIF", cmd_canif, "CanIf stats, optional bench send 0|1"};
+DECLARE_CMD(entry_canif) = {"CANIF", cmd_canif, "CanIf stats; EVB rx <channel> <0|1>"};
 #endif

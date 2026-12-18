@@ -4,7 +4,16 @@
 #include "app_signals.h"
 
 typedef struct {
-    app_signal_status_t status[APP_SIGNAL_COUNT];
+{% for f in rx_frames %}
+    app_signal_status_t rx_{{ f.symbol }};
+{% endfor %}
+{% for s in app_signals if s.direction != "in" %}
+{% if s.status_full %}
+    app_signal_status_t {{ s.status_member }};
+{% else %}
+    bool {{ s.status_member }};
+{% endif %}
+{% endfor %}
 {% for s in app_signals %}
     {{ s.type }} {{ s.name }}_value;
 {% endfor %}

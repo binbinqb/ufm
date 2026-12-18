@@ -29,6 +29,13 @@ bool DbcComm_TryReceive(DbcCommType *obj, DbcComm_CanNodeType node,
 bool DbcComm_TryReceiveAged(DbcCommType *obj, DbcComm_CanNodeType node,
                             const DbcComm_CanMsgType *pMsg, uint32_t age)
 {
+    return DbcComm_TryReceiveTimed(obj, node, pMsg, age, 0u);
+}
+
+bool DbcComm_TryReceiveTimed(DbcCommType *obj, DbcComm_CanNodeType node,
+                             const DbcComm_CanMsgType *pMsg, uint32_t age,
+                             uint32_t received_ms)
+{
     if(!obj || !pMsg || (unsigned)node >= DBCCOMM_NODE_NUM ||
        !obj->enableNodeRx[node] || pMsg->remote || !obj->rxMsgArray)
     {
@@ -73,6 +80,11 @@ bool DbcComm_TryReceiveAged(DbcCommType *obj, DbcComm_CanNodeType node,
         }
         slot->timeoutCnt = slot->timeoutCntMax ? (uint16_t)age : 0u;
         slot->isTimeout = false;
+        slot->hasValid = true;
+        if (info->onAccepted)
+        {
+            info->onAccepted(received_ms);
+        }
         return true;
     }
     return false;
@@ -96,12 +108,14 @@ void DbcComm_EnableRx(DbcCommType *obj, DbcComm_CanNodeType node, bool enable)
         uint16_t i = 0;
         for(i = 0; i < obj->rxMsgNum; ++i)
         {
-            if(obj->rxMsgArray[i].pInfo->node == node)
+            DbcComm_RxMsgType *slot = &obj->rxMsgArray[i];
+            if (slot->pInfo->node == node)
             {
-                if(obj->rxMsgArray[i].timeoutCntMax > 0)
+                if (!enable && slot->hasValid && slot->pInfo->onInvalidated)
                 {
-                    DbcComm_ResetRxTimeout(&obj->rxMsgArray[i]);
+                    slot->pInfo->onInvalidated();
                 }
+                DbcComm_ResetRxTimeout(slot);
             }
         }
         obj->enableNodeRx[node] = enable;
@@ -126,6 +140,11 @@ void DbcComm_RunRx(DbcCommType *obj, uint32_t elapsed)
         {
             slot->timeoutCnt = 0;
             slot->isTimeout = true;
+            if (slot->hasValid && slot->pInfo->onInvalidated)
+            {
+                slot->pInfo->onInvalidated();
+            }
+            slot->hasValid = false;
         }
     }
 }

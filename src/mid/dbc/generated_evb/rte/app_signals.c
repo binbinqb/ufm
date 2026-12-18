@@ -29,140 +29,192 @@ void app_signal_tick(uint32_t now_ms)
 
 bool app_signal_read_load0_request(app_load0_request_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD0_REQUEST];
     if (value)
+    {
         *value = rte_store.load0_request_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can0_evb_actuator_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_load1_request(app_load1_request_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD1_REQUEST];
     if (value)
+    {
         *value = rte_store.load1_request_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can0_evb_actuator_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_load2_request(app_load2_request_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD2_REQUEST];
     if (value)
+    {
         *value = rte_store.load2_request_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can0_evb_actuator_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_outputs_enabled(app_outputs_enabled_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_OUTPUTS_ENABLED];
     if (value)
+    {
         *value = rte_store.outputs_enabled_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can0_evb_actuator_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_cmd_counter(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_CMD_COUNTER];
     if (value)
+    {
         *value = rte_store.cmd_counter_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can0_evb_actuator_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_blink_period_ms(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BLINK_PERIOD_MS];
     if (value)
+    {
         *value = rte_store.blink_period_ms_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can0_evb_actuator_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_blink_on_ms(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BLINK_ON_MS];
     if (value)
+    {
         *value = rte_store.blink_on_ms_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can0_evb_actuator_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_host_time_ms(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_HOST_TIME_MS];
     if (value)
+    {
         *value = rte_store.host_time_ms_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can0_evb_time_sync;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_rgb_request_mode(app_rgb_request_mode_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_RGB_REQUEST_MODE];
     if (value)
+    {
         *value = rte_store.rgb_request_mode_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can0_evb_rgb_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_rgb_request_red_pct(float *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_RGB_REQUEST_RED_PCT];
     if (value)
+    {
         *value = rte_store.rgb_request_red_pct_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can0_evb_rgb_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_rgb_request_green_pct(float *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_RGB_REQUEST_GREEN_PCT];
     if (value)
+    {
         *value = rte_store.rgb_request_green_pct_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can0_evb_rgb_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_rgb_request_blue_pct(float *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_RGB_REQUEST_BLUE_PCT];
     if (value)
+    {
         *value = rte_store.rgb_request_blue_pct_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can0_evb_rgb_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_button_s2_pressed(app_button_s2_pressed_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BUTTON_S2_PRESSED];
     if (value)
+    {
         *value = rte_store.button_s2_pressed_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_button_s2_pressed;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_button_s2_pressed(app_button_s2_pressed_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BUTTON_S2_PRESSED];
     if ((unsigned)value > 1u)
         return false;
     rte_store.button_s2_pressed_value = value;
+    app_signal_status_t *st = &rte_store.status_button_s2_pressed;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -171,20 +223,24 @@ bool app_signal_write_button_s2_pressed(app_button_s2_pressed_t value)
 
 bool app_signal_read_button_s3_pressed(app_button_s3_pressed_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BUTTON_S3_PRESSED];
     if (value)
+    {
         *value = rte_store.button_s3_pressed_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_button_s3_pressed;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_button_s3_pressed(app_button_s3_pressed_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BUTTON_S3_PRESSED];
     if ((unsigned)value > 1u)
         return false;
     rte_store.button_s3_pressed_value = value;
+    app_signal_status_t *st = &rte_store.status_button_s3_pressed;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -193,20 +249,24 @@ bool app_signal_write_button_s3_pressed(app_button_s3_pressed_t value)
 
 bool app_signal_read_button_s4_pressed(app_button_s4_pressed_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BUTTON_S4_PRESSED];
     if (value)
+    {
         *value = rte_store.button_s4_pressed_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_button_s4_pressed;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_button_s4_pressed(app_button_s4_pressed_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BUTTON_S4_PRESSED];
     if ((unsigned)value > 1u)
         return false;
     rte_store.button_s4_pressed_value = value;
+    app_signal_status_t *st = &rte_store.status_button_s4_pressed;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -215,20 +275,24 @@ bool app_signal_write_button_s4_pressed(app_button_s4_pressed_t value)
 
 bool app_signal_read_any_button_pressed(app_any_button_pressed_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ANY_BUTTON_PRESSED];
     if (value)
+    {
         *value = rte_store.any_button_pressed_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_any_button_pressed;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_any_button_pressed(app_any_button_pressed_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ANY_BUTTON_PRESSED];
     if ((unsigned)value > 1u)
         return false;
     rte_store.any_button_pressed_value = value;
+    app_signal_status_t *st = &rte_store.status_any_button_pressed;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -237,80 +301,87 @@ bool app_signal_write_any_button_pressed(app_any_button_pressed_t value)
 
 bool app_signal_read_pot1_permille(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_POT1_PERMILLE];
     if (value)
+    {
         *value = rte_store.pot1_permille_value;
+    }
+    const bool valid = rte_store.status_pot1_permille;
     if (status)
-        *status = *st;
-    return st->valid;
+    {
+        *status = (app_signal_status_t){.valid = valid};
+    }
+    return valid;
 }
 
 bool app_signal_write_pot1_permille(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_POT1_PERMILLE];
     rte_store.pot1_permille_value = value;
-    st->valid = true;
-    st->generation++;
-    st->updated_ms = now;
+    rte_store.status_pot1_permille = true;
     return true;
 }
 
 bool app_signal_read_pot2_permille(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_POT2_PERMILLE];
     if (value)
+    {
         *value = rte_store.pot2_permille_value;
+    }
+    const bool valid = rte_store.status_pot2_permille;
     if (status)
-        *status = *st;
-    return st->valid;
+    {
+        *status = (app_signal_status_t){.valid = valid};
+    }
+    return valid;
 }
 
 bool app_signal_write_pot2_permille(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_POT2_PERMILLE];
     rte_store.pot2_permille_value = value;
-    st->valid = true;
-    st->generation++;
-    st->updated_ms = now;
+    rte_store.status_pot2_permille = true;
     return true;
 }
 
 bool app_signal_read_battery_voltage(float *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BATTERY_VOLTAGE];
     if (value)
+    {
         *value = rte_store.battery_voltage_value;
+    }
+    const bool valid = rte_store.status_battery_voltage;
     if (status)
-        *status = *st;
-    return st->valid;
+    {
+        *status = (app_signal_status_t){.valid = valid};
+    }
+    return valid;
 }
 
 bool app_signal_write_battery_voltage(float value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BATTERY_VOLTAGE];
     rte_store.battery_voltage_value = value;
-    st->valid = true;
-    st->generation++;
-    st->updated_ms = now;
+    rte_store.status_battery_voltage = true;
     return true;
 }
 
 bool app_signal_read_analog_valid(app_analog_valid_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ANALOG_VALID];
     if (value)
+    {
         *value = rte_store.analog_valid_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_analog_valid;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_analog_valid(app_analog_valid_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ANALOG_VALID];
     if ((unsigned)value > 1u)
         return false;
     rte_store.analog_valid_value = value;
+    app_signal_status_t *st = &rte_store.status_analog_valid;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -319,18 +390,22 @@ bool app_signal_write_analog_valid(app_analog_valid_t value)
 
 bool app_signal_read_accel_x_mg(int32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ACCEL_X_MG];
     if (value)
+    {
         *value = rte_store.accel_x_mg_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_accel_x_mg;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_accel_x_mg(int32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ACCEL_X_MG];
     rte_store.accel_x_mg_value = value;
+    app_signal_status_t *st = &rte_store.status_accel_x_mg;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -339,18 +414,22 @@ bool app_signal_write_accel_x_mg(int32_t value)
 
 bool app_signal_read_accel_y_mg(int32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ACCEL_Y_MG];
     if (value)
+    {
         *value = rte_store.accel_y_mg_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_accel_y_mg;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_accel_y_mg(int32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ACCEL_Y_MG];
     rte_store.accel_y_mg_value = value;
+    app_signal_status_t *st = &rte_store.status_accel_y_mg;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -359,18 +438,22 @@ bool app_signal_write_accel_y_mg(int32_t value)
 
 bool app_signal_read_accel_z_mg(int32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ACCEL_Z_MG];
     if (value)
+    {
         *value = rte_store.accel_z_mg_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_accel_z_mg;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_accel_z_mg(int32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ACCEL_Z_MG];
     rte_store.accel_z_mg_value = value;
+    app_signal_status_t *st = &rte_store.status_accel_z_mg;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -379,18 +462,22 @@ bool app_signal_write_accel_z_mg(int32_t value)
 
 bool app_signal_read_accel_seq(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ACCEL_SEQ];
     if (value)
+    {
         *value = rte_store.accel_seq_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_accel_seq;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_accel_seq(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ACCEL_SEQ];
     rte_store.accel_seq_value = value;
+    app_signal_status_t *st = &rte_store.status_accel_seq;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -399,20 +486,24 @@ bool app_signal_write_accel_seq(uint32_t value)
 
 bool app_signal_read_accel_valid(app_accel_valid_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ACCEL_VALID];
     if (value)
+    {
         *value = rte_store.accel_valid_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_accel_valid;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_accel_valid(app_accel_valid_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_ACCEL_VALID];
     if ((unsigned)value > 1u)
         return false;
     rte_store.accel_valid_value = value;
+    app_signal_status_t *st = &rte_store.status_accel_valid;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -421,164 +512,203 @@ bool app_signal_write_accel_valid(app_accel_valid_t value)
 
 bool app_signal_read_tester_alive_counter(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_TESTER_ALIVE_COUNTER];
     if (value)
+    {
         *value = rte_store.tester_alive_counter_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can1_tester_heartbeat;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_tester_authority(app_tester_authority_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_TESTER_AUTHORITY];
     if (value)
+    {
         *value = rte_store.tester_authority_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can1_tester_heartbeat;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_tester_test_mode(app_tester_test_mode_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_TESTER_TEST_MODE];
     if (value)
+    {
         *value = rte_store.tester_test_mode_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can1_tester_heartbeat;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_config_seq(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_CONFIG_SEQ];
     if (value)
+    {
         *value = rte_store.config_seq_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can1_evb_config_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_overcurrent_threshold_ma(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_OVERCURRENT_THRESHOLD_MA];
     if (value)
+    {
         *value = rte_store.overcurrent_threshold_ma_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can1_evb_config_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_fault_debounce_ms(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_FAULT_DEBOUNCE_MS];
     if (value)
+    {
         *value = rte_store.fault_debounce_ms_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can1_evb_config_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_inrush_time_ms(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_INRUSH_TIME_MS];
     if (value)
+    {
         *value = rte_store.inrush_time_ms_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can1_evb_config_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_config_valid(app_config_valid_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_CONFIG_VALID];
     if (value)
+    {
         *value = rte_store.config_valid_value;
+    }
+    const app_signal_status_t *st = &rte_store.rx_can1_evb_config_cmd;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_read_load0_state(app_load0_state_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD0_STATE];
     if (value)
+    {
         *value = rte_store.load0_state_value;
+    }
+    const bool valid = rte_store.status_load0_state;
     if (status)
-        *status = *st;
-    return st->valid;
+    {
+        *status = (app_signal_status_t){.valid = valid};
+    }
+    return valid;
 }
 
 bool app_signal_write_load0_state(app_load0_state_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD0_STATE];
     if ((unsigned)value > 3u)
         return false;
     rte_store.load0_state_value = value;
-    st->valid = true;
-    st->generation++;
-    st->updated_ms = now;
+    rte_store.status_load0_state = true;
     return true;
 }
 
 bool app_signal_read_load1_state(app_load1_state_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD1_STATE];
     if (value)
+    {
         *value = rte_store.load1_state_value;
+    }
+    const bool valid = rte_store.status_load1_state;
     if (status)
-        *status = *st;
-    return st->valid;
+    {
+        *status = (app_signal_status_t){.valid = valid};
+    }
+    return valid;
 }
 
 bool app_signal_write_load1_state(app_load1_state_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD1_STATE];
     if ((unsigned)value > 3u)
         return false;
     rte_store.load1_state_value = value;
-    st->valid = true;
-    st->generation++;
-    st->updated_ms = now;
+    rte_store.status_load1_state = true;
     return true;
 }
 
 bool app_signal_read_load2_state(app_load2_state_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD2_STATE];
     if (value)
+    {
         *value = rte_store.load2_state_value;
+    }
+    const bool valid = rte_store.status_load2_state;
     if (status)
-        *status = *st;
-    return st->valid;
+    {
+        *status = (app_signal_status_t){.valid = valid};
+    }
+    return valid;
 }
 
 bool app_signal_write_load2_state(app_load2_state_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD2_STATE];
     if ((unsigned)value > 3u)
         return false;
     rte_store.load2_state_value = value;
-    st->valid = true;
-    st->generation++;
-    st->updated_ms = now;
+    rte_store.status_load2_state = true;
     return true;
 }
 
 bool app_signal_read_state_counter(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_STATE_COUNTER];
     if (value)
+    {
         *value = rte_store.state_counter_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_state_counter;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_state_counter(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_STATE_COUNTER];
     rte_store.state_counter_value = value;
+    app_signal_status_t *st = &rte_store.status_state_counter;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -587,18 +717,22 @@ bool app_signal_write_state_counter(uint32_t value)
 
 bool app_signal_read_load0_duty_pct(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD0_DUTY_PCT];
     if (value)
+    {
         *value = rte_store.load0_duty_pct_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_load0_duty_pct;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_load0_duty_pct(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD0_DUTY_PCT];
     rte_store.load0_duty_pct_value = value;
+    app_signal_status_t *st = &rte_store.status_load0_duty_pct;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -607,18 +741,22 @@ bool app_signal_write_load0_duty_pct(uint32_t value)
 
 bool app_signal_read_load1_duty_pct(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD1_DUTY_PCT];
     if (value)
+    {
         *value = rte_store.load1_duty_pct_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_load1_duty_pct;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_load1_duty_pct(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD1_DUTY_PCT];
     rte_store.load1_duty_pct_value = value;
+    app_signal_status_t *st = &rte_store.status_load1_duty_pct;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -627,18 +765,22 @@ bool app_signal_write_load1_duty_pct(uint32_t value)
 
 bool app_signal_read_load2_duty_pct(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD2_DUTY_PCT];
     if (value)
+    {
         *value = rte_store.load2_duty_pct_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_load2_duty_pct;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_load2_duty_pct(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD2_DUTY_PCT];
     rte_store.load2_duty_pct_value = value;
+    app_signal_status_t *st = &rte_store.status_load2_duty_pct;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -647,18 +789,22 @@ bool app_signal_write_load2_duty_pct(uint32_t value)
 
 bool app_signal_read_load0_current_ma(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD0_CURRENT_MA];
     if (value)
+    {
         *value = rte_store.load0_current_ma_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_load0_current_ma;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_load0_current_ma(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD0_CURRENT_MA];
     rte_store.load0_current_ma_value = value;
+    app_signal_status_t *st = &rte_store.status_load0_current_ma;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -667,18 +813,22 @@ bool app_signal_write_load0_current_ma(uint32_t value)
 
 bool app_signal_read_load1_current_ma(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD1_CURRENT_MA];
     if (value)
+    {
         *value = rte_store.load1_current_ma_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_load1_current_ma;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_load1_current_ma(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD1_CURRENT_MA];
     rte_store.load1_current_ma_value = value;
+    app_signal_status_t *st = &rte_store.status_load1_current_ma;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -687,18 +837,22 @@ bool app_signal_write_load1_current_ma(uint32_t value)
 
 bool app_signal_read_load2_current_ma(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD2_CURRENT_MA];
     if (value)
+    {
         *value = rte_store.load2_current_ma_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_load2_current_ma;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_load2_current_ma(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD2_CURRENT_MA];
     rte_store.load2_current_ma_value = value;
+    app_signal_status_t *st = &rte_store.status_load2_current_ma;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -707,20 +861,24 @@ bool app_signal_write_load2_current_ma(uint32_t value)
 
 bool app_signal_read_current_validity(app_current_validity_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_CURRENT_VALIDITY];
     if (value)
+    {
         *value = rte_store.current_validity_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_current_validity;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_current_validity(app_current_validity_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_CURRENT_VALIDITY];
     if ((unsigned)value > 3u)
         return false;
     rte_store.current_validity_value = value;
+    app_signal_status_t *st = &rte_store.status_current_validity;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -729,18 +887,22 @@ bool app_signal_write_current_validity(app_current_validity_t value)
 
 bool app_signal_read_current_counter(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_CURRENT_COUNTER];
     if (value)
+    {
         *value = rte_store.current_counter_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_current_counter;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_current_counter(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_CURRENT_COUNTER];
     rte_store.current_counter_value = value;
+    app_signal_status_t *st = &rte_store.status_current_counter;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -749,20 +911,24 @@ bool app_signal_write_current_counter(uint32_t value)
 
 bool app_signal_read_led_red_on(app_led_red_on_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_RED_ON];
     if (value)
+    {
         *value = rte_store.led_red_on_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_led_red_on;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_led_red_on(app_led_red_on_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_RED_ON];
     if ((unsigned)value > 1u)
         return false;
     rte_store.led_red_on_value = value;
+    app_signal_status_t *st = &rte_store.status_led_red_on;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -771,20 +937,24 @@ bool app_signal_write_led_red_on(app_led_red_on_t value)
 
 bool app_signal_read_led_green_on(app_led_green_on_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_GREEN_ON];
     if (value)
+    {
         *value = rte_store.led_green_on_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_led_green_on;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_led_green_on(app_led_green_on_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_GREEN_ON];
     if ((unsigned)value > 1u)
         return false;
     rte_store.led_green_on_value = value;
+    app_signal_status_t *st = &rte_store.status_led_green_on;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -793,20 +963,24 @@ bool app_signal_write_led_green_on(app_led_green_on_t value)
 
 bool app_signal_read_led_blue_on(app_led_blue_on_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_BLUE_ON];
     if (value)
+    {
         *value = rte_store.led_blue_on_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_led_blue_on;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_led_blue_on(app_led_blue_on_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_BLUE_ON];
     if ((unsigned)value > 1u)
         return false;
     rte_store.led_blue_on_value = value;
+    app_signal_status_t *st = &rte_store.status_led_blue_on;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -815,20 +989,24 @@ bool app_signal_write_led_blue_on(app_led_blue_on_t value)
 
 bool app_signal_read_led_rgb_mode(app_led_rgb_mode_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_RGB_MODE];
     if (value)
+    {
         *value = rte_store.led_rgb_mode_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_led_rgb_mode;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_led_rgb_mode(app_led_rgb_mode_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_RGB_MODE];
     if ((unsigned)value > 3u)
         return false;
     rte_store.led_rgb_mode_value = value;
+    app_signal_status_t *st = &rte_store.status_led_rgb_mode;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -837,18 +1015,22 @@ bool app_signal_write_led_rgb_mode(app_led_rgb_mode_t value)
 
 bool app_signal_read_led_rgb_red_pct(float *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_RGB_RED_PCT];
     if (value)
+    {
         *value = rte_store.led_rgb_red_pct_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_led_rgb_red_pct;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_led_rgb_red_pct(float value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_RGB_RED_PCT];
     rte_store.led_rgb_red_pct_value = value;
+    app_signal_status_t *st = &rte_store.status_led_rgb_red_pct;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -857,18 +1039,22 @@ bool app_signal_write_led_rgb_red_pct(float value)
 
 bool app_signal_read_led_rgb_green_pct(float *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_RGB_GREEN_PCT];
     if (value)
+    {
         *value = rte_store.led_rgb_green_pct_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_led_rgb_green_pct;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_led_rgb_green_pct(float value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_RGB_GREEN_PCT];
     rte_store.led_rgb_green_pct_value = value;
+    app_signal_status_t *st = &rte_store.status_led_rgb_green_pct;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -877,18 +1063,22 @@ bool app_signal_write_led_rgb_green_pct(float value)
 
 bool app_signal_read_led_rgb_blue_pct(float *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_RGB_BLUE_PCT];
     if (value)
+    {
         *value = rte_store.led_rgb_blue_pct_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_led_rgb_blue_pct;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_led_rgb_blue_pct(float value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LED_RGB_BLUE_PCT];
     rte_store.led_rgb_blue_pct_value = value;
+    app_signal_status_t *st = &rte_store.status_led_rgb_blue_pct;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -897,18 +1087,22 @@ bool app_signal_write_led_rgb_blue_pct(float value)
 
 bool app_signal_read_evb_alive_counter(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_EVB_ALIVE_COUNTER];
     if (value)
+    {
         *value = rte_store.evb_alive_counter_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_evb_alive_counter;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_evb_alive_counter(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_EVB_ALIVE_COUNTER];
     rte_store.evb_alive_counter_value = value;
+    app_signal_status_t *st = &rte_store.status_evb_alive_counter;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -917,20 +1111,24 @@ bool app_signal_write_evb_alive_counter(uint32_t value)
 
 bool app_signal_read_operating_mode(app_operating_mode_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_OPERATING_MODE];
     if (value)
+    {
         *value = rte_store.operating_mode_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_operating_mode;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_operating_mode(app_operating_mode_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_OPERATING_MODE];
     if ((unsigned)value > 3u)
         return false;
     rte_store.operating_mode_value = value;
+    app_signal_status_t *st = &rte_store.status_operating_mode;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -939,20 +1137,24 @@ bool app_signal_write_operating_mode(app_operating_mode_t value)
 
 bool app_signal_read_fault_latched(app_fault_latched_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_FAULT_LATCHED];
     if (value)
+    {
         *value = rte_store.fault_latched_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_fault_latched;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_fault_latched(app_fault_latched_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_FAULT_LATCHED];
     if ((unsigned)value > 1u)
         return false;
     rte_store.fault_latched_value = value;
+    app_signal_status_t *st = &rte_store.status_fault_latched;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -961,20 +1163,24 @@ bool app_signal_write_fault_latched(app_fault_latched_t value)
 
 bool app_signal_read_com_ready(app_com_ready_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_COM_READY];
     if (value)
+    {
         *value = rte_store.com_ready_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_com_ready;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_com_ready(app_com_ready_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_COM_READY];
     if ((unsigned)value > 1u)
         return false;
     rte_store.com_ready_value = value;
+    app_signal_status_t *st = &rte_store.status_com_ready;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -983,18 +1189,22 @@ bool app_signal_write_com_ready(app_com_ready_t value)
 
 bool app_signal_read_uptime_ms(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_UPTIME_MS];
     if (value)
+    {
         *value = rte_store.uptime_ms_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_uptime_ms;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_uptime_ms(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_UPTIME_MS];
     rte_store.uptime_ms_value = value;
+    app_signal_status_t *st = &rte_store.status_uptime_ms;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -1003,18 +1213,22 @@ bool app_signal_write_uptime_ms(uint32_t value)
 
 bool app_signal_read_boot_count(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BOOT_COUNT];
     if (value)
+    {
         *value = rte_store.boot_count_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_boot_count;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_boot_count(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BOOT_COUNT];
     rte_store.boot_count_value = value;
+    app_signal_status_t *st = &rte_store.status_boot_count;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -1023,18 +1237,22 @@ bool app_signal_write_boot_count(uint32_t value)
 
 bool app_signal_read_reset_reason(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_RESET_REASON];
     if (value)
+    {
         *value = rte_store.reset_reason_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_reset_reason;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_reset_reason(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_RESET_REASON];
     rte_store.reset_reason_value = value;
+    app_signal_status_t *st = &rte_store.status_reset_reason;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -1043,18 +1261,22 @@ bool app_signal_write_reset_reason(uint32_t value)
 
 bool app_signal_read_build_number(uint32_t *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BUILD_NUMBER];
     if (value)
+    {
         *value = rte_store.build_number_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_build_number;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_build_number(uint32_t value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_BUILD_NUMBER];
     rte_store.build_number_value = value;
+    app_signal_status_t *st = &rte_store.status_build_number;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -1063,18 +1285,22 @@ bool app_signal_write_build_number(uint32_t value)
 
 bool app_signal_read_load0_enable(bool *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD0_ENABLE];
     if (value)
+    {
         *value = rte_store.load0_enable_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_load0_enable;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_load0_enable(bool value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD0_ENABLE];
     rte_store.load0_enable_value = value;
+    app_signal_status_t *st = &rte_store.status_load0_enable;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -1083,18 +1309,22 @@ bool app_signal_write_load0_enable(bool value)
 
 bool app_signal_read_load1_enable(bool *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD1_ENABLE];
     if (value)
+    {
         *value = rte_store.load1_enable_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_load1_enable;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_load1_enable(bool value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD1_ENABLE];
     rte_store.load1_enable_value = value;
+    app_signal_status_t *st = &rte_store.status_load1_enable;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;
@@ -1103,18 +1333,22 @@ bool app_signal_write_load1_enable(bool value)
 
 bool app_signal_read_load2_enable(bool *value, app_signal_status_t *status)
 {
-    const app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD2_ENABLE];
     if (value)
+    {
         *value = rte_store.load2_enable_value;
+    }
+    const app_signal_status_t *st = &rte_store.status_load2_enable;
     if (status)
+    {
         *status = *st;
+    }
     return st->valid;
 }
 
 bool app_signal_write_load2_enable(bool value)
 {
-    app_signal_status_t *st = &rte_store.status[APP_SIGNAL_LOAD2_ENABLE];
     rte_store.load2_enable_value = value;
+    app_signal_status_t *st = &rte_store.status_load2_enable;
     st->valid = true;
     st->generation++;
     st->updated_ms = now;

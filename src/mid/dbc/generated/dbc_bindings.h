@@ -12,11 +12,14 @@ extern "C" {
 
 /* Initialise every configured channel and store the CAN frame send callback. */
 void dbc_bind_init(DbcComm_SendCanMsgShimType send);
+void dbc_bind_init_checked(DbcComm_TrySendCanMsgType send);
 /* Advance RX timeouts and periodic TX of every channel. Call exactly once per 1 ms. */
 void dbc_bind_run(void);
 void dbc_bind_rx_elapsed(uint32_t elapsed_ms);
 void dbc_bind_tx_elapsed(uint32_t elapsed_ms);
 bool dbc_bind_receive_aged(DbcComm_CanNodeType node, const DbcComm_CanMsgType *msg, uint32_t age_ms);
+bool dbc_bind_receive_timed(DbcComm_CanNodeType node, const DbcComm_CanMsgType *msg,
+                            uint32_t age_ms, uint32_t received_ms);
 /* Route one received frame to the binding of `node` (the CAN channel index). */
 void dbc_bind_receive(DbcComm_CanNodeType node, const DbcComm_CanMsgType *msg);
 /* Enable/disable RX or TX for one channel. */

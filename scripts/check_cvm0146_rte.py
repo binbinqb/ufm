@@ -119,6 +119,34 @@ def run(lib, handles, port):
     print(stats)
     require("flush_errors=0" in stats and stats.count("drop=0/0 off=0") == 2, stats)
 
+    require(phase(.12, 7)[-1][1] == 7, "RX test setup")
+    try:
+        require("CAN0 DBC RX=0" in command(port, "CANIF rx 0 0"), "could not disable DBC RX")
+        require(phase(.12, 7)[-1][1] == 0, "disabled DBC RX reactivated outputs")
+
+        # Read/write of the DBC RX gate must leave the same channel's public
+        # diagnostic session query unaffected.
+        request = bytes((2, 0x10, 1, 0, 0, 0, 0, 0))
+        check(lib.canWriteWait(handles[0], 0x7e0, request, len(request), 2, 200))
+        deadline = time.monotonic() + .4
+        response = None
+        while time.monotonic() < deadline:
+            frame = read_frame(lib, handles[0])
+            if frame is not None and frame[0] == 0x7e8:
+                response = frame[1]
+                break
+            time.sleep(.001)
+        require(response is not None and response[1:3] == bytes((0x50, 1)),
+                ("UDS while DBC RX disabled", response))
+
+        require("CAN0 DBC RX=1" in command(port, "CANIF rx 0 1"), "could not re-enable DBC RX")
+        require(phase(.12, None)[-1][1] == 0, "old DBC command restored after re-enable")
+        require(phase(.12, 1)[-1][1] == 1, "fresh DBC command did not restore output")
+        print("CAN0 DBC RX gate: disabled, UDS still responds, fresh request restores LED")
+    finally:
+        command(port, "CANIF rx 0 1")
+        phase(.15, 0, False, False)
+
 
 if __name__ == "__main__":
     lib = ct.windll.canlib32

@@ -110,6 +110,8 @@ typedef struct _DbcComm_RxMsgInfoType_
      * on success. DbcComm owns the timeout state and commits it afterwards. */
     bool (*tryUnpack)(struct _DbcCommType_ *obj, const DbcComm_CanMsgType *pMsg);
     bool extended; /*!< IDE match for checked descriptors only */
+    void (*onAccepted)(uint32_t received_ms);
+    void (*onInvalidated)(void);
 } DbcComm_RxMsgInfoType;
 
 /*! \brief Tx message definition
@@ -118,6 +120,8 @@ typedef struct _DbcComm_TxMsgType_
 {
     uint32_t                     periodCntMax; /*!< the period count max value, determined by period*/
     uint32_t                     periodCnt;    /*!< the period counter */
+    bool pending; /* Retry the latest periodic snapshot after backpressure. */
+    uint8_t retryTicks;
     const DbcComm_TxMsgInfoType *pInfo;        /*!< the informatin of TX message */
 } DbcComm_TxMsgType;
 
@@ -127,6 +131,7 @@ typedef struct _DbcComm_RxMsgType_
 {
     uint16_t                     timeoutCntMax; /*!< the counter max value, determined by timeout period */
     uint16_t                     timeoutCnt;    /*!< the timeout counter */
+    bool                         hasValid;
     bool                         isTimeout;     /*!< whether is timeout */
     const DbcComm_RxMsgInfoType *pInfo;         /*!< the informatin of RX message */
 } DbcComm_RxMsgType;
@@ -134,6 +139,18 @@ typedef struct _DbcComm_RxMsgType_
 /*! \brief The adapter of CAN send implementation
  */
 typedef void (*DbcComm_SendCanMsgShimType)(DbcComm_CanNodeType node, const DbcComm_CanMsgType *pMsg);
+
+typedef enum
+{
+    DBC_TX_ACCEPTED = 0,
+    DBC_TX_BUSY,
+    DBC_TX_OFFLINE,
+    DBC_TX_INVALID
+} DbcComm_TxResult;
+
+/* latest_only applies to scheduled periodic states, never to explicit sends. */
+typedef DbcComm_TxResult (*DbcComm_TrySendCanMsgType)(
+    DbcComm_CanNodeType node, const DbcComm_CanMsgType *msg, bool latest_only);
 
 /*! \brief Type definition of TX message array
  */
@@ -175,10 +192,12 @@ typedef struct _DbcCommType_
     DbcComm_OutputsType       *pOutputs;                       /*!< pointer to the outputs */
     DbcComm_SendCanMsgShimType sendCanMsg;                     /*!< function to implement CAN send */
 
+    DbcComm_TrySendCanMsgType trySendCanMsg; /* Preferred over the legacy void shim. */
     uint32_t packErrors; /* Number of rejected message builds since init. */
 } DbcCommType;
 
-/* True means submitted to the send callback, not a hardware confirmation. */
+/* For checked adapters, true means CanIf accepted ownership, not hardware confirmation.
+ * Legacy void adapters imply acceptance for compatibility. */
 extern bool DbcComm_SendByIndex(DbcCommType *obj, uint16_t index);
 
 /*******************************************************************************
@@ -212,6 +231,11 @@ void DbcComm_RunRx(DbcCommType *obj, uint32_t elapsed);
 void DbcComm_RunTx(DbcCommType *obj, uint32_t elapsed);
 bool DbcComm_TryReceiveAged(DbcCommType *obj, DbcComm_CanNodeType node,
                             const DbcComm_CanMsgType *msg, uint32_t age);
+
+/* Age is evaluated at dispatch; received_ms is the original frame timestamp. */
+bool DbcComm_TryReceiveTimed(DbcCommType *obj, DbcComm_CanNodeType node,
+                             const DbcComm_CanMsgType *msg, uint32_t age,
+                             uint32_t received_ms);
 
 /*! Receive one classic data frame in the same foreground task as DbcComm_Run.
  * Returns true only when an enabled node accepted the frame. A false result

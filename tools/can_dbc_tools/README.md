@@ -52,7 +52,7 @@ python tools/can_dbc_tools gui tools/can_dbc_tools/cvm0146_evb.json
 
 在 CVM0146 配置开启 `CONFIG_CANIF=y`、`CONFIG_DBC=y` 和 `CONFIG_EVB_RTE=y`。
 RTE 优先于旧 bench，启用后会按 EVB 数据库周期发送，原 bench 的手动 send 命令停用。
-CVM0146 配置已开启 RTE。EVB 工程共生成 18 个文件。
+CVM0146 配置已开启 RTE。EVB 工程共生成 20 个文件。
 
 ### 实板回归
 
@@ -69,8 +69,8 @@ CAN0 的 0x180 返回 GPIO 回读，0x181 电流有效性为 NoSensor。CAN1 的
 - [通信映射](cvm0146_evb_bindings.json) 的 model 路径相对映射文件。in 由接收适配器写入，out 由应用写入，未映射的信号供本地模块读写。每个信号最多绑定一次。没有 model 的旧映射仍生成直通接口。
 - 枚举默认按 DBC 标签匹配。映射项可加 `"raw_values":["ON","OFF","BLINK","INVALID"]`，数组位置为总线原始码，字符串为应用枚举名。TX 要求一一对应。当前要求完整的无符号 DBC 枚举表，数值类型须与生成器推导类型一致。
 - 业务只包含 `app_signals.h`。仅在单线程前台使用，每个本地信号安排一个写入者。读返回有效性，超时保留上次值和时间戳。业务枚举 INVALID 和通信超时分别处理。写成功仅代表本地存储更新。
-- 初始化调用 comm_service_init、app_signal_init。EVB 依次调用 dbc_bind_rx_elapsed、canif_rx_run、rte_comm_poll、业务任务、dbc_bind_tx_elapsed 和 canif_tx_run。发送到期或手动请求时才读取 RTE，校验失败则拒绝整帧。CANIF 的 flush_errors 保留旧名称，统计两路累计组帧失败次数。
-- `src/tasks/evb_load_requests.c` 处理三路逻辑使能，请求超时或无效时关闭。示例不驱动物理负载。独立编译业务只需生成目录中的 app_signals.c、app_signals.h、rte_internal.h，调用 app_signal_tick 更新时间。
+- EVB 初始化调用 `app_signal_init()`。前台依次推进 DbcComm RX 超时、分发 CanIf RX、更新应用时钟、运行应用、处理 DbcComm 周期 TX 和 CanIf TX。RX 报文校验通过后立即发布，应用状态保留原始接收时间，无需 `comm_service` 缓存或全信号轮询。
+- 无 CAN 的业务可单独编译生成目录 `rte/app_signals.c`，加上 `rte/` 头文件目录，不依赖 CanIf、DBC 或编解码代码。
 
 ## 生成物
 
@@ -94,3 +94,8 @@ CAN0 的 0x180 返回 GPIO 回读，0x181 电流有效性为 NoSensor。CAN1 的
 
 界面是 `can_dbc/webui/` 下的静态页面，经 pywebview 暴露 `window.pywebview.api`，与 `can_dbc/session.py` 的工程状态交互；
 窗口初始 1220×800、最小 960×600。界面字体 13px（Segoe UI / Microsoft YaHei UI），代码与数据区使用 Consolas 13px。
+
+独立 RTE 存在输出目录的 `rte/` 子目录中；`rte_comm.c/.h` 留在通信生成目录，负责报文与业务值转换。由 Makefile 重新生成 Keil 工程后会自动更新路径。
+
+- 同一语义的枚举可用 `enum_group` 共用一个类型（例如负载请求）。组内的 `values` 名称和顺序必须相同，旧业务类型和常量保留为别名；线上编码继续由每个信号的 `raw_values` 定义。
+- 每个映射 RX 报文只保存一份有效性、更新序号和接收时间，同帧字段共享。不需要更新时间或序号的本地/TX 信号可配置 `"status": "valid"`；读取时仅 `valid` 有意义，其他两项为 0。默认 `"status": "full"` 保持原接口行为。

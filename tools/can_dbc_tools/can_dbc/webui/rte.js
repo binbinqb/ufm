@@ -118,7 +118,10 @@
   el("rType").onchange = e => {
     current.spec.type = e.target.value;
     if (current.spec.type === "enum") current.spec.values = target(current)?.values.slice() || [];
-    else delete current.spec.values;
+    else {
+      delete current.spec.values;
+      delete current.spec.enum_group;
+    }
     if (current.binding) delete current.binding.raw_values;
     select(current);
     changed();
@@ -136,7 +139,11 @@
     if (o) {
       const spec = current.spec;
       spec.type = o.type;
-      if (o.type !== "enum") delete spec.values;
+      if (o.type !== "enum") {
+        delete spec.values;
+        delete spec.enum_group;
+      }
+      if (o.ref.direction === "in") delete spec.status;
       else if (!spec.values?.length) spec.values = o.values.slice();
     }
     select(current);

@@ -6,6 +6,7 @@
 /* Only the engine owns the timeout counters. */
 static inline void DbcComm_ResetRxTimeout(DbcComm_RxMsgType *slot)
 {
+    slot->hasValid = false;
     slot->timeoutCnt = 0;
     slot->isTimeout = false;
 }

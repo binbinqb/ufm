@@ -49,6 +49,11 @@ static bool dbc_can1_unpack_evb_config_cmd(DbcCommType *dbc, const DbcComm_CanMs
     return true;
 }
 
+static void dbc_notify_can1_evb_config_cmd(uint32_t received_ms)
+{
+    rte_receive_can1_evb_config_cmd(&can1_evb_config_cmd, received_ms);
+}
+
 /* ---- TesterHeartbeat (id 0x251): receive, timeout 600 ms ---- */
 struct dbc_generated_can1_tester_heartbeat_t can1_tester_heartbeat;
 uint32_t can1_tester_heartbeat_valid_count;
@@ -80,6 +85,11 @@ static bool dbc_can1_unpack_tester_heartbeat(DbcCommType *dbc, const DbcComm_Can
     can1_tester_heartbeat = raw;
     ++can1_tester_heartbeat_valid_count;
     return true;
+}
+
+static void dbc_notify_can1_tester_heartbeat(uint32_t received_ms)
+{
+    rte_receive_can1_tester_heartbeat(&can1_tester_heartbeat, received_ms);
 }
 
 /* ---- EvbDigitalInputs (id 0x200): transmit, period 50 ms ---- */
@@ -303,6 +313,8 @@ static const DbcComm_RxMsgInfoType dbc_can1_rx_msg_info[] = {
         .timeout_ms = 1500.0f,
         .extended = DBC_GENERATED_CAN1_EVB_CONFIG_CMD_IS_EXTENDED,
         .tryUnpack = dbc_can1_unpack_evb_config_cmd,
+        .onAccepted = dbc_notify_can1_evb_config_cmd,
+        .onInvalidated = rte_invalidate_can1_evb_config_cmd,
     },
     {
         .node = DBCCOMM_NODE_1,
@@ -310,6 +322,8 @@ static const DbcComm_RxMsgInfoType dbc_can1_rx_msg_info[] = {
         .timeout_ms = 600.0f,
         .extended = DBC_GENERATED_CAN1_TESTER_HEARTBEAT_IS_EXTENDED,
         .tryUnpack = dbc_can1_unpack_tester_heartbeat,
+        .onAccepted = dbc_notify_can1_tester_heartbeat,
+        .onInvalidated = rte_invalidate_can1_tester_heartbeat,
     },
 };
 

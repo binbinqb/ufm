@@ -7,6 +7,13 @@ void dbc_bind_init(DbcComm_SendCanMsgShimType send)
     dbc_can1_bind_init(send);
 }
 
+void dbc_bind_init_checked(DbcComm_TrySendCanMsgType send)
+{
+    dbc_bind_init(0);
+    dbc_can0.trySendCanMsg = send;
+    dbc_can1.trySendCanMsg = send;
+}
+
 void dbc_bind_run(void)
 {
     dbc_can0_bind_run();
@@ -27,12 +34,18 @@ void dbc_bind_tx_elapsed(uint32_t elapsed_ms)
 
 bool dbc_bind_receive_aged(DbcComm_CanNodeType node, const DbcComm_CanMsgType *msg, uint32_t age_ms)
 {
+    return dbc_bind_receive_timed(node, msg, age_ms, 0u);
+}
+
+bool dbc_bind_receive_timed(DbcComm_CanNodeType node, const DbcComm_CanMsgType *msg,
+                            uint32_t age_ms, uint32_t received_ms)
+{
     switch (node)
     {
     case DBCCOMM_NODE_0:
-        return DbcComm_TryReceiveAged(&dbc_can0, node, msg, age_ms);
+        return DbcComm_TryReceiveTimed(&dbc_can0, node, msg, age_ms, received_ms);
     case DBCCOMM_NODE_1:
-        return DbcComm_TryReceiveAged(&dbc_can1, node, msg, age_ms);
+        return DbcComm_TryReceiveTimed(&dbc_can1, node, msg, age_ms, received_ms);
     default:
         return false;
     }

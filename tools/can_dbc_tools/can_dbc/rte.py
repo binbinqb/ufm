@@ -5,13 +5,18 @@ import re
 def build_model(bindings, entries):
     mapped = {s["name"]: s for s in entries}
     rules = {s["name"]: s for s in bindings["signals"]}
-    signals, enums = [], []
+    signals, enums, aliases = [], [], []
+    groups = {}
     for name, spec in bindings["_model"].items():
         if not re.fullmatch("[a-z][a-z0-9_]*", name) or name == "count" or not isinstance(spec, dict):
             raise ValueError(f"Invalid application signal {name}")
         ctype = spec.get("type")
         initial = spec.get("default", 0)
         item = mapped.pop(name, {"name": name, "upper": name.upper(), "direction": "local"})
+        group = spec.get("enum_group")
+        if "enum_group" in spec and (ctype != "enum" or not isinstance(group, str) or
+                                     not re.fullmatch("[a-z][a-z0-9_]*", group)):
+            raise ValueError(f"{name}: invalid enum_group")
         if ctype == "enum":
             values = spec.get("values")
             if (not isinstance(values, list) or not values or
@@ -19,8 +24,22 @@ def build_model(bindings, entries):
                     or len(set(values)) != len(values)):
                 raise ValueError(f"{name}: invalid enum")
             ctype = f"app_{name}_t"
-            constants = [{"name": f"APP_{name.upper()}_{v}", "value": i} for i, v in enumerate(values)]
-            enums.append(dict(name=ctype, constants=constants))
+            prefix = f"APP_{name.upper()}"
+            if group:
+                shared_type = f"rte_{group}_t"
+                shared_prefix = f"RTE_{group.upper()}"
+                constants = [{"name": f"{shared_prefix}_{v}", "value": i} for i, v in enumerate(values)]
+                if group not in groups:
+                    groups[group] = values
+                    enums.append(dict(name=shared_type, constants=constants))
+                elif groups[group] != values:
+                    raise ValueError(f"{name}: enum_group {group} must use the same ordered values")
+                aliases.append(dict(name=ctype, shared_type=shared_type, constants=[
+                    dict(name=f"{prefix}_{v}", target=c["name"]) for v, c in zip(values, constants)
+                ]))
+            else:
+                constants = [{"name": f"{prefix}_{v}", "value": i} for i, v in enumerate(values)]
+                enums.append(dict(name=ctype, constants=constants))
             low, high = 0, len(values)-1
             if name in rules:
                 labels = [c["name"][len(name)+5:] for c in item.get("enum_constants", [])]
@@ -47,6 +66,12 @@ def build_model(bindings, entries):
         if type(initial) is not int or not low <= initial <= high:
             raise ValueError(f"{name}: invalid integer default")
         item.update(type=ctype, initial=initial, limit=high if spec["type"] == "enum" else None)
+        mode = spec.get("status", "full")
+        if mode not in ("full", "valid") or (mode == "valid" and item["direction"] == "in"):
+            raise ValueError(f"{name}: status must be full for RX; local/TX allow full or valid")
+        item["status_full"] = mode == "full"
+        item["status_member"] = ("rx_" + item["desc"]["symbol"]
+                                 if item["direction"] == "in" else "status_" + name)
         item["guard"] = None
         if item["direction"] == "out":
             width = item["desc"]["length"]
@@ -59,4 +84,4 @@ def build_model(bindings, entries):
         signals.append(item)
     if mapped or not signals:
         raise ValueError(f"Missing application definitions: {list(mapped)}")
-    return dict(signals=signals, enums=enums)
+    return dict(signals=signals, enums=enums, aliases=aliases)

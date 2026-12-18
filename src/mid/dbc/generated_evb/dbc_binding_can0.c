@@ -53,6 +53,11 @@ static bool dbc_can0_unpack_evb_actuator_cmd(DbcCommType *dbc, const DbcComm_Can
     return true;
 }
 
+static void dbc_notify_can0_evb_actuator_cmd(uint32_t received_ms)
+{
+    rte_receive_can0_evb_actuator_cmd(&can0_evb_actuator_cmd, received_ms);
+}
+
 /* ---- EvbRgbCmd (id 0x110): receive, timeout 500 ms ---- */
 struct dbc_generated_can0_evb_rgb_cmd_t can0_evb_rgb_cmd;
 uint32_t can0_evb_rgb_cmd_valid_count;
@@ -87,6 +92,11 @@ static bool dbc_can0_unpack_evb_rgb_cmd(DbcCommType *dbc, const DbcComm_CanMsgTy
     return true;
 }
 
+static void dbc_notify_can0_evb_rgb_cmd(uint32_t received_ms)
+{
+    rte_receive_can0_evb_rgb_cmd(&can0_evb_rgb_cmd, received_ms);
+}
+
 /* ---- EvbTimeSync (id 0x1A000010): receive, timeout 0 ms ---- */
 struct dbc_generated_can0_evb_time_sync_t can0_evb_time_sync;
 uint32_t can0_evb_time_sync_valid_count;
@@ -119,6 +129,11 @@ static bool dbc_can0_unpack_evb_time_sync(DbcCommType *dbc, const DbcComm_CanMsg
     can0_evb_time_sync = raw;
     ++can0_evb_time_sync_valid_count;
     return true;
+}
+
+static void dbc_notify_can0_evb_time_sync(uint32_t received_ms)
+{
+    rte_receive_can0_evb_time_sync(&can0_evb_time_sync, received_ms);
 }
 
 /* ---- EvbDiagRequest (id 0x1A000020): receive, timeout 0 ms ---- */
@@ -280,6 +295,8 @@ static const DbcComm_RxMsgInfoType dbc_can0_rx_msg_info[] = {
         .timeout_ms = 200.0f,
         .extended = DBC_GENERATED_CAN0_EVB_ACTUATOR_CMD_IS_EXTENDED,
         .tryUnpack = dbc_can0_unpack_evb_actuator_cmd,
+        .onAccepted = dbc_notify_can0_evb_actuator_cmd,
+        .onInvalidated = rte_invalidate_can0_evb_actuator_cmd,
     },
     {
         .node = DBCCOMM_NODE_0,
@@ -287,6 +304,8 @@ static const DbcComm_RxMsgInfoType dbc_can0_rx_msg_info[] = {
         .timeout_ms = 500.0f,
         .extended = DBC_GENERATED_CAN0_EVB_RGB_CMD_IS_EXTENDED,
         .tryUnpack = dbc_can0_unpack_evb_rgb_cmd,
+        .onAccepted = dbc_notify_can0_evb_rgb_cmd,
+        .onInvalidated = rte_invalidate_can0_evb_rgb_cmd,
     },
     {
         .node = DBCCOMM_NODE_0,
@@ -294,6 +313,8 @@ static const DbcComm_RxMsgInfoType dbc_can0_rx_msg_info[] = {
         .timeout_ms = 0.0f,
         .extended = DBC_GENERATED_CAN0_EVB_TIME_SYNC_IS_EXTENDED,
         .tryUnpack = dbc_can0_unpack_evb_time_sync,
+        .onAccepted = dbc_notify_can0_evb_time_sync,
+        .onInvalidated = rte_invalidate_can0_evb_time_sync,
     },
     {
         .node = DBCCOMM_NODE_0,

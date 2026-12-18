@@ -31,12 +31,15 @@ void DbcComm_Init(DbcCommType *obj, const DbcComm_ParamsType *pParams)
 
     obj->packErrors = 0;
     obj->sendCanMsg = pParams->sendCanMsg;
+    obj->trySendCanMsg = 0;
 
     uint16_t i = 0;
     /* Process send message */
     for(i = 0; i < obj->txMsgNum; ++i)
     {
         obj->txMsgArray[i].periodCntMax = (uint32_t)(pParams->runFreq_kHz * obj->txMsgArray[i].pInfo->period_ms);
+        obj->txMsgArray[i].pending = false;
+        obj->txMsgArray[i].retryTicks = 0u;
         obj->txMsgArray[i].periodCnt    = i; /* Stagger the start timing */
     }
 

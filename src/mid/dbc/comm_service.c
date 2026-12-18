@@ -1,5 +1,6 @@
 /* Generic communication service (mini COM/RTE runtime). See comm_service.h. */
 #include "comm_service.h"
+#include "dbc_scaled.h"
 
 #include <limits.h>
 #include <stddef.h>
@@ -110,43 +111,13 @@ bool comm_service_write_raw(comm_signal_id_t id, uint64_t raw)
 
 bool comm_service_encode_physical(comm_signal_id_t id, float physical, uint64_t *raw)
 {
-    const comm_signal_desc_t *desc;
-    double raw_value;
-    int64_t rounded;
-
     if ((unsigned)id >= COMM_SIGNAL_COUNT || !comm_signal_descs[id].is_tx)
+    {
         return false;
-    desc = &comm_signal_descs[id];
-    if (!raw || desc->scale == 0.0f)
-        return false;
-
-    raw_value = ((double)physical - (double)desc->offset) / (double)desc->scale;
-    /* Reject NaN, infinity and overflow before converting to an integer. */
-    if (!(raw_value >= -9223372036854775808.0 && raw_value < 9223372036854775808.0))
-        return false;
-    rounded = (raw_value >= 0.0) ? (int64_t)(raw_value + 0.5)
-                                 : (int64_t)(raw_value - 0.5);
-
-    if (desc->is_signed) {
-        int64_t min_raw;
-        int64_t max_raw;
-        if (desc->bit_length >= 64u) {
-            min_raw = INT64_MIN;
-            max_raw = INT64_MAX;
-        } else {
-            min_raw = -(int64_t)(1ULL << (desc->bit_length - 1u));
-            max_raw = (int64_t)((1ULL << (desc->bit_length - 1u)) - 1u);
-        }
-        if (rounded < min_raw || rounded > max_raw)
-            return false;
-        *raw = (uint64_t)rounded;
-        return true;
     }
-
-    if (rounded < 0 || (uint64_t)rounded > comm_mask(desc))
-        return false;
-    *raw = (uint64_t)rounded;
-    return true;
+    const comm_signal_desc_t *desc = &comm_signal_descs[id];
+    return dbc_encode_scaled(physical, desc->scale, desc->offset, desc->bit_length,
+                             desc->is_signed, raw);
 }
 
 bool comm_service_write_physical(comm_signal_id_t id, float physical)

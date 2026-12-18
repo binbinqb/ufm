@@ -67,18 +67,72 @@ int canif_init(canif_channel_t *channels, unsigned count,
 	return 0;
 }
 
-int canif_send(unsigned channel, const can_msg_t *msg)
+static canif_tx_result_t queue_tx(unsigned channel, const can_msg_t *msg, bool latest)
 {
-	if (channel >= nports || !valid(msg))
-		return -1;
-	canif_channel_t *p = &ports[channel];
-	if (p->bus_off || p->pending == CONFIG_CANIF_TX_QUEUE_SIZE) {
-		++p->tx_drop;
-		return -1;
-	}
-	p->tx[(p->first + p->pending) % CONFIG_CANIF_TX_QUEUE_SIZE] = *msg;
-	++p->pending;
-	return 0;
+    if (channel >= nports || !valid(msg))
+    {
+        return CANIF_TX_INVALID;
+    }
+    canif_channel_t *p = &ports[channel];
+    if (p->bus_off)
+    {
+        ++p->tx_drop;
+        return CANIF_TX_OFFLINE;
+    }
+
+    if (latest)
+    {
+        for (unsigned i = p->pending; i > 0; --i)
+        {
+            const unsigned slot = (p->first + i - 1u) % CONFIG_CANIF_TX_QUEUE_SIZE;
+            can_msg_t *queued = &p->tx[slot];
+
+            if (queued->id == msg->id && queued->ide == msg->ide && queued->rtr == msg->rtr)
+            {
+                /* Do not move a new state ahead of an explicit send of the same ID. */
+                if (!p->tx_latest[slot])
+                {
+                    break;
+                }
+                *queued = *msg;
+                return CANIF_TX_ACCEPTED;
+            }
+        }
+    }
+
+    if (p->pending == CONFIG_CANIF_TX_QUEUE_SIZE)
+    {
+        ++p->tx_drop;
+        return CANIF_TX_BUSY;
+    }
+    const unsigned slot = (p->first + p->pending) % CONFIG_CANIF_TX_QUEUE_SIZE;
+    p->tx[slot] = *msg;
+    p->tx_latest[slot] = latest;
+    ++p->pending;
+    return CANIF_TX_ACCEPTED;
+}
+
+canif_tx_result_t canif_send(unsigned channel, const can_msg_t *msg)
+{
+    return queue_tx(channel, msg, false);
+}
+
+canif_tx_result_t canif_send_latest(unsigned channel, const can_msg_t *msg)
+{
+    return queue_tx(channel, msg, true);
+}
+
+bool canif_rx_fence_arm(unsigned channel, canif_rx_fence_t *fence)
+{
+    if (channel >= nports || !fence)
+    {
+        return false;
+    }
+
+    /* The producer's head points to the first slot not yet published. */
+    fence->first_new = __atomic_load_n(&ports[channel].head, __ATOMIC_ACQUIRE);
+    fence->armed = true;
+    return true;
 }
 
 static void dispatch(unsigned channel, canif_channel_t *p)
@@ -93,7 +147,17 @@ static void dispatch(unsigned channel, canif_channel_t *p)
 		uint32_t key = m.id | (m.ide ? CAN_CID_IDE : 0) | (m.rtr ? CAN_CID_RTR : 0);
 		for (unsigned j = 0; j < nroutes; ++j) {
 			const canif_route_t *r = &table[j];
-			if (channel != r->channel || ((key ^ r->cid) & r->mask))
+			if (channel != r->channel)
+				continue;
+
+			/* Advance the boundary even when the first new frame is for another route. */
+			canif_rx_fence_t *fence = r->rx_fence;
+			if (fence && fence->armed) {
+				if (tail != fence->first_new)
+					continue;
+				fence->armed = false;
+			}
+			if ((key ^ r->cid) & r->mask)
 				continue;
 			if (r->receive)
 				r->receive(channel, &m);
