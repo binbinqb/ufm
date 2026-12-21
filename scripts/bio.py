@@ -19,19 +19,15 @@ def path_win(path):
 	return ret;
 
 def file_search_by_name_recursive(fname, root_dir):
-	#search a file inside the folder and all the sub folder
-	found = None
-	for root, dirs, files in os.walk(root_dir):
+	matches = []
+	for root, _, files in os.walk(root_dir):
 		if fname in files:
-			found = os.path.join(root, fname)
-			break
-		else:
-			for dir in dirs:
-				root_dir = os.path.join(root, dir)
-				found = file_search_by_name_recursive(fname, root_dir)
-				if found:
-					break
-	return found
+			matches.append(os.path.join(root, fname))
+	if not matches:
+		raise FileNotFoundError(fname)
+	if len(matches) > 1:
+		raise ValueError("Duplicate configuration: " + ", ".join(sorted(matches)))
+	return matches[0]
 
 def file_enum_by_ext(root_dir, ext_list = [".h", ".H"]):
 	#print("file_enum_by_ext(%s)" % root_dir)

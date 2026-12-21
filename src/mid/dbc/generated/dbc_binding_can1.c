@@ -6,12 +6,6 @@
 static DbcComm_RxMsgType dbc_can1_rx_msgs[1];
 static DbcComm_TxMsgType dbc_can1_tx_msgs[1];
 
-DbcCommType dbc_can1 = {
-    .rxMsgNum = 1u,
-    .txMsgNum = 1u,
-    .rxMsgArray = dbc_can1_rx_msgs,
-    .txMsgArray = dbc_can1_tx_msgs,
-};
 
 /* ---- BenchRequest (id 0x100): receive, timeout 1000 ms ---- */
 struct dbc_generated_can1_bench_request_t can1_bench_request;
@@ -26,13 +20,13 @@ bool can1_bench_request_timeout(void)
 /* DbcComm calls this after a frame matched the message id.
  * Rejected frames only bump the invalid counter: the previous payload and the
  * RX timeout state stay untouched. */
-static bool dbc_can1_unpack_bench_request(DbcCommType *dbc, const DbcComm_CanMsgType *msg)
+static bool dbc_can1_unpack_bench_request(DbcComm *dbc, const DbcComm_CanMsgType *msg)
 {
     (void)dbc;
     struct dbc_generated_can1_bench_request_t raw;
 
-    if (msg->length != DBC_GENERATED_CAN1_BENCH_REQUEST_LENGTH
-        || dbc_generated_can1_bench_request_unpack(&raw, msg->data, msg->length) != 0
+    if (msg->dlc != DBC_GENERATED_CAN1_BENCH_REQUEST_LENGTH
+        || dbc_generated_can1_bench_request_unpack(&raw, msg->data, msg->dlc) != 0
         || !dbc_generated_can1_bench_request_voltage_is_in_range(raw.voltage)
         || !dbc_generated_can1_bench_request_temperature_is_in_range(raw.temperature)
         || !dbc_generated_can1_bench_request_counter_is_in_range(raw.counter)
@@ -51,17 +45,17 @@ static bool dbc_can1_unpack_bench_request(DbcCommType *dbc, const DbcComm_CanMsg
 /* ---- BenchReply (id 0x180): transmit, period 0 ms ---- */
 struct dbc_generated_can1_bench_reply_t can1_bench_reply;
 
-static bool dbc_can1_pack_bench_reply(DbcCommType *dbc, DbcComm_CanMsgType *msg)
+static bool dbc_can1_pack_bench_reply(DbcComm *dbc, DbcComm_CanMsgType *msg)
 {
     /* Preserve unmapped fields supplied by the project. */
     struct dbc_generated_can1_bench_reply_t snapshot = can1_bench_reply;
     (void)dbc;
 
     msg->id = DBC_GENERATED_CAN1_BENCH_REPLY_FRAME_ID;
-    msg->extended = DBC_GENERATED_CAN1_BENCH_REPLY_IS_EXTENDED;
-    msg->length = DBC_GENERATED_CAN1_BENCH_REPLY_LENGTH;
-    msg->remote = 0;
-    if (dbc_generated_can1_bench_reply_pack(msg->data, &snapshot, sizeof(msg->data)) != msg->length)
+    msg->ide = DBC_GENERATED_CAN1_BENCH_REPLY_IS_EXTENDED;
+    msg->dlc = DBC_GENERATED_CAN1_BENCH_REPLY_LENGTH;
+    msg->rtr = 0;
+    if (dbc_generated_can1_bench_reply_pack(msg->data, &snapshot, sizeof(msg->data)) != msg->dlc)
     {
         return false;
     }
@@ -78,9 +72,8 @@ bool can1_bench_reply_send(void)
 /* Descriptor table for DbcComm. Index matches dbc_can1_rx_msgs[]. */
 static const DbcComm_RxMsgInfoType dbc_can1_rx_msg_info[] = {
     {
-        .node = DBCCOMM_NODE_1,
         .id = DBC_GENERATED_CAN1_BENCH_REQUEST_FRAME_ID,
-        .timeout_ms = 1000.0f,
+        .timeout_ms = 1000u,
         .extended = DBC_GENERATED_CAN1_BENCH_REQUEST_IS_EXTENDED,
         .tryUnpack = dbc_can1_unpack_bench_request,
     },
@@ -89,26 +82,33 @@ static const DbcComm_RxMsgInfoType dbc_can1_rx_msg_info[] = {
 /* Descriptor table for DbcComm. Index matches dbc_can1_tx_msgs[]. */
 static const DbcComm_TxMsgInfoType dbc_can1_tx_msg_info[] = {
     {
-        .node = DBCCOMM_NODE_1,
         .id = DBC_GENERATED_CAN1_BENCH_REPLY_FRAME_ID,
-        .period_ms = 0.0f,
+        .period_ms = 0u,
         .tryPack = dbc_can1_pack_bench_reply,
     },
 };
 
-void dbc_can1_bind_init(DbcComm_SendCanMsgShimType send)
+DbcComm dbc_can1 = {
+    .node = DBCCOMM_NODE_1,
+    .tx = {
+        .config = dbc_can1_tx_msg_info,
+        .messages = dbc_can1_tx_msgs,
+        .messageCount = sizeof(dbc_can1_tx_msg_info) / sizeof(dbc_can1_tx_msg_info[0]),
+    },
+    .rx = {
+        .config = dbc_can1_rx_msg_info,
+        .messages = dbc_can1_rx_msgs,
+        .messageCount = sizeof(dbc_can1_rx_msg_info) / sizeof(dbc_can1_rx_msg_info[0]),
+    },
+};
+
+bool dbc_can1_bind_init(DbcComm_TrySendCanMsgType send)
 {
-    const DbcComm_ParamsType params = {
-        .runFreq_kHz = 1.0f,
-        .sendCanMsg = send,
-    };
-    dbc_can1_rx_msgs[0].pInfo = &dbc_can1_rx_msg_info[0];
     can1_bench_request_valid_count = 0;
     can1_bench_request_invalid_count = 0;
     dbc_generated_can1_bench_request_init(&can1_bench_request);
-    dbc_can1_tx_msgs[0].pInfo = &dbc_can1_tx_msg_info[0];
     dbc_generated_can1_bench_reply_init(&can1_bench_reply);
-    DbcComm_Init(&dbc_can1, &params);
+    return DbcComm_Init(&dbc_can1, send);
 }
 
 void dbc_can1_bind_run(void)
@@ -118,25 +118,25 @@ void dbc_can1_bind_run(void)
 
 void dbc_can1_bind_enable_rx(bool enable)
 {
-    DbcComm_EnableRx(&dbc_can1, DBCCOMM_NODE_1, enable);
+    DbcComm_EnableRx(&dbc_can1, enable);
 }
 
 void dbc_can1_bind_enable_tx(bool enable)
 {
-    DbcComm_EnableTx(&dbc_can1, DBCCOMM_NODE_1, enable);
+    DbcComm_EnableTx(&dbc_can1, enable);
 }
 
 bool dbc_can1_bind_rx_enabled(void)
 {
-    return dbc_can1.enableNodeRx[DBCCOMM_NODE_1];
+    return dbc_can1.rx.enabled;
 }
 
 bool dbc_can1_bind_tx_enabled(void)
 {
-    return dbc_can1.enableNodeTx[DBCCOMM_NODE_1];
+    return dbc_can1.tx.enabled;
 }
 
 void dbc_can1_bind_receive(const DbcComm_CanMsgType *msg)
 {
-    (void)DbcComm_TryReceive(&dbc_can1, DBCCOMM_NODE_1, msg);
+    (void)DbcComm_TryReceive(&dbc_can1, msg);
 }

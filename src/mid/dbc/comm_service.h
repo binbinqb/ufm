@@ -4,7 +4,7 @@
  * project) is the only link between this service and a concrete DBC.
  *
  * Typical use:
- *   dbc_bind_init(send); dbc_bind_enable_rx(...); ...
+ *   Check dbc_bind_init(send, &failedNode) before enabling RX.
  *   comm_service_init();
  *   every 1 ms:
  *       dbc_bind_run();               (RX timeouts, periodic TX)

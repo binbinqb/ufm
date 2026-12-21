@@ -231,7 +231,7 @@ static int cmd_can_func(int argc, char *argv[])
 			emsg = CMD_ERR_EXEC;
 #if CONFIG_CANIF == 1
 			if (port) {
-				sys_verify(!canif_send(port->index, &msg));
+				sys_verify(!canif_send(port->channel, &msg));
 			} else
 #endif
 			{

@@ -3,7 +3,8 @@ TARGET ?= PRJ
 AUTOCONFIG_FILE ?= ""
 AUTOCONFIG_HEAD_FILE = $(TOP_DIR)/autoconfig.h
 AUTOCONFIG_MAKE_FILE = $(TOP_DIR)/.config
-PRJ_TOOL = python3 $(TOP_DIR)/scripts/prj.py
+PYTHON ?= python3
+PRJ_TOOL = $(PYTHON) $(TOP_DIR)/scripts/prj.py
 ERP_TOOL = $(TOP_DIR)/scripts/erp.py
 ENV_FILE = $(TOP_DIR)/make.env
 M ?= src/
@@ -48,14 +49,25 @@ ifeq ($(TARGET),SRC)
 	BLD_EWP = export-src
 endif
 
+.NOTPARALLEL:
 prj: detect_config prj_copy prj_clr prj_cfg prj_inc prj_add cfg_stack
 	@echo "build scripts are ready!"
 
-export:
+export: prj
 	@rm -rf  $(TOP_DIR)/export-src
-	@make prj TARGET=SRC
+	@$(MAKE) prj TARGET=SRC
+ifeq ($(CONFIG_CPU_CVM0146)$(CONFIG_UV5),yy)
+	$(PRJ_TOOL) headers export-src src/include src/include/ulp/config.h
+	$(PRJ_TOOL) headers export-src src/cpu/cvm0146/sdk
+	@mkdir -p export-src/build/ulp
+	@cp build/ulp/config.h export-src/build/ulp/
+	@cp build/project.uvprojx build/CVM0146_flash.sct export-src/build/
+	$(PYTHON) scripts/prebuild.py --export
+	$(PRJ_TOOL) set export-src/build/project.uvprojx 0 "//BeforeMake/RunUserProg1"
+else
 	@cp -rfv $(TOP_DIR)/src/include $(TOP_DIR)/export-src/src/
 	@cp -rfv $(TOP_DIR)/build $(TOP_DIR)/export-src/
+endif
 
 upload:
 	@echo $(OUT_DIR)/$(OUT_FILE)
@@ -63,17 +75,12 @@ upload:
 
 prj_copy:
 ifeq ($(TARGET),PRJ)
-	#note: copy templates only when BLD_DIR not exist!!!
-	#in order to keep project settings like debug related
-	#@if [ ! -d "$(BLD_DIR)" ]; then \
-	@echo "copying build scripts from project template ..."; \
-	mkdir $(BLD_DIR); \
-	cp -rfv $(PRJ_DIR)/* $(BLD_DIR)/; \
-	#fi
+	@mkdir -p $(BLD_DIR)
+	@cp -rf $(PRJ_DIR)/* $(BLD_DIR)/
 endif
 
 prj_cfg:
-	make prj_cfg_$(TOOLCHAIN)
+	$(MAKE) prj_cfg_$(TOOLCHAIN)
 
 prj_clr:
 ifeq ($(TARGET),PRJ)
@@ -93,17 +100,17 @@ endif
 
 prj_add:
 	@echo $@ M=$(M): obj-y = $(obj-y) inc-y = $(inc-y) def-y = $(def-y) icf-y = $(icf-y) bin-y = $(bin-y)
-	@for dir in $(inc-y); do\
+	@set -e; for dir in $(inc-y); do\
 		if [ -d $(M)$$dir ];\
 		then \
 			$(PRJ_TOOL) inc $(BLD_EWP) $(M)$$dir; \
 		fi \
 	done
-	@for macro in $(def-y); do\
+	@set -e; for macro in $(def-y); do\
 		$(PRJ_TOOL) def $(BLD_EWP) $$macro; \
 	done
 	@$(PRJ_TOOL) add $(BLD_EWP) $(M) $(obj-y)
-	@for dir in $(obj-y); do\
+	@set -e; for dir in $(obj-y); do\
 		if [ -d $(M)$$dir ];\
 		then \
 			cd $(TOP_DIR) && $(MAKE) -s M=$(M)$$dir $@; \
@@ -167,7 +174,7 @@ xconfig: $(PARSER) config_help
 	@if [ -e autoconfig.h ]; then \
 		unix2dos autoconfig.h; \
 		echo "autoconfig.h is ready!"; \
-		make cfg_stack; \
+		$(MAKE) cfg_stack; \
 		echo "saving '.config' back to '$(AUTOCONFIG_FILE)'";	\
 		cp .config $(AUTOCONFIG_FILE);	\
 	fi
@@ -180,6 +187,7 @@ xconfig_clean:
 	@rm -rf .tmp main.tk lconfig.tk
 
 detect_config:
+	@test -f "$(AUTOCONFIG_MAKE_FILE)" || exit 1
 	@if [ -z $(wildcard $(AUTOCONFIG_HEAD_FILE)) ];\
 	then \
 		echo "System not configured!!!"; \
@@ -189,6 +197,7 @@ detect_config:
 		echo ""; \
 		exit 1; \
 	fi
+	@$(PRJ_TOOL) check .config
 ifeq ($(PRJ_DIR),)
 	@echo "Error: PRJ_DIR not been set!!!pls check templates/xxx ..."
 	exit 1;
@@ -209,13 +218,9 @@ distclean: clean
 	@rm -rf $(BLD_DIR)
 	@rm -rf $(TOP_DIR)/export-src
 
-%_config: unconfig
-	$(PRJ_TOOL) cfg $(subst _config,.config,$@)
-	@if [ -e $(TOP_DIR)/.config ]; then \
-		make xconfig; \
-	else \
-		echo "Error: config file not exist ...  '$(subst _config,.config,$@)'"; \
-	fi
+%_config:
+	$(PRJ_TOOL) cfg $*.config
+	$(MAKE) xconfig
 
 # "make src/drivers/time.c.debug"
 # self debug src/drivers/time.c with gcc

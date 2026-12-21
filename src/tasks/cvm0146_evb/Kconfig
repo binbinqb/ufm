@@ -1,0 +1,11 @@
+if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+	if [ "$CONFIG_DRIVER_SPI1" = "y" ]; then
+		bool "LIS command" CONFIG_EVB_LIS_CMD y
+	fi
+	if [ "$CONFIG_DRIVER_PWM2" = "y" ]; then
+		bool "RGB command" CONFIG_EVB_RGB_CMD y
+	fi
+	if [ "$CONFIG_DRIVER_I2C0" = "y" ]; then
+		bool "EEPROM command" CONFIG_EVB_EEPROM_CMD y
+	fi
+fi

@@ -23,10 +23,12 @@ def src_get(iar, xpath):
 	pass
 
 #iar inc test.ewp src/include/
-def src_inc(iar, folder):
+def src_inc(iar, folder, exclude=None):
 	root_dir = os.path.join(top_dir, folder)
 	head_files = bio.file_enum_by_ext(root_dir)
 	for src_path in head_files:
+		if exclude and src_path == os.path.normpath(exclude):
+			continue
 		src_path_abs = os.path.join(top_dir, src_path)
 		dst_path_abs = os.path.join(src_dir, src_path)
 		if not os.path.exists(dst_path_abs):
@@ -34,6 +36,10 @@ def src_inc(iar, folder):
 			if not os.path.exists(dst_dir):
 				os.makedirs(dst_dir)
 			shutil.copyfile(src_path_abs, dst_path_abs)
+
+def export_headers(project, folder, exclude=None):
+	for directory, _, _ in os.walk(folder):
+		src_inc(project, directory, exclude)
 
 def src_def(iar, macro):
 	pass
@@ -55,11 +61,14 @@ def src_add(ewp, folder, *childs):
 		'shell/'
 	)
 	"""
+	# 子目录里的源文件通常还会引用同目录的私有头文件。
+	header_dirs = {folder}
 	for child in childs:
 		if bio.obj_check(child):
 			obj_path = os.path.join(folder, child)
 			src_path = bio.src_search(obj_path)
 			assert(src_path is not None)
+			header_dirs.add(os.path.dirname(src_path))
 			src_path_abs = os.path.join(top_dir, src_path)
 			dst_path_abs = os.path.join(src_dir, src_path)
 			dst_dir = os.path.dirname(dst_path_abs)
@@ -67,18 +76,8 @@ def src_add(ewp, folder, *childs):
 				os.makedirs(dst_dir)
 			shutil.copyfile(src_path_abs, dst_path_abs)
 
-	if True:
-		#copy header files in current folder
-		root_dir = os.path.join(top_dir, folder)
-		head_files = bio.file_enum_by_ext(root_dir)
-		for src_path in head_files:
-			src_path_abs = os.path.join(top_dir, src_path)
-			dst_path_abs = os.path.join(src_dir, src_path)
-			if not os.path.exists(dst_path_abs):
-				dst_dir = os.path.dirname(dst_path_abs)
-				if not os.path.exists(dst_dir):
-					os.makedirs(dst_dir)
-				shutil.copyfile(src_path_abs, dst_path_abs)
+	for directory in sorted(header_dirs):
+		src_inc(None, directory)
 
 cmd_list = {
 	"clr" : src_clr,
@@ -86,6 +85,7 @@ cmd_list = {
 	"get" : src_get,
 	"add" : src_add,
 	"inc" : src_inc,
+	"headers": export_headers,
 	"def" : src_def,
 	"ldf" : src_ldf,
 }

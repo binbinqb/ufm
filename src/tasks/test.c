@@ -128,10 +128,12 @@ void test_init(void)
 #if CONFIG_CPU_CH579 == 1
 	GPIOPinRemap(ENABLE, RB_PIN_UART0);
 	console_t *console = console_register_uart(&uart0, "UART0");
+#if CONFIG_LIB_SHELL == 1
 	shell_register(console, CONFIG_SHELL_LEN_CMD_MAX, CONFIG_SHELL_LEN_HIS_MAX);
 #endif
+#endif
 
-#if CONFIG_DRIVER_CAN1 == 1
+#if CONFIG_DRIVER_CAN1 == 1 && CONFIG_LIB_SHELL == 1 && CONFIG_CAN_CMD == 1
 	can_cmd = &can1;
 #endif
 
@@ -146,7 +148,7 @@ void test_init(void)
 	spi1.ioctl(SPI_IOCTL_SPEED, 1000*1000*10);
 #endif
 
-#if CONFIG_ADC_CMD == 1
+#if CONFIG_LIB_SHELL == 1 && CONFIG_ADC_CMD == 1
 	adc_cmd = bsp_adc;
 	bsp_adc->init(&bsp_adc_cfg);
 #endif

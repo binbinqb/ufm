@@ -14,5 +14,9 @@ if [ "$CONFIG_CPU_CVM0146" = "y" ]; then
 		bool "ADC1 continuous scan (eDMA channel 1)" CONFIG_ADC1_DMA
 	fi
 fi
-bool "with adc cmd" CONFIG_ADC_CMD
-bool "with adc scope" CONFIG_ADC_SCOPE
+if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+	bool "with adc cmd" CONFIG_ADC_CMD
+	if [ "$CONFIG_ADC_CMD" = "y" ]; then
+		bool "with adc scope" CONFIG_ADC_SCOPE
+	fi
+fi

@@ -11,6 +11,8 @@ from can_dbc.generator import generate, render
 
 ROOT = Path(__file__).resolve().parents[1]
 DBC = ROOT.parents[1] / "src/mid/dbc"
+EVB = ROOT.parents[1] / "src/tasks/cvm0146_evb"
+CONFIG = EVB / "config"
 
 
 class TestTool(unittest.TestCase):
@@ -22,6 +24,18 @@ class TestTool(unittest.TestCase):
         self.doc["output"] = "out"
         for b in self.doc["buses"]:
             b["dbc"] = str(DBC / "dbc_example.dbc")
+
+    def test_evb_config_can_move_with_product(self):
+        config = self.base / "another_product/config"
+        shutil.copytree(CONFIG, config)
+        project = plan(load(config / "cvm0146_evb.json"), config)
+        self.assertEqual(project.output, config.parent / "generated")
+        generate(project)
+        reference = EVB / "generated"
+        for path in project.output.rglob("*"):
+            if path.is_file():
+                relative = path.relative_to(project.output)
+                self.assertEqual(path.read_bytes(), (reference / relative).read_bytes(), relative)
 
     def test_stability_and_guard(self):
         p = plan(self.doc, self.base)
@@ -55,9 +69,65 @@ class TestTool(unittest.TestCase):
         self.assertIn('"dbc_binding_can1.h"', files["dbc_bindings.h"])
         self.assertIn("dbc_can1_bind_receive(msg)", files["dbc_bindings.c"])
 
+    @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
+    def test_index_tables_with_sparse_one_way_channels(self):
+        self.doc["buses"][0]["messages"] = {"BenchReply": {"direction": "off"}}
+        self.doc["buses"][1].update(channel=2, messages={
+            "BenchRequest": {"direction": "off"},
+            "BenchReply": {"period_ms": 10},
+        })
+        p = plan(self.doc, self.base)
+        generate(p)
+        harness = self.base / "one_way.c"
+        harness.write_text(r'''
+#include "dbc_bindings.h"
+#include <assert.h>
+
+static unsigned sent;
+
+static DbcComm_TxResult submit(DbcComm_CanNodeType node, const DbcComm_CanMsgType *msg,
+                               bool latest_only)
+{
+    assert(node == DBCCOMM_NODE_2 && msg->id == 0x180 && latest_only);
+    ++sent;
+    return DBC_TX_ACCEPTED;
+}
+
+int main(void)
+{
+    assert(dbc_bind_init(submit, 0));
+    assert(!dbc_can0.tx.messageCount && !dbc_can0.tx.config && !dbc_can0.tx.messages);
+    assert(!dbc_can2.rx.messageCount && !dbc_can2.rx.config && !dbc_can2.rx.messages);
+    assert(dbc_can0.rx.messageCount == 1 && dbc_can0.rx.config[0].id == 0x100);
+    assert(dbc_can2.tx.messageCount == 1 && dbc_can2.tx.config[0].id == 0x180);
+
+    dbc_bind_enable_rx(DBCCOMM_NODE_0, true);
+    dbc_bind_enable_tx(DBCCOMM_NODE_2, true);
+    dbc_bind_enable_tx(DBCCOMM_NODE_1, true);
+    assert(!dbc_bind_tx_enabled(DBCCOMM_NODE_1));
+
+    const DbcComm_CanMsgType msg = {.id=0x100, .dlc=8};
+    assert(!dbc_bind_receive_aged(DBCCOMM_NODE_1, &msg, 0));
+    assert(dbc_bind_receive_aged(DBCCOMM_NODE_0, &msg, 0));
+    assert(dbc_can0.rx.messages[0].hasValid);
+    assert(!DbcComm_SendByIndex(&dbc_can2, 1));
+    dbc_bind_tx_elapsed(1);
+    assert(sent == 1);
+    return 0;
+}
+''')
+        exe = self.base / "one_way.exe"
+        subprocess.run(["gcc", "-std=c99", "-pedantic-errors",
+                        "-I", DBC.parents[1] / "include", "-I", DBC, "-I", p.output, harness,
+                        DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c",
+                        *p.output.glob("*.c"), "-o", exe], check=True)
+        subprocess.run([exe], check=True, timeout=5)
+
     def test_invalid_project(self):
         for change in (dict(channel=1), dict(reserved_ids=[256]), dict(node="missing"),
                        dict(messages={"BenchRequest": {"timeout_ms": -1}}),
+                       dict(messages={"BenchRequest": {"timeout_ms": 0.5}}),
+                       dict(messages={"BenchReply": {"period_ms": 65536}}),
                        dict(messages={"Missing": {"direction": "rx"}})):
             doc = dict(self.doc, buses=[dict(self.doc["buses"][0], **change), self.doc["buses"][1]])
             with self.subTest(change=change), self.assertRaises(ValueError):
@@ -74,24 +144,47 @@ class TestTool(unittest.TestCase):
 #include "dbc_bindings.h"
 #include <assert.h>
 static int sent;
-static void send(DbcComm_CanNodeType n, const DbcComm_CanMsgType *m)
+static DbcComm_TxResult send(DbcComm_CanNodeType n, const DbcComm_CanMsgType *m, bool latest_only)
 {
-    assert(n == 0 && m->id == 0x180 && m->length == 8);
+    assert(latest_only && n == 0 && m->id == 0x180 && m->dlc == 8);
     sent++;
+    return DBC_TX_ACCEPTED;
 }
 int main(void)
 {
-    dbc_bind_init(send);
+    DbcComm_CanNodeType failed;
+    assert(!dbc_bind_init(0, &failed));
+    assert(failed == DBCCOMM_NODE_0);
+    assert(dbc_bind_init(send, &failed));
+    dbc_bind_enable_rx(DBCCOMM_NODE_0, true);
+    dbc_bind_enable_tx(DBCCOMM_NODE_1, true);
+
+    /* Fail the second channel after a successful startup. */
+    dbc_can1.node = DBCCOMM_NODE_NUM;
+    assert(!dbc_bind_init(send, &failed));
+    assert(failed == DBCCOMM_NODE_1);
+    assert(!dbc_can0.initialized && !dbc_can1.initialized);
+    dbc_bind_enable_tx(DBCCOMM_NODE_0, true);
+    dbc_bind_enable_rx(DBCCOMM_NODE_1, true);
+    assert(!dbc_can0.tx.enabled && !dbc_can1.rx.enabled);
+    assert(!dbc_can0.rx.enabled && !dbc_can1.tx.enabled);
+    dbc_bind_run();
+    assert(sent == 0);
+
+    dbc_can1.node = DBCCOMM_NODE_1;
+    assert(dbc_bind_init(send, &failed));
+    assert(dbc_can0.initialized && dbc_can1.initialized);
+    assert(!dbc_can0.rx.enabled && !dbc_can1.tx.enabled);
     dbc_bind_enable_rx(DBCCOMM_NODE_0, true);
     dbc_bind_enable_tx(DBCCOMM_NODE_0, true);
     dbc_bind_enable_tx(DBCCOMM_NODE_1, true);
-    DbcComm_CanMsgType m = {.id=0x100, .length=8, .data={99,0,205,255,29,0,18,52}};
+    DbcComm_CanMsgType m = {.id=0x100, .dlc=8, .data={99,0,205,255,29,0,18,52}};
     dbc_bind_receive(0, &m);
     assert(can0_bench_request_valid_count == 1 && can1_bench_request_valid_count == 0);
     assert(can0_bench_request.temperature == -51 && can0_bench_request.tag == 0x1234);
     for(int i=0;i<19;i++) dbc_bind_run();
     assert(sent == 2 && !can0_bench_request_timeout());
-    m.length = 7;
+    m.dlc = 7;
     dbc_bind_receive(0, &m);
     dbc_bind_run();
     assert(can0_bench_request_timeout() && can0_bench_request_invalid_count == 1);
@@ -109,13 +202,13 @@ int main(void)
 }
 ''')
         exe = self.base / "test.exe"
-        subprocess.run(["gcc", "-std=c99", "-I", DBC, "-I", p.output, harness,
+        subprocess.run(["gcc", "-std=c99", "-I", DBC.parents[1] / "include", "-I", DBC, "-I", p.output, harness,
                         DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c", *p.output.glob("*.c"), "-o", exe], check=True)
         subprocess.run([exe], check=True, timeout=5)
 
     def test_board_save_as_preserves_paths(self):
         from can_dbc.session import Session
-        session = Session(ROOT / "cvm0146_evb.json")
+        session = Session(CONFIG / "cvm0146_evb.json")
         dest = self.base / "copy.json"
         self.assertTrue(session.save_as_path(dest))
         reopened = Session(dest)
@@ -144,12 +237,12 @@ int main(void)
         self.assertEqual(len(files), 11)
         self.assertIn("dbc_generated_can1.h", files)
         self.assertIn("dbc_binding_can1.c", files)
-        self.assertIn(".period_ms = 100.0f,", files["dbc_binding_can1.c"])
+        self.assertIn(".period_ms = 100u,", files["dbc_binding_can1.c"])
         self.assertIn(".tryPack = dbc_can1_pack_bench_reply,", files["dbc_binding_can1.c"])
         self.assertTrue(s.build())
         self.assertFalse(s.dirty)
         self.assertEqual(load(path)["buses"][1]["messages"]["BenchReply"]["period_ms"], 100)
-        self.assertIn(".period_ms = 100.0f,", (self.base / "out" / "dbc_binding_can1.c").read_text(encoding="utf-8"))
+        self.assertIn(".period_ms = 100u,", (self.base / "out" / "dbc_binding_can1.c").read_text(encoding="utf-8"))
 
     def test_session_rejects_bad_edits(self):
         from can_dbc.gui import WebApi
@@ -176,11 +269,11 @@ int main(void)
         self.assertFalse(res["state"]["status"]["error"])
 
     def _board_project(self):
-        doc = load(ROOT / "cvm0146_evb.json")
+        doc = load(CONFIG / "cvm0146_evb.json")
         doc["output"] = "out_board"
         for bus in doc["buses"]:
-            bus["dbc"] = str((ROOT / bus["dbc"]).resolve())
-        doc["app_bindings"] = str((ROOT / doc["app_bindings"]).resolve())
+            bus["dbc"] = str((CONFIG / bus["dbc"]).resolve())
+        doc["app_bindings"] = str((CONFIG / doc["app_bindings"]).resolve())
         return doc
 
     def test_board_generates_comm_and_app_signals(self):
@@ -201,6 +294,8 @@ int main(void)
         self.assertEqual(files["rte/rte_internal.h"].count("app_signal_status_t rx_can0_evb_actuator_cmd;"), 1)
         self.assertNotIn("status[APP_SIGNAL_COUNT]", files["rte/rte_internal.h"])
         self.assertIn("bool status_battery_voltage;", files["rte/rte_internal.h"])
+        for channel in range(3):
+            self.assertNotIn(f"load{channel}_enable", files["rte/rte_internal.h"])
         self.assertIn("app_signal_write_load0_state", files["rte/app_signals.h"])
         self.assertIn("app_signal_write_accel_x_mg(int32_t value)", files["rte/app_signals.h"])
         self.assertIn("app_signal_write_battery_voltage(float value)", files["rte/app_signals.h"])
@@ -224,8 +319,8 @@ int main(void)
 
     def test_board_app_bindings_are_validated(self):
         doc = self._board_project()
-        mapping = json.loads((ROOT / "cvm0146_evb_bindings.json").read_text(encoding="utf-8"))
-        mapping["model"] = str(ROOT / mapping["model"])
+        mapping = json.loads((CONFIG / "cvm0146_evb_bindings.json").read_text(encoding="utf-8"))
+        mapping["model"] = str(CONFIG / mapping["model"])
         cases = []
         m = copy.deepcopy(mapping); m["signals"][0]["signal"] = "NoSuchSignal"; cases.append(m)
         m = copy.deepcopy(mapping); m["signals"][0]["direction"] = "out"; cases.append(m)
@@ -276,7 +371,7 @@ static void receive0(const uint8_t *data, uint32_t id, uint8_t len, uint8_t exte
                      uint32_t received_ms)
 {
     DbcComm_CanMsgType m = {0};
-    m.id = id; m.length = len; m.extended = extended;
+    m.id = id; m.dlc = len; m.ide = extended;
     memcpy(m.data, data, len);
     dbc_bind_receive_timed(DBCCOMM_NODE_0, &m, 0, received_ms);
 }
@@ -291,18 +386,15 @@ int main(void)
     float f32;
     int i;
 
-    dbc_bind_init_checked(send_shim);
+    assert(dbc_bind_init(send_shim, 0));
     dbc_bind_enable_rx(DBCCOMM_NODE_0, true);
     dbc_bind_enable_rx(DBCCOMM_NODE_1, true);
     dbc_bind_enable_tx(DBCCOMM_NODE_0, true);
     dbc_bind_enable_tx(DBCCOMM_NODE_1, true);
     app_signal_init();
     assert(!app_signal_read_load0_request(&req, &st) && req == APP_LOAD0_REQUEST_INVALID);
-    bool enable;
-    assert(!app_signal_read_load0_enable(&enable, &st) && !enable);
+    evb_load_outputs_t loads;
     app_signal_tick(5);
-    assert(app_signal_write_load0_enable(true));
-    assert(app_signal_read_load0_enable(&enable, &st) && enable && st.updated_ms == 5);
     assert(!app_signal_write_load0_state((app_load0_state_t)99));
 
     struct dbc_generated_can0_evb_actuator_cmd_t cmd = {0};
@@ -318,16 +410,16 @@ int main(void)
     receive0(data, DBC_GENERATED_CAN0_EVB_ACTUATOR_CMD_FRAME_ID, 8, 0, 10);
     DbcComm_CanMsgType hb = {0};
     hb.id = DBC_GENERATED_CAN1_TESTER_HEARTBEAT_FRAME_ID;
-    hb.length = 1;
+    hb.dlc = 1;
     hb.data[0] = 0x10;
     assert(dbc_bind_receive_timed(DBCCOMM_NODE_1, &hb, 0, 10));
     app_signal_tick(10);
-    evb_load_requests_run(&lamp, 10, false);
-    assert(app_signal_read_load0_enable(&enable, &st) && enable);
-    assert(app_signal_read_load1_enable(&enable, &st) && enable);
-    assert(app_signal_read_load2_enable(&enable, &st) && !enable);
-    evb_load_requests_run(&lamp, 300, false);
-    assert(app_signal_read_load0_enable(&enable, &st) && !enable);
+    loads = load_requests_run(&lamp, 10, false);
+    assert(loads.load0);
+    assert(loads.load1);
+    assert(!loads.load2);
+    loads = load_requests_run(&lamp, 300, false);
+    assert(!loads.load0);
     assert(app_signal_read_load0_request(&req, &st));
     assert(req == APP_LOAD0_REQUEST_BLINK && st.valid && st.generation == 1 && st.updated_ms == 10);
     assert(app_signal_read_cmd_counter(&u32, &st) && u32 == 7);
@@ -390,7 +482,7 @@ int main(void)
     assert(!can1_evb_analog_inputs_send());
     assert(app_signal_write_battery_voltage(NAN));
     assert(!can1_evb_analog_inputs_send());
-    assert(analog_sent == 1 && dbc_can1.packErrors == 5);
+    assert(analog_sent == 1 && dbc_can1.tx.packErrors == 5);
     assert(can1_evb_analog_inputs.pot1_permille == 0);
     assert(can1_evb_analog_inputs.pot2_permille == 0);
     assert(can1_evb_analog_inputs.battery_voltage == 12345);
@@ -414,29 +506,29 @@ int main(void)
         dbc_bind_run();
     assert(analog_sent == 3);
     app_signal_tick(1000);
-    evb_load_requests_run(&lamp, 1000, false);
-    assert(app_signal_read_load1_enable(&enable, &st) && !enable);
+    loads = load_requests_run(&lamp, 1000, false);
+    assert(!loads.load1);
     assert(!app_signal_read_cmd_counter(&u32, &st));
     assert(u32 == 7 && st.generation == 1 && st.updated_ms == 10 && !st.valid);
 
     /* Local press can operate red even with expired remote input and authority.
      * Green and blue still follow only their existing CAN inputs. */
-    evb_load_requests_run(&lamp, 1001, true);
-    assert(app_signal_read_load0_enable(&enable, &st) && !enable);
-    evb_load_requests_run(&lamp, 1020, true);
-    assert(app_signal_read_load0_enable(&enable, &st) && !enable);
-    evb_load_requests_run(&lamp, 1021, true);
-    assert(app_signal_read_load0_enable(&enable, &st) && enable);
-    assert(app_signal_read_load1_enable(&enable, &st) && !enable);
-    assert(app_signal_read_load2_enable(&enable, &st) && !enable);
-    evb_load_requests_run(&lamp, 1022, false);
-    evb_load_requests_run(&lamp, 1042, false);
-    assert(app_signal_read_load0_enable(&enable, &st) && !enable);
+    loads = load_requests_run(&lamp, 1001, true);
+    assert(!loads.load0);
+    loads = load_requests_run(&lamp, 1020, true);
+    assert(!loads.load0);
+    loads = load_requests_run(&lamp, 1021, true);
+    assert(loads.load0);
+    assert(!loads.load1);
+    assert(!loads.load2);
+    loads = load_requests_run(&lamp, 1022, false);
+    loads = load_requests_run(&lamp, 1042, false);
+    assert(!loads.load0);
 
     /* Aged data must not restore the command; an accepted frame publishes immediately. */
     DbcComm_CanMsgType saved = {0};
     saved.id = DBC_GENERATED_CAN0_EVB_ACTUATOR_CMD_FRAME_ID;
-    saved.length = 8;
+    saved.dlc = 8;
     memcpy(saved.data, data, 8);
     assert(!dbc_bind_receive_timed(DBCCOMM_NODE_0, &saved, 200, 800));
     assert(!app_signal_read_cmd_counter(&u32, &st));
@@ -476,15 +568,24 @@ int main(void)
 ''')
         exe = self.base / "board_test.exe"
         subprocess.run(
-            ["gcc", "-std=c99", "-Wall", "-Wextra", "-I", DBC, "-I", p.output, "-I", p.output / "rte",
-             "-I", DBC.parents[1] / "tasks", DBC.parents[1] / "tasks/evb_load_requests.c",
-             DBC.parents[1] / "tasks/bcm_lamp.c", harness, DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c",
+            ["gcc", "-std=c99", "-Wall", "-Wextra", "-I", DBC.parents[1] / "include", "-I", DBC, "-I", p.output, "-I", p.output / "rte",
+             "-I", EVB, EVB / "evb_load_requests.c",
+             EVB / "bcm_lamp.c", harness, DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c",
              *p.output.glob("*.c"), p.output / "rte/app_signals.c", "-o", exe], check=True)
         subprocess.run([exe], check=True, timeout=5)
 
     @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
     def test_application_without_transport(self):
-        p = plan(self._board_project(), self.base)
+        # 单独测试内部信号，产品不需要保留测试字段。
+        doc = self._board_project()
+        binding = json.loads(Path(doc["app_bindings"]).read_text(encoding="utf-8"))
+        model = json.loads((CONFIG / binding["model"]).read_text(encoding="utf-8"))
+        model["signals"]["test_enable"] = {"type": "bool", "default": 0}
+        (self.base / "signals.json").write_text(json.dumps(model), encoding="utf-8")
+        binding["model"] = "signals.json"
+        (self.base / "binding.json").write_text(json.dumps(binding), encoding="utf-8")
+        doc["app_bindings"] = "binding.json"
+        p = plan(doc, self.base)
         generate(p)
         harness = self.base / "local.c"
         harness.write_text(r'''
@@ -498,17 +599,20 @@ int main(void)
     app_signal_status_t st;
     app_signal_init();
     app_signal_tick(42);
-    evb_load_requests_run(&lamp, 42, false);
-    assert(app_signal_read_load1_enable(&value, &st) && !value);
+    evb_load_outputs_t loads = load_requests_run(&lamp, 42, false);
+    assert(!loads.load0 && !loads.load1 && !loads.load2);
+    assert(!app_signal_read_test_enable(&value, &st) && !value);
+    assert(app_signal_write_test_enable(false));
+    assert(app_signal_read_test_enable(&value, &st) && !value);
     assert(st.updated_ms == 42 && st.generation == 1);
-    assert(app_signal_write_load1_enable(true));
-    assert(app_signal_read_load1_enable(&value, &st) && value);
+    assert(app_signal_write_test_enable(true));
+    assert(app_signal_read_test_enable(&value, &st) && value);
     app_signal_init();
-    assert(!app_signal_read_load1_enable(&value, &st) && !value);
+    assert(!app_signal_read_test_enable(&value, &st) && !value);
     return 0;
 }
 ''')
-        tasks = DBC.parents[1] / "tasks"
+        tasks = EVB
         exe = self.base / "local.exe"
         subprocess.run(["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
                         "-I", p.output / "rte", "-I", tasks, tasks / "evb_load_requests.c",
@@ -517,7 +621,7 @@ int main(void)
 
     @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
     def test_lamp_local_debounce_and_remote_handoff(self):
-        tasks = DBC.parents[1] / "tasks"
+        tasks = EVB
         exe = self.base / "lamp.exe"
         subprocess.run(
             ["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-I", tasks,
@@ -569,7 +673,7 @@ int main(void)
     def test_rte_draft_roundtrip_and_build(self):
         from can_dbc.gui import WebApi
         from can_dbc.session import Session
-        session = Session(ROOT / "cvm0146_evb.json")
+        session = Session(CONFIG / "cvm0146_evb.json")
         api = WebApi(session)
         data = api.rte_data()
         self.assertEqual(len(data["options"]), 85)
@@ -593,7 +697,7 @@ int main(void)
         self.assertTrue(reopened.build(), reopened.status_text)
         self.assertIn("app_signal_write_local_enable",
                       (self.base / "clone_output/rte/app_signals.h").read_text(encoding="utf-8"))
-        self.assertNotIn("local_enable", Session(ROOT / "cvm0146_evb.json").rte_data()["model"])
+        self.assertNotIn("local_enable", Session(CONFIG / "cvm0146_evb.json").rte_data()["model"])
 
     def test_rte_add_to_plain_project_and_protect_existing_files(self):
         from can_dbc.session import Session

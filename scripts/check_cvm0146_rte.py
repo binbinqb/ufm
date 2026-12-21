@@ -28,7 +28,7 @@ def read_frame(lib, handle):
 
 
 def run(lib, handles, port):
-    root = Path(__file__).resolve().parents[1] / "src/mid/dbc"
+    root = Path(__file__).resolve().parents[1] / "src/tasks/cvm0146_evb/config"
     db = [cantools.database.load_file(root / f"cvm0146_evb_can{i}.dbc") for i in range(2)]
     cmd = db[0].get_message_by_name("EvbActuatorCmd")
     hb = db[1].get_message_by_name("TesterHeartbeat")

@@ -13,7 +13,6 @@ if [ "$CONFIG_RTOS_TOS" = "y" ]; then
 		TencentOS_tiny          CONFIG_RTOS_TOS \
 	" TencentOS_tiny
 fi
-bool 'module - shell' CONFIG_LIB_SHELL y
 bool 'module - lwip' CONFIG_LIB_LWIP y
 
 mainmenu_option next_comment
@@ -29,6 +28,12 @@ if [ "$CONFIG_RTOS_TOS" = "y" ]; then
 fi
 
 if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+	if [ "$CONFIG_FLASH_NVM" = "y" ]; then
+		bool "NVM command" CONFIG_NVM_CMD y
+	fi
+	if [ "$CONFIG_CPU_CVM0146" = "y" ]; then
+		bool "WDG command" CONFIG_WDG_CMD y
+	fi
 	mainmenu_option next_comment
 		comment 'shell'
 		source src/lib/shell/Kconfig

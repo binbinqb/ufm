@@ -6,5 +6,7 @@
 
 #dac
 bool "dac0 support" CONFIG_DRIVER_DAC0
-bool "with dac cmd" CONFIG_DAC_CMD
+if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+	bool "with dac cmd" CONFIG_DAC_CMD
+fi
 

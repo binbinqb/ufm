@@ -2,11 +2,15 @@ bool "Classic CAN interface" CONFIG_CANIF
 if [ "$CONFIG_CANIF" = "y" ]; then
 	int "RX frames per bus" CONFIG_CANIF_RX_QUEUE_SIZE 32
 	int "TX frames per bus" CONFIG_CANIF_TX_QUEUE_SIZE 16
-	bool "CanIf statistics" CONFIG_CANIF_CMD
+	if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+		bool "CanIf statistics" CONFIG_CANIF_CMD
+	fi
 	bool "DBC communication" CONFIG_DBC
 	if [ "$CONFIG_DBC" = "y" ]; then
 		bool "CVM0146 EVB lightweight RTE (replaces bench)" CONFIG_EVB_RTE
-		bool "CVM0146 example DBC shell adapter" CONFIG_DBC_BENCH
+		if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+			bool "CVM0146 example DBC shell adapter" CONFIG_DBC_BENCH
+		fi
 	fi
 	bool "ISO-TP" CONFIG_ISOTP
 	if [ "$CONFIG_ISOTP" = "y" ]; then

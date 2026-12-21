@@ -10,11 +10,11 @@ extern "C" {
 #endif
 
 /* DbcComm instance that owns all RX/TX state of CAN0. */
-extern DbcCommType dbc_can0;
+extern DbcComm dbc_can0;
 
 /* Reset CAN0 counters/timeouts/timers and initialise DbcComm.
  * Call once before the 1 ms loop starts. */
-void dbc_can0_bind_init(DbcComm_SendCanMsgShimType send);
+bool dbc_can0_bind_init(DbcComm_TrySendCanMsgType send);
 /* Advance CAN0 RX timeouts and periodic TX. Call exactly once per 1 ms. */
 void dbc_can0_bind_run(void);
 /* Give one frame received on CAN0 to this binding.

@@ -1,6 +1,8 @@
 ifeq ($(CONFIG_DRIVER_LCD),y)
 	obj-y += lcd.o
-	obj-$(CONFIG_LCD_CMD) += lcd_cmd.o
+	ifeq ($(CONFIG_LIB_SHELL),y)
+		obj-$(CONFIG_LCD_CMD) += lcd_cmd.o
+	endif
 	obj-$(CONFIG_LCD_1602) += lcd1602.o
 	obj-$(CONFIG_LCD_JHD204A) += jhd204a.o
 	obj-$(CONFIG_LCD_ILI932X) += ili9320.o

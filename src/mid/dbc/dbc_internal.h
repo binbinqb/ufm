@@ -3,12 +3,12 @@
 
 #include "dbc_comm.h"
 
-/* Only the engine owns the timeout counters. */
-static inline void DbcComm_ResetRxTimeout(DbcComm_RxMsgType *slot)
+/* 初始化只重置状态。运行期间的失效通知由接收模块负责。 */
+static inline void DbcComm_ResetRxState(DbcComm_RxMsgType *slot, bool timedOut)
 {
+    slot->elapsedMs = 0;
+    slot->isTimeout = timedOut;
     slot->hasValid = false;
-    slot->timeoutCnt = 0;
-    slot->isTimeout = false;
 }
 
 #endif

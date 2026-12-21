@@ -1,1 +1,2 @@
+inc-y += ./
 obj-y += nvm.o nvm_block.o nvm_queue.o nvm_statemachine.o nvm_cvm0146.o fee/

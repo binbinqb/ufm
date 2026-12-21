@@ -1,15 +1,28 @@
 from pathlib import Path
+import argparse
+import os
 import subprocess
 import time
 
 
 if __name__ == '__main__':
+	parser = argparse.ArgumentParser()
+	parser.add_argument("--export", action="store_true")
+	args = parser.parse_args()
 	root = Path(__file__).resolve().parent.parent
+	output = root
+	if args.export:
+		output = root / "export-src"
 	commit = subprocess.check_output(
 		["git", "log", "-1", "--format=%h %H"], cwd=root, text=True
 	)
 	version_git, version_git_long = commit.split()
-	build_time = time.strftime("%Y-%m-%d %X")
+	# 同批构建可使用相同的 UTC 时间，便于逐字节核对导出固件。
+	if "SOURCE_DATE_EPOCH" in os.environ:
+		stamp = time.gmtime(int(os.environ["SOURCE_DATE_EPOCH"]))
+	else:
+		stamp = time.localtime()
+	build_time = time.strftime("%Y-%m-%d %H:%M:%S", stamp)
 
 	lines = """/*auto generate by prebuild.py
 do not modify*/
@@ -30,4 +43,4 @@ do not modify*/
 	lines = lines.replace("$VERSION", version)
 	print(lines)
 
-	(root / "version.h").write_text(lines, encoding="ascii")
+	(output / "version.h").write_text(lines, encoding="ascii")

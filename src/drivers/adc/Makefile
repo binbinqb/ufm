@@ -1,5 +1,9 @@
-obj-$(CONFIG_ADC_CMD)   += adc_cmd.o
-obj-$(CONFIG_ADC_SCOPE) += adc_scope.o
+ifeq ($(CONFIG_LIB_SHELL),y)
+	obj-$(CONFIG_ADC_CMD)   += adc_cmd.o
+ifeq ($(CONFIG_ADC_CMD),y)
+	obj-$(CONFIG_ADC_SCOPE) += adc_scope.o
+endif
+endif
 
 ifeq ($(CONFIG_CPU_HC32L13X),y)
 	obj-$(CONFIG_DRIVER_ADC0) += adc0_hc32l13x.o

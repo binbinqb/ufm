@@ -1,0 +1,92 @@
+"""在临时目录验证配置和命令裁剪，不修改开发者的活动工程。"""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+PRESET = (ROOT / "configs/cvm0146.config").read_text(encoding="utf-8")
+
+
+class BuildTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name)
+        self.config = self.work / ".config"
+        self.header = self.work / "autoconfig.h"
+
+    def run_script(self, name, *args, success=True):
+        result = subprocess.run(
+            [sys.executable, ROOT / "scripts" / name, *args],
+            cwd=self.work, capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+        return result.stderr
+
+    def configure(self, data):
+        self.config.write_text(data, encoding="utf-8")
+        self.run_script("tkconfig/cfgc.py", ".config", "autoconfig.h")
+
+    def test_selection_preserves_active_files_on_error(self):
+        self.configure(PRESET)
+        env = self.work / "make.env"
+        env.write_text("old")
+        files = [self.config, self.header, env]
+        before = [p.read_bytes() for p in files]
+        for product in ("a", "b"):
+            folder = self.work / "configs" / product
+            folder.mkdir(parents=True)
+            (folder / "dup.config").write_text("CONFIG_DEBUG=y\n")
+        for name in ("missing.config", "dup.config"):
+            self.run_script("prj.py", "cfg", name, success=False)
+            self.assertEqual(before, [p.read_bytes() for p in files])
+        (folder / "dup.config").rename(folder / "unique.config")
+        self.run_script("prj.py", "cfg", "unique.config")
+        self.assertFalse(self.header.exists())
+        self.assertIn("configs/b/unique.config", env.read_text())
+
+    def test_stale_header(self):
+        self.configure(PRESET)
+        self.assertIn('#define CONFIG_BOARD_NAME "CVM0146"', self.header.read_text())
+        self.run_script("prj.py", "check", ".config")
+        self.config.write_text(PRESET.replace("CONFIG_LIB_SHELL=y", ""))
+        error = self.run_script("prj.py", "check", ".config", success=False)
+        self.assertIn("CONFIG_LIB_SHELL", error)
+
+    def test_evb_channels(self):
+        for missing in ("DRIVER_CAN0", "DRIVER_CAN1", "ISOTP", "CANIF"):
+            self.configure(PRESET.replace(f"CONFIG_{missing}=y", ""))
+            self.run_script("prj.py", "check", ".config", success=False)
+        data = PRESET
+        for flag in ("DRIVER_CAN1", "DRIVER_CAN2", "DRIVER_CAN3", "DBC", "EVB_RTE"):
+            data = data.replace(f"CONFIG_{flag}=y", "")
+        self.configure(data)
+        self.run_script("prj.py", "check", ".config")
+
+    def test_command_objects(self):
+        make = shutil.which("mingw32-make") or shutil.which("make")
+        self.assertIsNotNone(make, "GNU Make required")
+        folders = ["lib", "drivers/adc", "drivers/can", "drivers/crc",
+                   "drivers/uart", "drivers/lcd", "drivers/dac", "drivers/ucpd"]
+        recipe = "include .config\n"
+        for folder in folders:
+            recipe += f"include {ROOT.as_posix()}/src/{folder}/Makefile\n"
+        recipe += "$(info objects=$(obj-y))\nall: ;\n"
+        (self.work / "Makefile").write_text(recipe)
+        data = PRESET + "\nCONFIG_ADC_SCOPE=y\nCONFIG_DRIVER_LCD=y\n"
+        for flag in ("CMD_JCAN", "UART_CMD_JLIN", "UART_CMD", "LCD_CMD", "DAC_CMD", "UCPD_CMD"):
+            data += f"CONFIG_{flag}=y\n"
+        for disabled in ("", "CONFIG_CAN_CMD=y", "CONFIG_LIB_SHELL=y"):
+            self.config.write_text(data.replace(disabled, ""))
+            output = subprocess.check_output([make, "-s"], cwd=self.work, text=True)
+            objects = output.split()
+            shell = disabled != "CONFIG_LIB_SHELL=y"
+            self.assertEqual("can_cmd.o" in objects, not disabled)
+            for obj in ("shell/", "adc_cmd.o", "adc_scope.o", "crc_cmd.o", "can_jcmd.o",
+                        "lin_jcmd.o", "uart_cmd.o", "lcd_cmd.o", "dac_cmd.o", "ucpd_cmd.o"):
+                self.assertEqual(obj in objects, shell, obj)
+            self.assertIn("can0_cvm0146.o", objects)
+            self.assertIn("cvm0146_uart2.o", objects)

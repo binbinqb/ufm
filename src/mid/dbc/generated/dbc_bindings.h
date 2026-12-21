@@ -10,9 +10,8 @@
 extern "C" {
 #endif
 
-/* Initialise every configured channel and store the CAN frame send callback. */
-void dbc_bind_init(DbcComm_SendCanMsgShimType send);
-void dbc_bind_init_checked(DbcComm_TrySendCanMsgType send);
+/* 启动时调用。失败时所有通道停止收发，failedNode 可选，记录首个失败通道。 */
+bool dbc_bind_init(DbcComm_TrySendCanMsgType send, DbcComm_CanNodeType *failedNode);
 /* Advance RX timeouts and periodic TX of every channel. Call exactly once per 1 ms. */
 void dbc_bind_run(void);
 void dbc_bind_rx_elapsed(uint32_t elapsed_ms);

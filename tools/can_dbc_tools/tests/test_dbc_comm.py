@@ -8,88 +8,287 @@ import unittest
 
 class TestDbcComm(unittest.TestCase):
     @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
-    def test_receive_commit(self):
+    def test_period_and_timeout_boundaries(self):
+        self.run_dbc(r"""
+#include "dbc_comm.h"
+#include <assert.h>
+
+static unsigned sent;
+
+static bool pack(DbcComm *obj, DbcComm_CanMsgType *msg)
+{
+    (void)obj;
+    assert(msg->id == 0 && msg->dlc == 0 && !msg->ide && !msg->rtr);
+    for (unsigned i = 0; i < sizeof(msg->data); ++i)
+        assert(msg->data[i] == 0);
+    msg->id = 0x180;
+    msg->dlc = 8;
+    return true;
+}
+
+static DbcComm_TxResult submit(DbcComm_CanNodeType node, const DbcComm_CanMsgType *msg,
+                               bool latest_only)
+{
+    assert(node == 0 && msg->id == 0x180 && latest_only);
+    ++sent;
+    return DBC_TX_ACCEPTED;
+}
+
+static bool unpack(DbcComm *obj, const DbcComm_CanMsgType *msg)
+{
+    (void)obj;
+    return msg->id == 0x100;
+}
+
+int main(void)
+{
+    const DbcComm_TxMsgInfoType txInfo[] = {
+        {.id=0x181, .tryPack=pack}, {.id=0x180, .period_ms=20u, .tryPack=pack}
+    };
+    DbcComm_TxMsgType tx[2] = {0};
+    const DbcComm_RxMsgInfoType rxInfo = {.id=0x100, .timeout_ms=80000u, .tryUnpack=unpack};
+    DbcComm_RxMsgType rx = {0};
+    DbcComm obj = {
+        .tx = {.config=txInfo, .messages=tx, .messageCount=2},
+        .rx = {.config=&rxInfo, .messages=&rx, .messageCount=1},
+    };
+    assert(DbcComm_Init(&obj, submit));
+    assert(tx[0].phaseMs == 0 && tx[1].phaseMs == 0);
+    assert(!DbcComm_SendByIndex(&obj, 2u));
+    DbcComm_EnableTx(&obj, true);
+    DbcComm_RunTx(&obj, 0);
+    assert(!sent);
+    DbcComm_Run(&obj);
+    assert(sent == 1 && tx[1].phaseMs == 0);
+    DbcComm_RunTx(&obj, 59);
+    assert(sent == 2 && tx[1].phaseMs == 19);
+    DbcComm_RunTx(&obj, 1);
+    assert(sent == 3);
+    DbcComm_EnableTx(&obj, false);
+    DbcComm_RunTx(&obj, 20);
+    assert(sent == 3);
+    DbcComm_EnableTx(&obj, true);
+    DbcComm_RunTx(&obj, 1);
+    assert(sent == 4 && !obj.tx.packErrors);
+    DbcComm_RunTx(&obj, UINT32_MAX);
+    assert(sent == 5 && tx[1].phaseMs == 15);
+    DbcComm_RunTx(&obj, 4);
+    assert(sent == 5);
+    DbcComm_RunTx(&obj, 1);
+    assert(sent == 6 && tx[1].phaseMs == 0);
+
+    /* Both the queued frame age and the elapsed interval exceed 16 bits. */
+    DbcComm_EnableRx(&obj, true);
+    const DbcComm_CanMsgType msg = {.id=0x100};
+    assert(DbcComm_TryReceiveAged(&obj, &msg, 79999));
+    assert(rx.elapsedMs == 79999 && rx.hasValid);
+    DbcComm_RunRx(&obj, 1);
+    assert(rx.isTimeout && !rx.hasValid);
+    assert(!DbcComm_TryReceiveAged(&obj, &msg, 80000));
+    assert(DbcComm_TryReceive(&obj, &msg));
+    DbcComm_RunRx(&obj, 79999);
+    assert(rx.elapsedMs == 79999 && !rx.isTimeout);
+    DbcComm_RunRx(&obj, UINT32_MAX);
+    assert(rx.isTimeout && !rx.hasValid);
+    return 0;
+}
+""")
+
+    @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
+    def test_invalid_config_and_callback_state(self):
+        self.run_dbc(r"""
+#include "dbc_comm.h"
+#include <assert.h>
+
+static DbcComm obj;
+static unsigned invalidations;
+
+static void invalidated(void)
+{
+    const DbcComm_RxMsgType *rx = obj.rx.messages;
+    assert(!rx->hasValid && rx->elapsedMs == 0);
+    assert(rx->isTimeout == obj.rx.enabled);
+    ++invalidations;
+}
+
+static bool unpack(DbcComm *dbc, const DbcComm_CanMsgType *msg)
+{
+    return dbc == &obj && msg->id == 1;
+}
+
+static bool wrong_id(DbcComm *dbc, DbcComm_CanMsgType *msg)
+{
+    (void)dbc;
+    msg->id = 2;
+    return true;
+}
+
+static DbcComm_TxResult unexpected_send(DbcComm_CanNodeType node,
+                                       const DbcComm_CanMsgType *msg, bool latest)
+{
+    (void)node;
+    (void)msg;
+    (void)latest;
+    assert(0);
+    return DBC_TX_INVALID;
+}
+
+int main(void)
+{
+    DbcComm_RxMsgInfoType info = {.id=1, .timeout_ms=2, .tryUnpack=unpack,
+                                  .onInvalidated=invalidated};
+    DbcComm_RxMsgType rx = {0};
+    DbcComm_CanMsgType msg = {.id=1};
+    DbcComm_TxMsgInfoType txInfo = {.id=3, .tryPack=wrong_id};
+    DbcComm_TxMsgType tx = {0};
+
+    assert(!DbcComm_Init(0, unexpected_send));
+    DbcComm_Run(0);
+    obj.rx.messageCount = 1;
+    DbcComm_Init(&obj, unexpected_send);
+    assert(!obj.initialized);
+    obj.rx.messages = &rx;
+    DbcComm_Init(&obj, unexpected_send);
+    assert(!obj.initialized);
+    obj.rx.config = &info;
+    obj.rx.messages = 0;
+    assert(!DbcComm_Init(&obj, unexpected_send));
+    obj.rx.messages = &rx;
+    obj.node = DBCCOMM_NODE_NUM;
+    DbcComm_Init(&obj, unexpected_send);
+    DbcComm_EnableRx(&obj, true);
+    DbcComm_Run(&obj);
+    assert(!obj.initialized && !obj.rx.enabled);
+    obj.node = DBCCOMM_NODE_0;
+    obj.tx.messageCount = 1;
+    obj.tx.messages = &tx;
+    assert(!DbcComm_Init(&obj, unexpected_send));
+    obj.tx.config = &txInfo;
+    obj.tx.messages = 0;
+    assert(!DbcComm_Init(&obj, unexpected_send));
+    obj.tx.messages = &tx;
+    assert(!DbcComm_Init(&obj, 0));
+    txInfo.tryPack = 0;
+    assert(!DbcComm_Init(&obj, unexpected_send));
+    txInfo.tryPack = wrong_id;
+    info.tryUnpack = 0;
+    assert(!DbcComm_Init(&obj, unexpected_send));
+    info.tryUnpack = unpack;
+    assert(DbcComm_Init(&obj, unexpected_send));
+    assert(obj.initialized);
+    DbcComm_EnableTx(&obj, true);
+    assert(!DbcComm_SendByIndex(&obj, 0) && obj.tx.packErrors == 1);
+    DbcComm_EnableRx(&obj, true);
+    DbcComm_RunRx(&obj, 2);
+    assert(!invalidations);
+    assert(DbcComm_TryReceive(&obj, &msg));
+    DbcComm_RunRx(&obj, 2);
+    DbcComm_RunRx(&obj, 2);
+    assert(invalidations == 1);
+    assert(DbcComm_TryReceive(&obj, &msg));
+    DbcComm_EnableRx(&obj, false);
+    DbcComm_EnableRx(&obj, false);
+    assert(invalidations == 2);
+
+    assert(!DbcComm_Init(&obj, 0));
+    assert(!obj.initialized && !DbcComm_SendByIndex(&obj, 0));
+    return 0;
+}
+""")
+
+    def run_dbc(self, source):
         dbc = Path(__file__).resolve().parents[3] / "src/mid/dbc"
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "rx.exe"
             subprocess.run(["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
-                            "-I", dbc, dbc / "dbc_comm.c", dbc / "dbc_rx.c", dbc / "dbc_tx.c", "-x", "c", "-", "-o", exe],
-                           check=True, text=True, input=r"""
+                            "-I", dbc.parents[1] / "include", "-I", dbc, dbc / "dbc_comm.c", dbc / "dbc_rx.c", dbc / "dbc_tx.c", "-x", "c", "-", "-o", exe],
+                           check=True, text=True, input=source)
+            subprocess.run([exe], check=True, timeout=5)
+
+    @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
+    def test_receive_commit(self):
+        self.run_dbc(r"""
 #include "dbc_comm.h"
 #include <assert.h>
 
-static unsigned calls, legacy_calls;
-static bool decode(DbcCommType *obj, const DbcComm_CanMsgType *msg)
+static unsigned calls;
+static bool reject(DbcComm *obj, const DbcComm_CanMsgType *msg)
+{
+    (void)obj;
+    (void)msg;
+    return false;
+}
+static bool decode(DbcComm *obj, const DbcComm_CanMsgType *msg)
 {
     ++calls;
     if (msg->data[0] == 0xff) {
-        assert(obj->rxMsgArray[0].isTimeout || obj->rxMsgArray[0].timeoutCnt == 2);
+        assert(obj->rx.messages[0].isTimeout || obj->rx.messages[0].elapsedMs == 2);
         return false;
     }
     return true;
-}
-static void legacy(DbcCommType *obj, const DbcComm_CanMsgType *msg)
-{
-    assert(!obj->rxMsgArray[2].isTimeout && msg->id == 2);
-    ++legacy_calls;
 }
 int main(void)
 {
     const DbcComm_RxMsgInfoType info[] = {
         {.id=1, .timeout_ms=3, .tryUnpack=decode},
         {.id=1, .extended=true, .tryUnpack=decode},
-        {.id=2, .timeout_ms=2, .unpackMsg=legacy}
+        {.id=2, .timeout_ms=2, .tryUnpack=reject}
     };
-    DbcComm_RxMsgType slot[] = {{.pInfo=info}, {.pInfo=info+1}, {.pInfo=info+2}};
-    DbcCommType obj = {.rxMsgArray=slot, .rxMsgNum=3};
-    DbcComm_ParamsType params = {.runFreq_kHz=1};
-    DbcComm_CanMsgType msg = {.id=1, .length=1};
-    DbcComm_Init(&obj, &params);
-    assert(!DbcComm_TryReceive(&obj, 0, &msg));
-    DbcComm_EnableRx(&obj, 0, true);
-    assert(!DbcComm_TryReceive(&obj, DBCCOMM_NODE_NUM, &msg));
-    assert(!DbcComm_TryReceive(&obj, 0, 0));
-    msg.remote = 1;
-    assert(!DbcComm_TryReceive(&obj, 0, &msg));
-    msg.remote = 0;
-    msg.length = 9;
-    assert(!DbcComm_TryReceive(&obj, 0, &msg));
+    DbcComm_RxMsgType slot[3] = {0};
+    DbcComm obj = {.rx = {.config=info, .messages=slot, .messageCount=3}};
+    DbcComm_CanMsgType msg = {.id=1, .dlc=1};
+    assert(DbcComm_Init(&obj, 0));
+    assert(!DbcComm_TryReceive(&obj, &msg));
+    DbcComm_EnableRx(&obj, true);
+    assert(!DbcComm_TryReceive(0, &msg));
+    assert(!DbcComm_TryReceive(&obj, 0));
+    msg.rtr = 1;
+    assert(!DbcComm_TryReceive(&obj, &msg));
+    msg.rtr = 0;
+    msg.dlc = 9;
+    assert(!DbcComm_TryReceive(&obj, &msg));
     assert(!calls);
-    msg.length = 1;
+    msg.dlc = 1;
     DbcComm_Run(&obj);
     DbcComm_Run(&obj);
-    msg.extended = 1;
-    assert(DbcComm_TryReceive(&obj, 0, &msg));
-    assert(slot[0].timeoutCnt == 2);
-    msg.extended = 0;
+    msg.ide = 1;
+    assert(DbcComm_TryReceive(&obj, &msg));
+    assert(slot[0].elapsedMs == 2);
+    msg.ide = 0;
     msg.data[0] = 0xff;
-    assert(!DbcComm_TryReceive(&obj, 0, &msg));
+    assert(!DbcComm_TryReceive(&obj, &msg));
     DbcComm_Run(&obj);
     assert(slot[0].isTimeout && !slot[1].isTimeout);
-    assert(!DbcComm_TryReceive(&obj, 0, &msg));
+    assert(!DbcComm_TryReceive(&obj, &msg));
     assert(slot[0].isTimeout);
     msg.data[0] = 0;
-    assert(DbcComm_TryReceive(&obj, 0, &msg));
-    assert(!slot[0].isTimeout && slot[0].timeoutCnt == 0 && calls == 4);
+    assert(DbcComm_TryReceive(&obj, &msg));
+    assert(!slot[0].isTimeout && slot[0].elapsedMs == 0 && calls == 4);
     uint32_t arrival = UINT32_MAX;
     uint32_t now = 1;
-    assert(DbcComm_TryReceiveAged(&obj, 0, &msg, now - arrival));
-    assert(slot[0].timeoutCnt == 2);
+    assert(DbcComm_TryReceiveAged(&obj, &msg, now - arrival));
+    assert(slot[0].elapsedMs == 2);
     DbcComm_RunRx(&obj, 1);
     assert(slot[0].isTimeout);
-    assert(!DbcComm_TryReceiveAged(&obj, 0, &msg, 3));
+    assert(!DbcComm_TryReceiveAged(&obj, &msg, 3));
     assert(slot[0].isTimeout && calls == 5);
-    assert(DbcComm_TryReceiveAged(&obj, 0, &msg, 0));
+    assert(DbcComm_TryReceiveAged(&obj, &msg, 0));
     DbcComm_RunRx(&obj, UINT32_MAX);
     assert(slot[0].isTimeout);
     msg.id = 2;
     assert(slot[2].isTimeout);
-    DbcComm_ReceiveCanMsg(&obj, 0, &msg);
-    assert(legacy_calls == 1);
+    assert(!DbcComm_TryReceive(&obj, &msg));
+    assert(slot[2].isTimeout && !slot[2].hasValid);
+
+    /* The extended frame's zero timeout disables expiry even for a long wait. */
+    msg.id = 1;
+    msg.ide = 1;
+    assert(DbcComm_TryReceiveAged(&obj, &msg, UINT32_MAX));
+    DbcComm_RunRx(&obj, UINT32_MAX);
+    assert(slot[1].hasValid && !slot[1].isTimeout && slot[1].elapsedMs == 0);
     return 0;
 }
 """)
-            subprocess.run([exe], check=True, timeout=5)
 
     @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
     def test_canif_timestamps_and_queues(self):
@@ -97,25 +296,18 @@ int main(void)
         with tempfile.TemporaryDirectory() as tmp:
             include = Path(tmp) / "ulp"
             include.mkdir()
-            (include / "can.h").write_text(r"""
+            (include / "sys.h").write_text(r"""
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
 #define CONFIG_CANIF_RX_QUEUE_SIZE 2
 #define CONFIG_CANIF_TX_QUEUE_SIZE 1
-#define CAN_MSK_EID 0x1fffffffu
-#define CAN_MSK_SID 0x7ffu
-#define CAN_CID_IDE 0x80000000u
-#define CAN_CID_RTR 0x40000000u
-#define CAN_IOCTL_ISR_RX0 1
-typedef struct { unsigned id, ide, rtr, dlc; unsigned char data[8]; } can_msg_t;
-typedef struct { int (*ioctl)(int, ...); int (*send)(can_msg_t *); } can_bus_t;
-typedef void (*can_rx_handler_t)(const can_bus_t *, can_msg_t *);
+#define CONFIG_CPU_CVM0146 1
 uint32_t time_get(int ms);
 """)
             exe = Path(tmp) / "queue.exe"
             subprocess.run(["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
-                            "-I", tmp, "-I", directory, directory / "canif.c",
+                            "-I", tmp, "-I", directory.parents[1] / "include", "-I", directory, directory / "canif.c",
                             "-x", "c", "-", "-o", exe], check=True, text=True, input=r"""
 #include <assert.h>
 #include <stdarg.h>
@@ -132,7 +324,7 @@ static int install(int cmd, ...)
     va_end(args);
     return 0;
 }
-static int submit(can_msg_t *msg)
+static int submit(const can_msg_t *msg)
 {
     assert(msg->id == 1);
     last_value = msg->data[0];
@@ -145,24 +337,26 @@ static void route(unsigned ch, const can_msg_t *msg, uint32_t stamp)
     assert(now - stamp == 4 - calls);
     ++calls;
 }
-static void dbc_route(unsigned ch, const can_msg_t *msg)
+static void dbc_route(unsigned ch, const can_msg_t *msg, uint32_t stamp)
 {
+    (void)stamp;
     assert(ch == 0 && msg->id == 0x100);
     ++dbc_rx;
     dbc_value = msg->data[0];
 }
-static void uds_route(unsigned ch, const can_msg_t *msg)
+static void uds_route(unsigned ch, const can_msg_t *msg, uint32_t stamp)
 {
+    (void)stamp;
     assert(ch == 0 && msg->id == 0x7e0);
     ++uds_rx;
 }
 int main(void)
 {
-    can_bus_t bus = {install, submit};
+    can_bus_t bus = {.ioctl=install, .send=submit};
     canif_channel_t port = {.bus=&bus};
     canif_rx_fence_t fence = {0};
     const canif_route_t routes[] = {
-        {.mask=0x700, .receive_timed=route},
+        {.mask=0x700, .receive=route},
         {.cid=0x100, .mask=CAN_MSK_SID, .receive=dbc_route, .rx_fence=&fence},
         {.cid=0x7e0, .mask=CAN_MSK_SID, .receive=uds_route}
     };

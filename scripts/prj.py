@@ -21,19 +21,55 @@ def usage():
 	print("clr test.ewp")
 	print("inc test.ewp src/include/")
 	print("add test.ewp src/lib/ iar/ motor/ shell/ sys/ ...")
-	print("ldf test.ewp --image_file $PROJ_DIR$\oid_ps.bmp.bin,image_main_window,.text,4")
+	print(r"ldf test.ewp --image_file $PROJ_DIR$\oid_ps.bmp.bin,image_main_window,.text,4")
 
 def do_cfg(fname):
 	root_dir = os.path.join(top_dir, "configs/")
 	path_dst = os.path.join(top_dir, ".config")
 	path_env = os.path.join(top_dir, "make.env")
 	path_src = bio.file_search_by_name_recursive(fname, root_dir)
-	if path_src:
-		shutil.copyfile(path_src, path_dst)
-		with open(path_env, 'w') as file:
-			path_src = os.path.relpath(path_src, top_dir)
-			line = "AUTOCONFIG_FILE = %s\n" % path_src
-			file.write(line)
+	# A new preset needs a new header, even if xconfig is cancelled.
+	header = os.path.join(top_dir, "autoconfig.h")
+	if os.path.isfile(header):
+		os.remove(header)
+	shutil.copyfile(path_src, path_dst)
+	with open(path_env, 'w') as file:
+		path = os.path.relpath(path_src, top_dir).replace("\\", "/")
+		file.write("AUTOCONFIG_FILE = %s\n" % path)
+
+def check_config(fname):
+	# Make 和 C 编译器必须选中同一组模块。
+	enabled = set()
+	with open(fname, encoding="utf-8") as config:
+		for line in config:
+			name, _, value = line.strip().partition("=")
+			if name.startswith("CONFIG_") and value in ("y", "1"):
+				enabled.add(name)
+
+	defined = set()
+	with open("autoconfig.h", encoding="utf-8") as header:
+		for line in header:
+			fields = line.split()
+			if len(fields) >= 3 and fields[0] == "#define" and fields[2] == "1":
+				defined.add(fields[1])
+
+	module_prefixes = ("CONFIG_CPU_", "CONFIG_TASK_", "CONFIG_DRIVER_", "CONFIG_LIB_")
+	features = {"CONFIG_CANIF", "CONFIG_DBC", "CONFIG_EVB_RTE", "CONFIG_ISOTP",
+	            "CONFIG_UDS", "CONFIG_FLASH_NVM", "CONFIG_ADC_SCOPE", "CONFIG_DBC_BENCH"}
+	for key in sorted(enabled ^ defined):
+		if key.startswith(module_prefixes) or "CMD" in key or key in features:
+			raise ValueError("Configuration mismatch: " + key)
+
+	if "CONFIG_TASK_CVM0146_EVB" not in enabled:
+		return
+	if "CONFIG_CANIF" in enabled and "CONFIG_DRIVER_CAN0" not in enabled:
+		raise ValueError("EVB CanIf requires CAN0")
+	if "CONFIG_DBC" in enabled and "CONFIG_DRIVER_CAN1" not in enabled:
+		raise ValueError("EVB DBC requires CAN1")
+	if "CONFIG_UDS" in enabled and "CONFIG_ISOTP" not in enabled:
+		raise ValueError("UDS requires ISO-TP")
+	if "CONFIG_CANIF" not in enabled and enabled.intersection({"CONFIG_DBC", "CONFIG_ISOTP"}):
+		raise ValueError("EVB communication requires CanIf")
 
 def iar_check(fname):
 	_, ext = os.path.splitext(fname)
@@ -45,6 +81,7 @@ def uv5_check(fname):
 
 cmd_list = {
 	"cfg": do_cfg,
+	"check": check_config,
 }
 
 if __name__ == '__main__':
@@ -86,15 +123,4 @@ if __name__ == '__main__':
 			cmd_func = cmd_list[subcmd]
 			cmd_func(*argv)
 
-	from copy import copy
-	import traceback
-	from termcolor import cprint
-	try:
-		argv = copy(sys.argv)
-		process_cmd(argv)
-	except Exception as e:
-		for arg in sys.argv:
-			cprint("# %s" % arg, 'blue')
-		estack = traceback.format_exc()
-		cprint(estack, 'red')
-
+	process_cmd(sys.argv.copy())

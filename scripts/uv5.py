@@ -25,8 +25,8 @@ def uv5_set(uv5, value, xpath):
 	root = uv5.getroot()
 
 	tag = None
-	if "@" in os.path.basename(xpath):
-		xpath, tag = os.path.split(xpath)
+	if "/@" in xpath:
+		xpath, tag = xpath.rsplit("/", 1)
 		tag = tag.strip("@")
 
 	#find chip select option

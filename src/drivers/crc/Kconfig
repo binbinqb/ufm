@@ -1,4 +1,7 @@
 bool 'CRC driver' CONFIG_DRIVER_CRC
 if [ "$CONFIG_DRIVER_CRC" = "y" ]; then
 	bool 'Use hardware CRC when available' CONFIG_CRC_HW
+	if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+		bool "CRC command" CONFIG_CRC_CMD y
+	fi
 fi

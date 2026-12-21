@@ -13,16 +13,6 @@ static DbcComm_RxMsgType dbc_can{{ ch }}_rx_msgs[{{ rx|length }}];
 static DbcComm_TxMsgType dbc_can{{ ch }}_tx_msgs[{{ tx|length }}];
 {% endif %}
 
-DbcCommType dbc_can{{ ch }} = {
-    .rxMsgNum = {{ rx|length }}u,
-    .txMsgNum = {{ tx|length }}u,
-{% if rx %}
-    .rxMsgArray = dbc_can{{ ch }}_rx_msgs,
-{% endif %}
-{% if tx %}
-    .txMsgArray = dbc_can{{ ch }}_tx_msgs,
-{% endif %}
-};
 {% for f in rx %}
 
 /* ---- {{ f.msg.name }} (id {{ "0x%X"|format(f.msg.frame_id) }}): receive, timeout {{ f.timeout }} ms ---- */
@@ -38,13 +28,13 @@ bool {{ f.symbol }}_timeout(void)
 /* DbcComm calls this after a frame matched the message id.
  * Rejected frames only bump the invalid counter: the previous payload and the
  * RX timeout state stay untouched. */
-static bool dbc_can{{ ch }}_unpack_{{ f.msg.name|snake }}(DbcCommType *dbc, const DbcComm_CanMsgType *msg)
+static bool dbc_can{{ ch }}_unpack_{{ f.msg.name|snake }}(DbcComm *dbc, const DbcComm_CanMsgType *msg)
 {
     (void)dbc;
     struct {{ f.codec }}_t raw;
 
-    if (msg->length != {{ f.codec|upper }}_LENGTH
-        || {{ f.codec }}_unpack(&raw, msg->data, msg->length) != 0
+    if (msg->dlc != {{ f.codec|upper }}_LENGTH
+        || {{ f.codec }}_unpack(&raw, msg->data, msg->dlc) != 0
 {% for s in signals(f.msg) %}
         || !{{ f.codec }}_{{ s.snake_name }}_is_in_range(raw.{{ s.member_name }})
 {% endfor %}
@@ -70,7 +60,7 @@ static void dbc_notify_{{ f.symbol }}(uint32_t received_ms)
 /* ---- {{ f.msg.name }} (id {{ "0x%X"|format(f.msg.frame_id) }}): transmit, period {{ f.period }} ms ---- */
 struct {{ f.codec }}_t {{ f.symbol }};
 
-static bool dbc_can{{ ch }}_pack_{{ f.msg.name|snake }}(DbcCommType *dbc, DbcComm_CanMsgType *msg)
+static bool dbc_can{{ ch }}_pack_{{ f.msg.name|snake }}(DbcComm *dbc, DbcComm_CanMsgType *msg)
 {
     /* Preserve unmapped fields supplied by the project. */
     struct {{ f.codec }}_t snapshot = {{ f.symbol }};
@@ -83,10 +73,10 @@ static bool dbc_can{{ ch }}_pack_{{ f.msg.name|snake }}(DbcCommType *dbc, DbcCom
 {% endif %}
 
     msg->id = {{ f.codec|upper }}_FRAME_ID;
-    msg->extended = {{ f.codec|upper }}_IS_EXTENDED;
-    msg->length = {{ f.codec|upper }}_LENGTH;
-    msg->remote = 0;
-    if ({{ f.codec }}_pack(msg->data, &snapshot, sizeof(msg->data)) != msg->length)
+    msg->ide = {{ f.codec|upper }}_IS_EXTENDED;
+    msg->dlc = {{ f.codec|upper }}_LENGTH;
+    msg->rtr = 0;
+    if ({{ f.codec }}_pack(msg->data, &snapshot, sizeof(msg->data)) != msg->dlc)
     {
         return false;
     }
@@ -106,9 +96,8 @@ bool {{ f.symbol }}_send(void)
 static const DbcComm_RxMsgInfoType dbc_can{{ ch }}_rx_msg_info[] = {
 {% for f in rx %}
     {
-        .node = DBCCOMM_NODE_{{ ch }},
         .id = {{ f.codec|upper }}_FRAME_ID,
-        .timeout_ms = {{ f.timeout }}.0f,
+        .timeout_ms = {{ f.timeout }}u,
         .extended = {{ f.codec|upper }}_IS_EXTENDED,
         .tryUnpack = dbc_can{{ ch }}_unpack_{{ f.msg.name|snake }},
 {% if f.symbol in rx_fields %}
@@ -125,32 +114,43 @@ static const DbcComm_RxMsgInfoType dbc_can{{ ch }}_rx_msg_info[] = {
 static const DbcComm_TxMsgInfoType dbc_can{{ ch }}_tx_msg_info[] = {
 {% for f in tx %}
     {
-        .node = DBCCOMM_NODE_{{ ch }},
         .id = {{ f.codec|upper }}_FRAME_ID,
-        .period_ms = {{ f.period }}.0f,
+        .period_ms = {{ f.period }}u,
         .tryPack = dbc_can{{ ch }}_pack_{{ f.msg.name|snake }},
     },
 {% endfor %}
 };
 {% endif %}
 
-void dbc_can{{ ch }}_bind_init(DbcComm_SendCanMsgShimType send)
+DbcComm dbc_can{{ ch }} = {
+    .node = DBCCOMM_NODE_{{ ch }},
+{% if tx %}
+    .tx = {
+        .config = dbc_can{{ ch }}_tx_msg_info,
+        .messages = dbc_can{{ ch }}_tx_msgs,
+        .messageCount = sizeof(dbc_can{{ ch }}_tx_msg_info) / sizeof(dbc_can{{ ch }}_tx_msg_info[0]),
+    },
+{% endif %}
+{% if rx %}
+    .rx = {
+        .config = dbc_can{{ ch }}_rx_msg_info,
+        .messages = dbc_can{{ ch }}_rx_msgs,
+        .messageCount = sizeof(dbc_can{{ ch }}_rx_msg_info) / sizeof(dbc_can{{ ch }}_rx_msg_info[0]),
+    },
+{% endif %}
+};
+
+bool dbc_can{{ ch }}_bind_init(DbcComm_TrySendCanMsgType send)
 {
-    const DbcComm_ParamsType params = {
-        .runFreq_kHz = 1.0f,
-        .sendCanMsg = send,
-    };
 {% for f in rx %}
-    dbc_can{{ ch }}_rx_msgs[{{ loop.index0 }}].pInfo = &dbc_can{{ ch }}_rx_msg_info[{{ loop.index0 }}];
     {{ f.symbol }}_valid_count = 0;
     {{ f.symbol }}_invalid_count = 0;
     {{ f.codec }}_init(&{{ f.symbol }});
 {% endfor %}
 {% for f in tx %}
-    dbc_can{{ ch }}_tx_msgs[{{ loop.index0 }}].pInfo = &dbc_can{{ ch }}_tx_msg_info[{{ loop.index0 }}];
     {{ f.codec }}_init(&{{ f.symbol }});
 {% endfor %}
-    DbcComm_Init(&dbc_can{{ ch }}, &params);
+    return DbcComm_Init(&dbc_can{{ ch }}, send);
 }
 
 void dbc_can{{ ch }}_bind_run(void)
@@ -160,25 +160,25 @@ void dbc_can{{ ch }}_bind_run(void)
 
 void dbc_can{{ ch }}_bind_enable_rx(bool enable)
 {
-    DbcComm_EnableRx(&dbc_can{{ ch }}, DBCCOMM_NODE_{{ ch }}, enable);
+    DbcComm_EnableRx(&dbc_can{{ ch }}, enable);
 }
 
 void dbc_can{{ ch }}_bind_enable_tx(bool enable)
 {
-    DbcComm_EnableTx(&dbc_can{{ ch }}, DBCCOMM_NODE_{{ ch }}, enable);
+    DbcComm_EnableTx(&dbc_can{{ ch }}, enable);
 }
 
 bool dbc_can{{ ch }}_bind_rx_enabled(void)
 {
-    return dbc_can{{ ch }}.enableNodeRx[DBCCOMM_NODE_{{ ch }}];
+    return dbc_can{{ ch }}.rx.enabled;
 }
 
 bool dbc_can{{ ch }}_bind_tx_enabled(void)
 {
-    return dbc_can{{ ch }}.enableNodeTx[DBCCOMM_NODE_{{ ch }}];
+    return dbc_can{{ ch }}.tx.enabled;
 }
 
 void dbc_can{{ ch }}_bind_receive(const DbcComm_CanMsgType *msg)
 {
-    (void)DbcComm_TryReceive(&dbc_can{{ ch }}, DBCCOMM_NODE_{{ ch }}, msg);
+    (void)DbcComm_TryReceive(&dbc_can{{ ch }}, msg);
 }

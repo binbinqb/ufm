@@ -17,12 +17,22 @@ HARNESS = r"""
 #include "golden.h"
 #include <assert.h>
 
+static DbcComm_TxResult unexpected_send(DbcComm_CanNodeType node,
+                                         const DbcComm_CanMsgType *msg, bool latest)
+{
+    (void)node;
+    (void)msg;
+    (void)latest;
+    assert(0);
+    return DBC_TX_INVALID;
+}
+
 static bool receive(DbcComm_CanNodeType ch, uint32_t id, const uint8_t *data, uint8_t size,
                     uint32_t now)
 {
     DbcComm_CanMsgType frame = {0};
     frame.id = id;
-    frame.length = size;
+    frame.dlc = size;
     for (uint8_t i = 0; i < size; ++i)
     {
         frame.data[i] = data[i];
@@ -33,12 +43,10 @@ static bool receive(DbcComm_CanNodeType ch, uint32_t id, const uint8_t *data, ui
 static bcm_lamp_t lamp;
 static void expect_outputs(uint32_t now, bool expected)
 {
-    bool load0, load1, load2;
     app_signal_tick(now);
-    evb_load_requests_run(&lamp, now, false);
-    assert(app_signal_read_load0_enable(&load0, 0) && load0 == expected);
-    assert(app_signal_read_load1_enable(&load1, 0) && !load1);
-    assert(app_signal_read_load2_enable(&load2, 0) && !load2);
+    evb_load_outputs_t loads = load_requests_run(&lamp, now, false);
+    assert(loads.load0 == expected);
+    assert(!loads.load1 && !loads.load2);
 }
 
 int main(void)
@@ -46,7 +54,7 @@ int main(void)
     rte_load_request_t value;
     app_signal_status_t st;
 
-    dbc_bind_init(0);
+    assert(dbc_bind_init(unexpected_send, 0));
     app_signal_init();
     dbc_bind_enable_rx(DBCCOMM_NODE_0, true);
     dbc_bind_enable_rx(DBCCOMM_NODE_1, true);
@@ -100,7 +108,7 @@ class TestMatrixSwap(unittest.TestCase):
     def test_same_business_with_two_wire_layouts(self):
         with tempfile.TemporaryDirectory() as directory:
             temp = Path(directory)
-            tasks = ROOT / "src/tasks"
+            tasks = ROOT / "src/tasks/cvm0146_evb"
             public_headers = []
             for name in COMMAND:
                 with self.subTest(profile=name):
@@ -116,7 +124,7 @@ class TestMatrixSwap(unittest.TestCase):
                     exe = base / "matrix.exe"
                     subprocess.run(
                         ["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
-                         "-I", base, "-I", DBC, "-I", tasks, "-I", p.output,
+                         "-I", base, "-I", DBC.parents[1] / "include", "-I", DBC, "-I", tasks, "-I", p.output,
                          "-I", p.output / "rte", harness, tasks / "evb_load_requests.c",
                          tasks / "bcm_lamp.c", DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c",
                          *sorted(p.output.glob("*.c")), p.output / "rte/app_signals.c",

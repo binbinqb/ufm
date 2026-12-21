@@ -144,7 +144,7 @@ void cvm_nvm_update(void)
 	Nvm_MainFunction(&cvm_nvm);
 }
 
-#if CONFIG_LIB_SHELL == 1
+#if CONFIG_LIB_SHELL == 1 && CONFIG_NVM_CMD == 1
 #include "shell/cmd.h"
 #include <string.h>
 

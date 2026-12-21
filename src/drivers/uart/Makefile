@@ -54,8 +54,10 @@ ifeq ($(CONFIG_CPU_N32G032X),y)
 endif
 
 obj-$(CONFIG_UART_WITH_LIN) += lin_uart.o
-obj-$(CONFIG_UART_CMD_JLIN) += lin_jcmd.o
-obj-$(CONFIG_UART_CMD) += uart_cmd.o
+ifeq ($(CONFIG_LIB_SHELL),y)
+	obj-$(CONFIG_UART_CMD_JLIN) += lin_jcmd.o
+	obj-$(CONFIG_UART_CMD) += uart_cmd.o
+endif
 ifeq ($(CONFIG_CPU_HC32F460),y)
 	obj-$(CONFIG_DRIVER_UART1) += uart1_hc32f460.o
 endif

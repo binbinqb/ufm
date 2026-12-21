@@ -29,5 +29,7 @@ ifeq ($(CONFIG_CPU_CVM0146),y)
 	obj-$(CONFIG_DRIVER_CAN3) += can3_cvm0146.o
 endif
 
-obj-$(CONFIG_CAN_CMD) += can_cmd.o
-obj-$(CONFIG_CMD_JCAN)  += can_jcmd.o
+ifeq ($(CONFIG_LIB_SHELL),y)
+	obj-$(CONFIG_CAN_CMD) += can_cmd.o
+	obj-$(CONFIG_CMD_JCAN)  += can_jcmd.o
+endif

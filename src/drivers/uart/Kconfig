@@ -7,10 +7,12 @@
 #common config options
 bool "uart Parity/Bits/.. Support" CONFIG_UART_PARITY
 bool "uart LIN support" CONFIG_UART_WITH_LIN
-bool "cmd - 'uart' support" CONFIG_UART_CMD
-if [ "$CONFIG_UART_WITH_LIN" = "y" ]; then
-	bool "cmd - 'uart' with lin support" CONFIG_UART_CMD_WITH_LIN
-	bool "cmd - 'jlin' support" CONFIG_UART_CMD_JLIN
+if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+	bool "cmd - 'uart' support" CONFIG_UART_CMD
+	if [ "$CONFIG_UART_WITH_LIN" = "y" ]; then
+		bool "cmd - 'uart' with lin support" CONFIG_UART_CMD_WITH_LIN
+		bool "cmd - 'jlin' support" CONFIG_UART_CMD_JLIN
+	fi
 fi
 
 bool 'uart0 driver' CONFIG_DRIVER_UART0 n

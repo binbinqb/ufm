@@ -5,7 +5,9 @@
 #
 
 #common config options
-bool "with - debug command" CONFIG_UCPD_CMD
+if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+	bool "with - debug command" CONFIG_UCPD_CMD
+fi
 bool "with - trap function" CONFIG_UCPD_TRAP
 
 bool 'ucpd1 driver' CONFIG_DRIVER_UCPD1 n

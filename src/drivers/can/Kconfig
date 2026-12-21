@@ -21,6 +21,8 @@ fi
 if [ "$CONFIG_CPU_CVM0146" = "y" ]; then
 	source src/mid/canif/Kconfig
 fi
-bool "with 'can' command" CONFIG_CAN_CMD
-bool "enable json cmd i/f" CONFIG_CMD_JCAN
+if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+	bool "with 'can' command" CONFIG_CAN_CMD
+	bool "enable json cmd i/f" CONFIG_CMD_JCAN
+fi
 bool "can uds flow control auto ack" CONFIG_CAN_UDS_AA

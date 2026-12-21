@@ -1,6 +1,6 @@
 #include "ulp/sys.h"
 #include "wdg_cvm0146.h"
-#if CONFIG_LIB_SHELL == 1
+#if CONFIG_LIB_SHELL == 1 && CONFIG_WDG_CMD == 1
 #include "shell/cmd.h"
 #include <string.h>
 #endif
@@ -59,7 +59,7 @@ void sys_feed(void)
 	cvm_external_wdg_service();
 }
 
-#if CONFIG_LIB_SHELL == 1
+#if CONFIG_LIB_SHELL == 1 && CONFIG_WDG_CMD == 1
 static int wdg_cmd(int argc, char **argv)
 {
 #if CONFIG_IWDG_INTERVAL > 0

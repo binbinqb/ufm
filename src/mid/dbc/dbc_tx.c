@@ -20,146 +20,154 @@
 
 #include "dbc_internal.h"
 
-/* Generated configurations run at one tick per millisecond. */
 enum
 {
-    TX_BUSY_RETRY_TICKS = 10u,
-    TX_OFFLINE_RETRY_TICKS = 50u
+    TX_BUSY_RETRY_MS = 10u,
+    TX_OFFLINE_RETRY_MS = 50u
 };
 
-static DbcComm_TxResult send_by_index(DbcCommType *obj, uint16_t index, bool latest_only)
+/* 主动发送和周期发送都走这里。每次重试都重新打包，避免发出旧数据。 */
+static DbcComm_TxResult send_frame(DbcComm *obj, const DbcComm_TxMsgInfoType *info,
+                                   bool latest_only)
 {
-    DbcComm_CanMsgType msg = CAN_MSG_DEFAULT;
-
-    if (!obj || !obj->txMsgArray || index >= obj->txMsgNum ||
-        (!obj->trySendCanMsg && !obj->sendCanMsg))
+    if (!obj->send)
     {
         return DBC_TX_INVALID;
     }
 
-    const DbcComm_TxMsgInfoType *info = obj->txMsgArray[index].pInfo;
-    if (!info || (unsigned)info->node >= DBCCOMM_NODE_NUM)
+    DbcComm_CanMsgType msg = {0};
+    if (!info->tryPack || !info->tryPack(obj, &msg))
     {
-        return DBC_TX_INVALID;
-    }
-    if (!obj->enableNodeTx[info->node])
-    {
-        return DBC_TX_OFFLINE;
-    }
-
-    if (info->packMsg)
-    {
-        /* Legacy packers cannot report an encoding error. */
-        info->packMsg(obj, &msg);
-    }
-    else if (!info->tryPack || !info->tryPack(obj, &msg))
-    {
-        ++obj->packErrors;
+        ++obj->tx.packErrors;
         return DBC_TX_INVALID;
     }
 
-    if (msg.length > sizeof(msg.data))
+    if (msg.id != info->id || msg.dlc > sizeof(msg.data))
     {
-        ++obj->packErrors;
+        ++obj->tx.packErrors;
         return DBC_TX_INVALID;
     }
 
-    if (obj->trySendCanMsg)
-    {
-        return obj->trySendCanMsg(info->node, &msg, latest_only);
-    }
-    obj->sendCanMsg(info->node, &msg);
-    return DBC_TX_ACCEPTED;
+    return obj->send(obj->node, &msg, latest_only);
 }
 
-bool DbcComm_SendByIndex(DbcCommType *obj, uint16_t index)
+bool DbcComm_SendByIndex(DbcComm *obj, uint16_t index)
 {
-    const DbcComm_TxResult result = send_by_index(obj, index, false);
-    if (result == DBC_TX_ACCEPTED)
+    if (!obj || !obj->initialized || index >= obj->tx.messageCount)
     {
-        obj->txMsgArray[index].pending = false;
-        obj->txMsgArray[index].retryTicks = 0u;
-        return true;
+        return false;
     }
-    return false;
+
+    DbcComm_TxMsgType *slot = &obj->tx.messages[index];
+    if (!obj->tx.enabled)
+    {
+        return false;
+    }
+
+    if (send_frame(obj, &obj->tx.config[index], false) != DBC_TX_ACCEPTED)
+    {
+        return false;
+    }
+
+    /* 同一条报文刚发过，之前挂起的周期发送不用再重试。 */
+    slot->pending = false;
+    slot->retryMs = 0;
+    return true;
 }
 
-void DbcComm_RunTx(DbcCommType *obj, uint32_t elapsed)
+/* 先算离下次发送还剩多久，避免直接相加时计数溢出。 */
+static void advance_period(DbcComm_TxMsgType *slot, uint32_t periodMs,
+                           uint32_t elapsedMs)
 {
-    if (!elapsed)
+    const uint32_t remaining = periodMs - slot->phaseMs;
+    if (elapsedMs < remaining)
+    {
+        slot->phaseMs += elapsedMs;
+        return;
+    }
+
+    /* 例如周期为 20 ms，跨过 43 ms 只发一次，并保留 3 ms 的相位。 */
+    slot->phaseMs = elapsedMs - remaining;
+    if (slot->phaseMs >= periodMs)
+    {
+        slot->phaseMs %= periodMs;
+    }
+    slot->pending = true;
+}
+
+void DbcComm_RunTx(DbcComm *obj, uint32_t elapsedMs)
+{
+    if (!obj || !obj->initialized || !obj->tx.enabled || elapsedMs == 0)
     {
         return;
     }
 
-    for (uint16_t i = 0; i < obj->txMsgNum; ++i)
+    for (uint16_t i = 0; i < obj->tx.messageCount; ++i)
     {
-        DbcComm_TxMsgType *slot = &obj->txMsgArray[i];
-        if (!obj->enableNodeTx[slot->pInfo->node] || !slot->periodCntMax)
+        DbcComm_TxMsgType *slot = &obj->tx.messages[i];
+        const uint32_t periodMs = obj->tx.config[i].period_ms;
+        if (periodMs == 0)
         {
             continue;
         }
 
-        /* Enable requests the first transmission on the next tick. */
-        uint32_t remaining = 1u;
-        if (slot->periodCnt < slot->periodCntMax)
+        advance_period(slot, periodMs, elapsedMs);
+        if (!slot->pending)
         {
-            remaining = slot->periodCntMax - slot->periodCnt;
+            continue;
         }
-        if (elapsed < remaining)
+
+        /* 等待重试期间仍推进周期计时。 */
+        if (elapsedMs < slot->retryMs)
         {
-            slot->periodCnt += elapsed;
+            slot->retryMs -= (uint8_t)elapsedMs;
+            continue;
+        }
+
+        const DbcComm_TxResult result = send_frame(obj, &obj->tx.config[i], true);
+        switch (result)
+        {
+        case DBC_TX_BUSY:
+            slot->retryMs = TX_BUSY_RETRY_MS;
+            break;
+        case DBC_TX_OFFLINE:
+            slot->retryMs = TX_OFFLINE_RETRY_MS;
+            break;
+        default:  /* 已经入队，或报文本身有错，都不用重试。 */
+            slot->pending = false;
+            slot->retryMs = 0;
+            break;
+        }
+    }
+}
+
+void DbcComm_EnableTx(DbcComm *obj, bool enable)
+{
+    if (!obj || !obj->initialized || obj->tx.enabled == enable)
+    {
+        return;
+    }
+
+    for (uint16_t i = 0; i < obj->tx.messageCount; ++i)
+    {
+        DbcComm_TxMsgType *slot = &obj->tx.messages[i];
+        const uint32_t periodMs = obj->tx.config[i].period_ms;
+        if (periodMs == 0)
+        {
+            continue;
+        }
+
+        /* 使能时把相位放到周期结束前 1 ms。 */
+        if (enable)
+        {
+            slot->phaseMs = periodMs - 1u;
         }
         else
         {
-            /* Skip missed periods, preserve phase and send only the latest sample. */
-            slot->periodCnt = (elapsed - remaining) % slot->periodCntMax;
-            slot->pending = true;
+            slot->phaseMs = 0;
         }
-        if (elapsed < slot->retryTicks)
-        {
-            slot->retryTicks -= (uint8_t)elapsed;
-            continue;
-        }
-
-        slot->retryTicks = 0u;
-        if (slot->pending)
-        {
-            const DbcComm_TxResult result = send_by_index(obj, i, true);
-            slot->pending = result == DBC_TX_BUSY || result == DBC_TX_OFFLINE;
-            if (result == DBC_TX_BUSY)
-            {
-                slot->retryTicks = TX_BUSY_RETRY_TICKS;
-            }
-            else if (result == DBC_TX_OFFLINE)
-            {
-                slot->retryTicks = TX_OFFLINE_RETRY_TICKS;
-            }
-        }
+        slot->pending = false;
+        slot->retryMs = 0;
     }
-}
-
-void DbcComm_EnableTx(DbcCommType *obj, DbcComm_CanNodeType node, bool enable)
-{
-    if(!obj || (unsigned)node >= DBCCOMM_NODE_NUM)
-    {
-        return;
-    }
-    if(obj->enableNodeTx[node] != enable)
-    {
-        /* Change the enable status */
-        uint16_t i = 0;
-        for(i = 0; i < obj->txMsgNum; ++i)
-        {
-            if(obj->txMsgArray[i].pInfo->node == node)
-            {
-                if(obj->txMsgArray[i].periodCntMax > 0)
-                {
-                    obj->txMsgArray[i].periodCnt = obj->txMsgArray[i].periodCntMax;
-                    obj->txMsgArray[i].pending = false;
-                    obj->txMsgArray[i].retryTicks = 0u;
-                }
-            }
-        }
-        obj->enableNodeTx[node] = enable;
-    }
+    obj->tx.enabled = enable;
 }

@@ -14,59 +14,20 @@
  * OR CONSEQUENTIAL DAMAGES, FOR ANY REASON WHATSOEVER.
  */
 
-#ifndef _DBC_COMM_H_
-#define _DBC_COMM_H_
+#ifndef ULP_DBC_COMM_H
+#define ULP_DBC_COMM_H
 
-/*! \brief Contains public interface to various functions related
- *         to the CAN communication using the CAN dbc file
- */
-
-/*******************************************************************************
- * the includes
- ******************************************************************************/
-
-#include <stdint.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include "ulp/can_frame.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/*******************************************************************************
- * the defines
- ******************************************************************************/
+typedef can_frame_t DbcComm_CanMsgType;
 
-/*! \brief The default value used for initialization
- */
-#define CAN_MSG_DEFAULT {       \
-    404,                        \
-    {0, 0, 0, 0, 0, 0, 0, 0},   \
-    8,                          \
-    0,                          \
-    0                           \
-}
-
-/*******************************************************************************
- * the typedefs
- ******************************************************************************/
-
-/*! \brief CAN message type definition
- *
- * The identifier field may have 11 bits for standard frames
- * (CAN specification 2.0A) or 29 bits for extended frames
- * (CAN specification 2.0B).
- */
-typedef struct _DbcComm_CanMsgType_
-{
-    uint32_t id;       /*!< the CAN ID, 11 bits for standard frames (CAN SPEC 2.0A) or 29 bits for extended frames (CAN SPEC 2.0B) */
-    uint8_t  data[8];  /*!< The data field has up to 8 bytes (64 bit) of message data */
-    uint8_t  length;   /*!< The data length code denotes the number of data bytes, 0 to 8 (bytes) */
-    uint8_t  extended; /*!< Extended Frame if set to 1, else Standard Frame. */
-    uint8_t  remote;   /*!< Remote Frame if set to 1, else Data Frame. */
-} DbcComm_CanMsgType;
-
-/*! \brief Defines all the CAN node
- */
+/* 每路 CAN 有自己的编号，发送时交给底层选择通道。 */
 typedef enum
 {
     DBCCOMM_NODE_0 = 0,
@@ -82,63 +43,42 @@ typedef enum
     DBCCOMM_NODE_NUM
 } DbcComm_CanNodeType;
 
-/*! \brief Forward declaration of DBCCOMM class
- */
-struct _DbcCommType_;
+typedef struct DbcComm DbcComm;
 
-/*! \brief Tx message information
- */
+/* 每条发送报文的只读配置。tryPack 负责填写完整帧，失败时不提交。 */
 typedef struct _DbcComm_TxMsgInfoType_
 {
-    DbcComm_CanNodeType node;                                             /*!< the node for this message */
-    uint32_t            id;                                               /*!< the CAN id of this message */
-    float               period_ms;                                        /*!< Period for transmit messages, 0 for single-shot */
-    void (*packMsg)(struct _DbcCommType_ *obj, DbcComm_CanMsgType *pMsg); /*!< pointer to the function to pack this message */
-    /* Leave packMsg null to use a checked snapshot builder. */
-    bool (*tryPack)(struct _DbcCommType_ *obj, DbcComm_CanMsgType *pMsg);
+    uint32_t id;
+    uint32_t period_ms;   /* 0 表示仅主动发送 */
+    bool (*tryPack)(DbcComm *obj, DbcComm_CanMsgType *msg);
 } DbcComm_TxMsgInfoType;
 
-/*! \brief Rx message information
- */
+/* 每条接收报文的只读配置。仅在 tryUnpack 成功后刷新计时并通知上层。 */
 typedef struct _DbcComm_RxMsgInfoType_
 {
-    DbcComm_CanNodeType node;                                                     /*!< the node for this message */
-    uint32_t            id;                                                       /*!< the CAN id of this message */
-    float               timeout_ms;                                               /*!< Time out threshold for receive messages, 0 for single-shot */
-    void (*unpackMsg)(struct _DbcCommType_ *obj, const DbcComm_CanMsgType *pMsg); /*!< pointer to the function to unpack this message */
-    /* New descriptors leave unpackMsg null. Publish the decoded payload only
-     * on success. DbcComm owns the timeout state and commits it afterwards. */
-    bool (*tryUnpack)(struct _DbcCommType_ *obj, const DbcComm_CanMsgType *pMsg);
-    bool extended; /*!< IDE match for checked descriptors only */
+    uint32_t id;
+    uint32_t timeout_ms;  /* 0 表示关闭超时检测 */
+    bool (*tryUnpack)(DbcComm *obj, const DbcComm_CanMsgType *msg);
+    bool extended;     /* 匹配 IDE */
     void (*onAccepted)(uint32_t received_ms);
     void (*onInvalidated)(void);
 } DbcComm_RxMsgInfoType;
 
-/*! \brief Tx message definition
- */
+/* 保存一条发送报文在程序运行过程中的状态，计时单位为毫秒。 */
 typedef struct _DbcComm_TxMsgType_
 {
-    uint32_t                     periodCntMax; /*!< the period count max value, determined by period*/
-    uint32_t                     periodCnt;    /*!< the period counter */
-    bool pending; /* Retry the latest periodic snapshot after backpressure. */
-    uint8_t retryTicks;
-    const DbcComm_TxMsgInfoType *pInfo;        /*!< the informatin of TX message */
+    uint32_t phaseMs;     /* 本周期已经走过的毫秒数 */
+    bool pending;           /* 是否还有一帧周期报文等着发 */
+    uint8_t retryMs;     /* 再等多少毫秒才能重试 */
 } DbcComm_TxMsgType;
 
-/*! \brief Rx message definition
- */
+/* 刚使能时还没收到有效帧，也没超时，两个标志都为 false。 */
 typedef struct _DbcComm_RxMsgType_
 {
-    uint16_t                     timeoutCntMax; /*!< the counter max value, determined by timeout period */
-    uint16_t                     timeoutCnt;    /*!< the timeout counter */
-    bool                         hasValid;
-    bool                         isTimeout;     /*!< whether is timeout */
-    const DbcComm_RxMsgInfoType *pInfo;         /*!< the informatin of RX message */
+    uint32_t elapsedMs;    /* 包含报文在接收队列中等待的时间 */
+    bool hasValid;     /* 上次收到的数据还能用 */
+    bool isTimeout;    /* 已经等到超时 */
 } DbcComm_RxMsgType;
-
-/*! \brief The adapter of CAN send implementation
- */
-typedef void (*DbcComm_SendCanMsgShimType)(DbcComm_CanNodeType node, const DbcComm_CanMsgType *pMsg);
 
 typedef enum
 {
@@ -148,140 +88,76 @@ typedef enum
     DBC_TX_INVALID
 } DbcComm_TxResult;
 
-/* latest_only applies to scheduled periodic states, never to explicit sends. */
+/* 仅周期发送允许更新队列中的旧值。msg 指向临时帧，异步发送须在返回前复制。 */
 typedef DbcComm_TxResult (*DbcComm_TrySendCanMsgType)(
     DbcComm_CanNodeType node, const DbcComm_CanMsgType *msg, bool latest_only);
 
-/*! \brief Type definition of TX message array
- */
-typedef DbcComm_TxMsgType *DbcComm_TxMsgArray;
-
-/*! \brief Type definition of RX message array
- */
-typedef DbcComm_RxMsgType *DbcComm_RxMsgArray;
-
-/*! \brief  Defines all the parameters used to initialize power CAN communication object
- */
-typedef struct _DbcComm_ParamsType_
+typedef struct
 {
-    float                      runFreq_kHz; /*!< Frequency to run this module */
-    DbcComm_SendCanMsgShimType sendCanMsg;  /*!< function to implement CAN send */
-} DbcComm_ParamsType;
+    const DbcComm_TxMsgInfoType *config;
+    DbcComm_TxMsgType *messages;  /* 和 config 使用相同下标。 */
+    uint16_t messageCount;
+    bool enabled;
+    uint32_t packErrors;
+} DbcTx;
 
-/*! \brief  Defines all the inputs for DBCCOMM object
- */
-struct _DbcComm_InputsType_;
-typedef struct _DbcComm_InputsType_ DbcComm_InputsType;
-
-/*! \brief  Defines all the outputs for DBCCOMM object
- */
-struct _DbcComm_OutputsType_;
-typedef struct _DbcComm_OutputsType_ DbcComm_OutputsType;
-
-/*! \brief Defines the DBCCOMM object
- */
-typedef struct _DbcCommType_
+typedef struct
 {
-    bool                       enableNodeTx[DBCCOMM_NODE_NUM]; /*!< TX enable flag for all nodes */
-    bool                       enableNodeRx[DBCCOMM_NODE_NUM]; /*!< RX enalbe flag for all nodes   */
-    DbcComm_TxMsgArray         txMsgArray;                     /*!< TX message array */
-    DbcComm_RxMsgArray         rxMsgArray;                     /*!< RX message array */
-    uint16_t                   txMsgNum;                       /*!< Total TX message number */
-    uint16_t                   rxMsgNum;                       /*!< Total RX message number */
-    DbcComm_InputsType        *pInputs;                        /*!< pointer to the inputs */
-    DbcComm_OutputsType       *pOutputs;                       /*!< pointer to the outputs */
-    DbcComm_SendCanMsgShimType sendCanMsg;                     /*!< function to implement CAN send */
+    const DbcComm_RxMsgInfoType *config;
+    DbcComm_RxMsgType *messages;  /* 和 config 使用相同下标。 */
+    uint16_t messageCount;
+    bool enabled;
+} DbcRx;
 
-    DbcComm_TrySendCanMsgType trySendCanMsg; /* Preferred over the legacy void shim. */
-    uint32_t packErrors; /* Number of rejected message builds since init. */
-} DbcCommType;
+/* 一路 CAN 一个对象。通道号只存一次，收发各管自己的报文和开关。 */
+struct DbcComm
+{
+    DbcComm_CanNodeType node;
+    bool initialized;
+    DbcComm_TrySendCanMsgType send;
+    DbcTx tx;
+    DbcRx rx;
+};
 
-/* For checked adapters, true means CanIf accepted ownership, not hardware confirmation.
- * Legacy void adapters imply acceptance for compatibility. */
-extern bool DbcComm_SendByIndex(DbcCommType *obj, uint16_t index);
+/** 调用前绑定等长的配置表和状态表，运行中保持绑定不变。
+ * 成功返回 true，收发仍关闭。有发送报文时必须提供发送接口。
+ * 配置错误返回 false，阻止收发；可在前台重新初始化。
+ * 周期和超时均为整数毫秒，0 分别表示不周期发送、不检测超时。 */
+bool DbcComm_Init(DbcComm *obj, DbcComm_TrySendCanMsgType send);
 
-/*******************************************************************************
- * the globals
- ******************************************************************************/
+/** 在同一前台任务中调用，每次先发后收各推进 1 ms。分开调度时不要再调用它。 */
+void DbcComm_Run(DbcComm *obj);
 
-/*******************************************************************************
- * the function prototypes
- ******************************************************************************/
+/** 发送索引是 tx.messages 的下标。返回 true 表示下层已接受，硬件确认另行处理。 */
+bool DbcComm_SendByIndex(DbcComm *obj, uint16_t index);
 
-/*! \brief  Initialize the DBCCOMM object
- *
- * This function initialize the DbcComm object using the given parameters
- *
- *  \param[in] obj : pointer to DbcComm instance
- *  \param[in] pParams :
- */
-extern void DbcComm_Init(DbcCommType *obj, const DbcComm_ParamsType *pParams);
+/** 开启发送后，周期报文在下一毫秒 首次发送。 */
+void DbcComm_EnableTx(DbcComm *obj, bool enable);
 
-/*! \brief  Run the DBCCOMM
- *
- * This function process the DbcComm main logic
- *
- *  \param[in] obj : pointer to DbcComm instance
- */
-extern void DbcComm_Run(DbcCommType *obj);
+/** 推进 elapsedMs 毫秒，错过多个周期也只发最新一帧。 */
+void DbcComm_RunTx(DbcComm *obj, uint32_t elapsedMs);
 
-/* Split foreground schedule. Advance RX before delivering aged frames.
- * Units are scheduler ticks (one millisecond for generated projects). */
-void DbcComm_RunRx(DbcCommType *obj, uint32_t elapsed);
-void DbcComm_RunTx(DbcCommType *obj, uint32_t elapsed);
-bool DbcComm_TryReceiveAged(DbcCommType *obj, DbcComm_CanNodeType node,
-                            const DbcComm_CanMsgType *msg, uint32_t age);
+/** 关闭接收时让本通道的有效数据失效。 */
+void DbcComm_EnableRx(DbcComm *obj, bool enable);
 
-/* Age is evaluated at dispatch; received_ms is the original frame timestamp. */
-bool DbcComm_TryReceiveTimed(DbcCommType *obj, DbcComm_CanNodeType node,
-                             const DbcComm_CanMsgType *msg, uint32_t age,
+/** 先推进 elapsedMs 毫秒的超时计时，再处理队列中的帧。 */
+void DbcComm_RunRx(DbcComm *obj, uint32_t elapsedMs);
+
+/** 立即处理刚收到的帧。只有解包成功才返回 true 并刷新计时。 */
+bool DbcComm_TryReceive(DbcComm *obj,
+                        const DbcComm_CanMsgType *msg);
+
+/** ageMs 是报文在队列中等了多少毫秒，过期的帧直接丢弃。 */
+bool DbcComm_TryReceiveAged(DbcComm *obj,
+                            const DbcComm_CanMsgType *msg, uint32_t ageMs);
+
+/** 同时提供帧龄和接收时间戳。onAccepted 收到的是 received_ms，前两个入口传 0。 */
+bool DbcComm_TryReceiveTimed(DbcComm *obj,
+                             const DbcComm_CanMsgType *msg, uint32_t ageMs,
                              uint32_t received_ms);
-
-/*! Receive one classic data frame in the same foreground task as DbcComm_Run.
- * Returns true only when an enabled node accepted the frame. A false result
- * leaves RX freshness unchanged. Legacy void callbacks imply acceptance.
- */
-extern bool DbcComm_TryReceive(DbcCommType *obj, DbcComm_CanNodeType node,
-                               const DbcComm_CanMsgType *pMsg);
-
-/*! \brief  Receive the can message
- *
- * This function receive the can message for dbc logic to analyze.
- *
- * \note IMPORTANT!!! This interface should be called in the same thread as DbcComm_Run
- *
- *  \param[in] obj : pointer to DbcComm instance
- *  \param[in] node : the CAN node to receive the message
- *  \param[in] pMsg : the pointer to the message to receive
- */
-extern void DbcComm_ReceiveCanMsg(DbcCommType *obj, DbcComm_CanNodeType node, const DbcComm_CanMsgType *pMsg);
-
-/*! \brief  Enable/Disable RX of the node
- *
- * This function enables or disables the RX of the given node
- *
- * \param[in] obj : pointer to DbcComm instance
- * \param[in] node : the node to operate
- * \param[in] enable : whether to enable or disable the RX function
- *                     - true : enable the RX
- *                     - false : disable the RX
- */
-extern void DbcComm_EnableRx(DbcCommType *obj, DbcComm_CanNodeType node, bool enable);
-
-/*! \brief  Enable/Disable TX of the node
- *
- * This function enables or disables the TX of the given node
- *
- * \param[in] obj : pointer to DbcComm instance
- * \param[in] node : the node to operate
- * \param[in] enable : whether to enable or disable the TX function
- *                     - true : enable the TX
- *                     - false : disable the TX
- */
-extern void DbcComm_EnableTx(DbcCommType *obj, DbcComm_CanNodeType node, bool enable);
 
 #ifdef __cplusplus
 }
 #endif /* extern "C" */
 
-#endif /* _DBC_COMM_H_ */
+#endif /* ULP_DBC_COMM_H */

@@ -203,7 +203,7 @@ static int jcmd_parse(const char *json)
 			}
 		}
 
-#if CONFIG_CAN_UDS_AA == 1
+#if CONFIG_CAN_UDS_AA == 1 && CONFIG_CPU_CVM0146 != 1
 		//parse option uds
 		if(cJSON_HasObjectItem(jmsg, "uds")) {
 			sys_verify(node = cJSON_GetObjectItem(jmsg, "uds"));
@@ -220,6 +220,7 @@ static int jcmd_parse(const char *json)
 		sys_verify(cJSON_IsArray(jdat));
 		cJSON_ArrayForEach(node, jdat) {
 			sys_verify(cJSON_IsNumber(node));
+			sys_verify(jcan_msg.dlc < sizeof(jcan_msg.data));
 			jcan_msg.data[jcan_msg.dlc ++] = (uint8_t) node->valuedouble;
 		}
 	}

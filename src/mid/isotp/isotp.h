@@ -152,6 +152,9 @@ typedef struct _IsoTpType_
  * the function prototypes
  ******************************************************************************/
 
+/* CAN 离线或提交失败后，停止尚未完成的分段传输。 */
+extern void IsoTp_Abort(IsoTpType *obj);
+
 /*! \brief Initializes the ISO-TP library.
  *
  * This function intiliaze the ISO-TP  instance

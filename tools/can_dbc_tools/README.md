@@ -1,6 +1,6 @@
 # can_dbc_tools
 
-[ULP8 CAN / RTE 设计与验收](../../src/mid/dbc/DESIGN.md)
+[UFM CAN / RTE 设计与验收](../../src/mid/dbc/DESIGN.md) · [工具实施计划与生成 C 规范](ROADMAP.md)
 
 Classic CAN DBC → cantools C codec + `DbcComm` bindings, with a small desktop editor (pywebview).
 
@@ -26,10 +26,10 @@ python tools/can_dbc_tools gui       # 桌面界面（也可双击 start_gui.bat
 
 依据开发板快速入门（CVA-CVM014x-EVK-003 v2.0）设计的板级 DBC：
 
-- `src/mid/dbc/cvm0146_evb_can0.dbc`（控制/执行/诊断）
-- `src/mid/dbc/cvm0146_evb_can1.dbc`（遥测/输入/心跳）
-- 工程配置 `cvm0146_evb.json`（节点 EVB，17 条报文；输出到 `src/mid/dbc/generated_evb/`，暂不替换 bench 的 `generated/`）
-- 设计说明与覆盖矩阵见 [cvm0146_evb_dbc_design.md](cvm0146_evb_dbc_design.md)
+- `src/tasks/cvm0146_evb/config/cvm0146_evb_can0.dbc`（控制/执行/诊断）
+- `src/tasks/cvm0146_evb/config/cvm0146_evb_can1.dbc`（遥测/输入/心跳）
+- 工程配置 `cvm0146_evb.json`（节点 EVB，17 条报文；输出到 `src/tasks/cvm0146_evb/generated/`，暂不替换 bench 的 `generated/`）
+- 设计说明与覆盖矩阵见 [EVB 产品说明](../../src/tasks/cvm0146_evb/README.md)
 
 该设计覆盖 20~1000 ms 周期与事件帧、DLC 1/2/4/8、标准/扩展帧、Intel/Motorola、signed、scale、
 value table 的 Off/On/Fault/Invalid 状态、重复信号名、32 bit 信号、请求/响应和心跳/link-lost 等场景。
@@ -39,7 +39,7 @@ value table 的 Off/On/Fault/Invalid 状态、重复信号名、32 bit 信号、
 从仓库根目录直接打开 EVB 示例。
 
 ```powershell
-python tools/can_dbc_tools gui tools/can_dbc_tools/cvm0146_evb.json
+python tools/can_dbc_tools gui src/tasks/cvm0146_evb/config/cvm0146_evb.json
 ```
 
 1. 点击工具栏的 **RTE 信号**。左侧按名称、类型、报文或方向筛选。右侧编辑应用名称、类型和整数默认值。枚举成员用逗号分隔，默认值使用从 0 开始的下标。
@@ -47,6 +47,17 @@ python tools/can_dbc_tools gui tools/can_dbc_tools/cvm0146_evb.json
 3. 枚举表每行左边是总线原始码，右边选择对应的应用枚举。接收允许多个原始码对应一个枚举，发送要求一一对应。
 4. 点击 **应用到工程** 暂存修改。校验和代码预览读取当前草稿。**保存** 写入 JSON，**生成 C 代码** 会先保存。取消仅放弃本次弹窗内的改动。
 5. 普通工程首次添加信号后会创建同名的 `_signals.json` 和 `_bindings.json`。RTE 工程另存为时会复制这两份配置，遇到同名文件停止保存。DBC 和代码输出目录仍指向原位置，生成独立副本前请调整输出目录。
+
+### 当前 GUI 与 JSON 的边界
+
+| 配置 | 现在如何设置 |
+|---|---|
+| 信号名称、类型、整数默认值、单一映射、原始码映射 | 在 RTE 信号窗口编辑。新建 RX 枚举时核对成员和原始码，缺项时先补齐枚举成员 |
+| 共享枚举 | 在应用模型中为同组信号填写相同的 `enum_group` 和有序 `values`。现有组为 load_request、load_state、button_state |
+| 状态存储 | 在应用模型配置 `status`。内部和 TX 可用 full 或 valid。RX 使用 full，同一报文共享状态 |
+| 一个信号绑定多个 TX、应用单位换算、首次偏移 | 尚未提供配置。DBC 自身的比例和偏移由编解码处理 |
+
+编辑 JSON 前先保存界面草稿，修改后重新打开工程。改绑时核对组名、成员顺序、默认值和原始码，尤其注意改变数据类型或方向时不兼容的设置可能被移除。详细验收安排见[实施计划](ROADMAP.md)。
 
 ## EVB 轻量 RTE
 
@@ -61,12 +72,12 @@ Kvaser Hybrid CH1 接 CAN0，CH2 接 CAN1，均为 500 kbit/s，串口 COM4。�
 重新接入能应答的总线后用 `CANIF tx 1` 恢复，复位也会重新启用周期发送。
 
 CAN1 的 0x251 心跳需设置 Authority=1，CAN0 的 0x100 请求需设置 OutputsEnabled=1。
-两者有效时，Load0/1/2 分别驱动 LED_R/G/B，替代原按键控制。指令超时 200 ms 或心跳超时 600 ms 后撤销使能。
+远程 Load0/1/2 分别控制 LED_R/G/B。指令超时 200 ms 或心跳超时 600 ms 后撤销远程使能。S2 消抖后可独立点亮 LED_R。S3 按住时由 POT1 调节另一颗 RGB 灯的红色 PWM，松开后按有效且获授权的远程 Manual 请求控制。
 CAN0 的 0x180 返回 GPIO 回读，0x181 电流有效性为 NoSensor。CAN1 的 0x210 返回两路电位器和电池电压。
 
 
-- [应用模型](cvm0146_evb_signals.json) 定义 63 个信号。类型支持 bool、固定宽度整数、float 和从 0 连续编号的 enum。default 填整数，枚举填下标。初始化时读取得到默认值，返回 false。
-- [通信映射](cvm0146_evb_bindings.json) 的 model 路径相对映射文件。in 由接收适配器写入，out 由应用写入，未映射的信号供本地模块读写。每个信号最多绑定一次。没有 model 的旧映射仍生成直通接口。
+- [应用模型](../../src/tasks/cvm0146_evb/config/cvm0146_evb_signals.json) 定义 60 个信号。类型支持 bool、固定宽度整数、float 和从 0 连续编号的 enum。default 填整数，枚举填下标。初始化时读取得到默认值，返回 false。
+- [通信映射](../../src/tasks/cvm0146_evb/config/cvm0146_evb_bindings.json) 的 model 路径相对映射文件。in 由接收适配器写入，out 由应用写入，未映射的信号供本地模块读写。每个信号最多绑定一次。没有 model 的旧映射仍生成直通接口。
 - 枚举默认按 DBC 标签匹配。映射项可加 `"raw_values":["ON","OFF","BLINK","INVALID"]`，数组位置为总线原始码，字符串为应用枚举名。TX 要求一一对应。当前要求完整的无符号 DBC 枚举表，数值类型须与生成器推导类型一致。
 - 业务只包含 `app_signals.h`。仅在单线程前台使用，每个本地信号安排一个写入者。读返回有效性，超时保留上次值和时间戳。业务枚举 INVALID 和通信超时分别处理。写成功仅代表本地存储更新。
 - EVB 初始化调用 `app_signal_init()`。前台依次推进 DbcComm RX 超时、分发 CanIf RX、更新应用时钟、运行应用、处理 DbcComm 周期 TX 和 CanIf TX。RX 报文校验通过后立即发布，应用状态保留原始接收时间，无需 `comm_service` 缓存或全信号轮询。
@@ -81,13 +92,16 @@ CAN0 的 0x180 返回 GPIO 回读，0x181 电流有效性为 NoSensor。CAN1 的
 | `dbc_generated_canN.h/.c` | 该通道 DBC 的 cantools 编解码代码（`dbc_generated_canN_*` 类型/函数前缀） |
 | `dbc_binding_canN.h/.c` | 该通道的 DbcComm 绑定：`dbc_canN` 实例、报文数据/计数/超时/发送函数 |
 | `dbc_bindings.h/.c` | 所有通道的汇总入口：`dbc_bind_init/run/receive`、`dbc_bind_enable_rx/tx`、`dbc_bind_rx_enabled/tx_enabled` |
-| `Makefile` | 上述文件的 `obj-y` 列表 |
+| `Makefile` | 生成目录的构建清单 |
+| `comm_signals.h/.c` | EVB 的通信信号目录和访问函数 |
+| `rte_comm.h/.c` | EVB 的 RX 发布、失效和 TX 快照映射 |
+| `rte/app_signals.h/.c`、`rte/rte_types.h`、`rte/rte_internal.h`、`rte/Makefile` | 独立应用接口、存储、类型、内部声明和构建清单 |
 
 - 即使多路共用同一个 DBC 文件，也按通道各生成一份带各自前缀的 codec，避免符号归属不清。
 - 每通道绑定提供 `dbc_canN_bind_init/run/receive`、`dbc_canN_bind_enable_rx/tx`、`dbc_canN_bind_rx_enabled/tx_enabled`。
 - 收到方向的报文导出 `canN_<msg>`（最后一次有效值）、`canN_<msg>_valid_count`、`canN_<msg>_invalid_count`、`canN_<msg>_timeout()`；
   发送方向导出 `canN_<msg>` 与 `canN_<msg>_send()`。
-- `dbc_bind_run()` 依赖 1 ms 的调用节拍（`runFreq_kHz = 1`）；`dbc_bind_receive(node, msg)` 的 `node` 就是通道号。
+- EVB 使用 `dbc_bind_rx_elapsed()`、`dbc_bind_receive_timed()` 和 `dbc_bind_tx_elapsed()`。保留的 `dbc_bind_run()` 是 1 ms 兼容入口，同一实例不可叠加两种调度。
 - `generate` 先完整渲染再写文件；只覆盖带生成标记的文件，并清理不再属于当前计划的旧生成文件（其他文件一律不动）。
 
 ## 图形界面

@@ -8,6 +8,7 @@ import sys
 TOOLS = Path(__file__).resolve().parents[1]
 ROOT = TOOLS.parents[1]
 DBC = ROOT / "src/mid/dbc"
+CONFIG = ROOT / "src/tasks/cvm0146_evb/config"
 
 # Manually transcribed from the wire layouts, not generated with cantools.
 # Byte 0 bit 6 enables outputs, bytes 2/3 set 500 ms, bytes 4/5 set 250 ms.
@@ -40,11 +41,11 @@ def prepare(base, variant):
     base.mkdir(parents=True, exist_ok=True)
     if any(base.iterdir()):
         raise ValueError(f"Fixture directory is not empty: {base}")
-    config = json.loads((TOOLS / "cvm0146_evb.json").read_text(encoding="utf-8"))
+    config = json.loads((CONFIG / "cvm0146_evb.json").read_text(encoding="utf-8"))
     config["output"] = "generated_evb"
     for bus in config["buses"]:
-        bus["dbc"] = str((TOOLS / bus["dbc"]).resolve())
-    config["app_bindings"] = str(TOOLS / "cvm0146_evb_bindings.json")
+        bus["dbc"] = str((CONFIG / bus["dbc"]).resolve())
+    config["app_bindings"] = str(CONFIG / "cvm0146_evb_bindings.json")
 
     if variant:
         path = Path(config["buses"][0]["dbc"])

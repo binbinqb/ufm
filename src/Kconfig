@@ -13,6 +13,7 @@ endmenu
 
 mainmenu_option next_comment
   comment 'software - drivers'
+  bool 'module - shell' CONFIG_LIB_SHELL y
   source src/drivers/Kconfig
 endmenu
 

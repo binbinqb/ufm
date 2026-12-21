@@ -14,4 +14,6 @@ fi
 
 bool "enable pwm4, pwm40, ..." CONFIG_DRIVER_PWM4
 bool "enable pwm8, pwm80, ..." CONFIG_DRIVER_PWM8
-bool "enable pwm cmd         " CONFIG_DRIVER_PWM_CMD
+if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+	bool "enable pwm cmd         " CONFIG_DRIVER_PWM_CMD
+fi

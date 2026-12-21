@@ -19,39 +19,69 @@
  ******************************************************************************/
 
 #include "dbc_internal.h"
+#include <stddef.h>
 
-void DbcComm_Init(DbcCommType *obj, const DbcComm_ParamsType *pParams)
+bool DbcComm_Init(DbcComm *obj, DbcComm_TrySendCanMsgType send)
 {
-    uint8_t node = 0;
-    for(node = 0; node < DBCCOMM_NODE_NUM; ++node)
+    if (!obj)
     {
-        obj->enableNodeTx[node] = false;
-        obj->enableNodeRx[node] = false;
+        return false;
     }
 
-    obj->packErrors = 0;
-    obj->sendCanMsg = pParams->sendCanMsg;
-    obj->trySendCanMsg = 0;
+    obj->initialized = false;
+    obj->send = NULL;
+    obj->tx.enabled = false;
+    obj->rx.enabled = false;
 
-    uint16_t i = 0;
-    /* Process send message */
-    for(i = 0; i < obj->txMsgNum; ++i)
+    if ((unsigned)obj->node >= DBCCOMM_NODE_NUM)
     {
-        obj->txMsgArray[i].periodCntMax = (uint32_t)(pParams->runFreq_kHz * obj->txMsgArray[i].pInfo->period_ms);
-        obj->txMsgArray[i].pending = false;
-        obj->txMsgArray[i].retryTicks = 0u;
-        obj->txMsgArray[i].periodCnt    = i; /* Stagger the start timing */
+        return false;
     }
 
-    /* Process received message */
-    for(i = 0; i < obj->rxMsgNum; ++i)
+    /* 纯接收通道不需要发送接口。 */
+    if (obj->tx.messageCount > 0)
     {
-        obj->rxMsgArray[i].timeoutCntMax = (uint32_t)(pParams->runFreq_kHz * obj->rxMsgArray[i].pInfo->timeout_ms);
-        DbcComm_ResetRxTimeout(&obj->rxMsgArray[i]);
+        if (!obj->tx.config || !obj->tx.messages || !send)
+        {
+            return false;
+        }
     }
+    if (obj->rx.messageCount > 0 && (!obj->rx.config || !obj->rx.messages))
+    {
+        return false;
+    }
+
+    for (uint16_t i = 0; i < obj->tx.messageCount; ++i)
+    {
+        DbcComm_TxMsgType *slot = &obj->tx.messages[i];
+        const DbcComm_TxMsgInfoType *info = &obj->tx.config[i];
+        if (!info->tryPack)
+        {
+            return false;
+        }
+        slot->phaseMs = 0;
+        slot->pending = false;
+        slot->retryMs = 0;
+    }
+
+    for (uint16_t i = 0; i < obj->rx.messageCount; ++i)
+    {
+        DbcComm_RxMsgType *slot = &obj->rx.messages[i];
+        const DbcComm_RxMsgInfoType *info = &obj->rx.config[i];
+        if (!info->tryUnpack)
+        {
+            return false;
+        }
+        DbcComm_ResetRxState(slot, false);
+    }
+
+    obj->tx.packErrors = 0;
+    obj->send = send;
+    obj->initialized = true;
+    return true;
 }
 
-void DbcComm_Run(DbcCommType *obj)
+void DbcComm_Run(DbcComm *obj)
 {
     DbcComm_RunTx(obj, 1u);
     DbcComm_RunRx(obj, 1u);

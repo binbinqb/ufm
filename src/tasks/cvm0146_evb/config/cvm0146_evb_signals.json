@@ -1,0 +1,382 @@
+{
+  "version": 1,
+  "signals": {
+    "load0_request": {
+      "type": "enum",
+      "enum_group": "load_request",
+      "default": 3,
+      "values": [
+        "OFF",
+        "ON",
+        "BLINK",
+        "INVALID"
+      ]
+    },
+    "load1_request": {
+      "type": "enum",
+      "enum_group": "load_request",
+      "default": 3,
+      "values": [
+        "OFF",
+        "ON",
+        "BLINK",
+        "INVALID"
+      ]
+    },
+    "load2_request": {
+      "type": "enum",
+      "enum_group": "load_request",
+      "default": 3,
+      "values": [
+        "OFF",
+        "ON",
+        "BLINK",
+        "INVALID"
+      ]
+    },
+    "outputs_enabled": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        "OFF",
+        "ON"
+      ]
+    },
+    "cmd_counter": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "blink_period_ms": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "blink_on_ms": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "host_time_ms": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "rgb_request_mode": {
+      "type": "enum",
+      "default": 3,
+      "values": [
+        "OFF",
+        "MANUAL",
+        "BREATH",
+        "INVALID"
+      ]
+    },
+    "rgb_request_red_pct": {
+      "type": "float",
+      "default": 0
+    },
+    "rgb_request_green_pct": {
+      "type": "float",
+      "default": 0
+    },
+    "rgb_request_blue_pct": {
+      "type": "float",
+      "default": 0
+    },
+    "button_s2_pressed": {
+      "type": "enum",
+      "enum_group": "button_state",
+      "default": 0,
+      "values": [
+        "RELEASED",
+        "PRESSED"
+      ]
+    },
+    "button_s3_pressed": {
+      "type": "enum",
+      "enum_group": "button_state",
+      "default": 0,
+      "values": [
+        "RELEASED",
+        "PRESSED"
+      ]
+    },
+    "button_s4_pressed": {
+      "type": "enum",
+      "enum_group": "button_state",
+      "default": 0,
+      "values": [
+        "RELEASED",
+        "PRESSED"
+      ]
+    },
+    "any_button_pressed": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        "NO",
+        "YES"
+      ]
+    },
+    "pot1_permille": {
+      "status": "valid",
+      "type": "uint32_t",
+      "default": 0
+    },
+    "pot2_permille": {
+      "status": "valid",
+      "type": "uint32_t",
+      "default": 0
+    },
+    "battery_voltage": {
+      "status": "valid",
+      "type": "float",
+      "default": 0
+    },
+    "analog_valid": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        "INVALID",
+        "VALID"
+      ]
+    },
+    "accel_x_mg": {
+      "type": "int32_t",
+      "default": 0
+    },
+    "accel_y_mg": {
+      "type": "int32_t",
+      "default": 0
+    },
+    "accel_z_mg": {
+      "type": "int32_t",
+      "default": 0
+    },
+    "accel_seq": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "accel_valid": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        "INVALID",
+        "VALID"
+      ]
+    },
+    "tester_alive_counter": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "tester_authority": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        "NONE",
+        "TESTER"
+      ]
+    },
+    "tester_test_mode": {
+      "type": "enum",
+      "default": 3,
+      "values": [
+        "NORMAL",
+        "LOOPBACK",
+        "INJECTFAULT",
+        "INVALID"
+      ]
+    },
+    "config_seq": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "overcurrent_threshold_ma": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "fault_debounce_ms": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "inrush_time_ms": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "config_valid": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        "INVALID",
+        "VALID"
+      ]
+    },
+    "load0_state": {
+      "status": "valid",
+      "type": "enum",
+      "enum_group": "load_state",
+      "default": 3,
+      "values": [
+        "OFF",
+        "ON",
+        "FAULT",
+        "INVALID"
+      ]
+    },
+    "load1_state": {
+      "status": "valid",
+      "type": "enum",
+      "enum_group": "load_state",
+      "default": 3,
+      "values": [
+        "OFF",
+        "ON",
+        "FAULT",
+        "INVALID"
+      ]
+    },
+    "load2_state": {
+      "status": "valid",
+      "type": "enum",
+      "enum_group": "load_state",
+      "default": 3,
+      "values": [
+        "OFF",
+        "ON",
+        "FAULT",
+        "INVALID"
+      ]
+    },
+    "state_counter": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "load0_duty_pct": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "load1_duty_pct": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "load2_duty_pct": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "load0_current_ma": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "load1_current_ma": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "load2_current_ma": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "current_validity": {
+      "type": "enum",
+      "default": 3,
+      "values": [
+        "VALID",
+        "OVERRANGE",
+        "NOSENSOR",
+        "INVALID"
+      ]
+    },
+    "current_counter": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "led_red_on": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        "OFF",
+        "ON"
+      ]
+    },
+    "led_green_on": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        "OFF",
+        "ON"
+      ]
+    },
+    "led_blue_on": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        "OFF",
+        "ON"
+      ]
+    },
+    "led_rgb_mode": {
+      "type": "enum",
+      "default": 3,
+      "values": [
+        "OFF",
+        "MANUAL",
+        "BREATH",
+        "INVALID"
+      ]
+    },
+    "led_rgb_red_pct": {
+      "type": "float",
+      "default": 0
+    },
+    "led_rgb_green_pct": {
+      "type": "float",
+      "default": 0
+    },
+    "led_rgb_blue_pct": {
+      "type": "float",
+      "default": 0
+    },
+    "evb_alive_counter": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "operating_mode": {
+      "type": "enum",
+      "default": 3,
+      "values": [
+        "INIT",
+        "NORMAL",
+        "DEGRADED",
+        "INVALID"
+      ]
+    },
+    "fault_latched": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        "NOTLATCHED",
+        "LATCHED"
+      ]
+    },
+    "com_ready": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        "INVALID",
+        "VALID"
+      ]
+    },
+    "uptime_ms": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "boot_count": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "reset_reason": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "build_number": {
+      "type": "uint32_t",
+      "default": 0
+    }
+  }
+}

@@ -27,5 +27,7 @@ if [ "$CONFIG_DRIVER_LCD" = "y" ]; then
 		CW270	CONFIG_LCD_ROT_270 \
 	" CW000
 
-	bool "shell cmd for lcd debug" CONFIG_LCD_CMD
+	if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+		bool "shell cmd for lcd debug" CONFIG_LCD_CMD
+	fi
 fi

@@ -20,65 +20,55 @@
 
 #include "dbc_internal.h"
 
-bool DbcComm_TryReceive(DbcCommType *obj, DbcComm_CanNodeType node,
+bool DbcComm_TryReceive(DbcComm *obj,
                         const DbcComm_CanMsgType *pMsg)
 {
-    return DbcComm_TryReceiveAged(obj, node, pMsg, 0u);
+    return DbcComm_TryReceiveTimed(obj, pMsg, 0u, 0u);
 }
 
-bool DbcComm_TryReceiveAged(DbcCommType *obj, DbcComm_CanNodeType node,
-                            const DbcComm_CanMsgType *pMsg, uint32_t age)
+bool DbcComm_TryReceiveAged(DbcComm *obj,
+                            const DbcComm_CanMsgType *pMsg, uint32_t ageMs)
 {
-    return DbcComm_TryReceiveTimed(obj, node, pMsg, age, 0u);
+    return DbcComm_TryReceiveTimed(obj, pMsg, ageMs, 0u);
 }
 
-bool DbcComm_TryReceiveTimed(DbcCommType *obj, DbcComm_CanNodeType node,
-                             const DbcComm_CanMsgType *pMsg, uint32_t age,
+bool DbcComm_TryReceiveTimed(DbcComm *obj,
+                             const DbcComm_CanMsgType *pMsg, uint32_t ageMs,
                              uint32_t received_ms)
 {
-    if(!obj || !pMsg || (unsigned)node >= DBCCOMM_NODE_NUM ||
-       !obj->enableNodeRx[node] || pMsg->remote || !obj->rxMsgArray)
+    if (!obj || !obj->initialized || !obj->rx.enabled)
+    {
+        return false;
+    }
+    if (!pMsg || pMsg->rtr || pMsg->dlc > sizeof(pMsg->data))
     {
         return false;
     }
 
-    for(uint16_t i = 0; i < obj->rxMsgNum; ++i)
+    for (uint16_t i = 0; i < obj->rx.messageCount; ++i)
     {
-        DbcComm_RxMsgType *slot = &obj->rxMsgArray[i];
-        const DbcComm_RxMsgInfoType *info = slot->pInfo;
-        if(!info || info->node != node || info->id != pMsg->id)
+        DbcComm_RxMsgType *slot = &obj->rx.messages[i];
+        const DbcComm_RxMsgInfoType *info = &obj->rx.config[i];
+        if (info->id != pMsg->id ||
+            info->extended != pMsg->ide)
         {
             continue;
         }
-
-        if (!info->unpackMsg && info->extended != pMsg->extended)
-        {
-            continue;
-        }
-        if (slot->timeoutCntMax && age >= slot->timeoutCntMax)
+        if (info->timeout_ms > 0 && ageMs >= info->timeout_ms)
         {
             return false;
         }
 
-        /* Keep the callback order expected by existing void decoders. */
-        if(info->unpackMsg)
-        {
-            if(pMsg->length > sizeof(pMsg->data))
-            {
-                return false;
-            }
-            slot->timeoutCnt = slot->timeoutCntMax ? (uint16_t)age : 0u;
-            slot->isTimeout = false;
-            info->unpackMsg(obj, pMsg);
-            return true;
-        }
-
-        if(!info->tryUnpack || pMsg->length > sizeof(pMsg->data) ||
-           !info->tryUnpack(obj, pMsg))
+        if (!info->tryUnpack || !info->tryUnpack(obj, pMsg))
         {
             return false;
         }
-        slot->timeoutCnt = slot->timeoutCntMax ? (uint16_t)age : 0u;
+
+        /* 排队用掉的时间也算在超时内。 */
+        if (info->timeout_ms > 0)
+        {
+            slot->elapsedMs = ageMs;
+        }
         slot->isTimeout = false;
         slot->hasValid = true;
         if (info->onAccepted)
@@ -90,61 +80,57 @@ bool DbcComm_TryReceiveTimed(DbcCommType *obj, DbcComm_CanNodeType node,
     return false;
 }
 
-void DbcComm_ReceiveCanMsg(DbcCommType *obj, DbcComm_CanNodeType node,
-                           const DbcComm_CanMsgType *pMsg)
+/* 先提交状态，再通知上层。只有有效到无效的转换才触发一次回调。 */
+static void invalidate_rx(DbcComm_RxMsgType *slot,
+                          const DbcComm_RxMsgInfoType *info, bool timedOut)
 {
-    (void)DbcComm_TryReceive(obj, node, pMsg);
+    const bool wasValid = slot->hasValid;
+    DbcComm_ResetRxState(slot, timedOut);
+    if (wasValid && info->onInvalidated)
+    {
+        info->onInvalidated();
+    }
 }
 
-void DbcComm_EnableRx(DbcCommType *obj, DbcComm_CanNodeType node, bool enable)
+void DbcComm_EnableRx(DbcComm *obj, bool enable)
 {
-    if(!obj || (unsigned)node >= DBCCOMM_NODE_NUM)
+    if (!obj || !obj->initialized || obj->rx.enabled == enable)
     {
         return;
     }
-    if(obj->enableNodeRx[node] != enable)
+
+    obj->rx.enabled = enable;
+    for (uint16_t i = 0; i < obj->rx.messageCount; ++i)
     {
-        /* Change the enable status */
-        uint16_t i = 0;
-        for(i = 0; i < obj->rxMsgNum; ++i)
-        {
-            DbcComm_RxMsgType *slot = &obj->rxMsgArray[i];
-            if (slot->pInfo->node == node)
-            {
-                if (!enable && slot->hasValid && slot->pInfo->onInvalidated)
-                {
-                    slot->pInfo->onInvalidated();
-                }
-                DbcComm_ResetRxTimeout(slot);
-            }
-        }
-        obj->enableNodeRx[node] = enable;
+        DbcComm_RxMsgType *slot = &obj->rx.messages[i];
+        invalidate_rx(slot, &obj->rx.config[i], false);
     }
 }
 
-void DbcComm_RunRx(DbcCommType *obj, uint32_t elapsed)
+void DbcComm_RunRx(DbcComm *obj, uint32_t elapsedMs)
 {
-    for (uint16_t i = 0; i < obj->rxMsgNum; ++i)
+    if (!obj || !obj->initialized || !obj->rx.enabled || elapsedMs == 0)
     {
-        DbcComm_RxMsgType *slot = &obj->rxMsgArray[i];
-        if (!obj->enableNodeRx[slot->pInfo->node] || slot->isTimeout || !slot->timeoutCntMax)
+        return;
+    }
+
+    for (uint16_t i = 0; i < obj->rx.messageCount; ++i)
+    {
+        DbcComm_RxMsgType *slot = &obj->rx.messages[i];
+        const uint32_t timeoutMs = obj->rx.config[i].timeout_ms;
+        if (slot->isTimeout || timeoutMs == 0)
         {
             continue;
         }
 
-        if (elapsed < (uint32_t)(slot->timeoutCntMax - slot->timeoutCnt))
+        /* 先比较剩余时间，避免累计时间加上本次间隔后溢出。 */
+        const uint32_t remaining = timeoutMs - slot->elapsedMs;
+        if (elapsedMs < remaining)
         {
-            slot->timeoutCnt += (uint16_t)elapsed;
+            slot->elapsedMs += elapsedMs;
+            continue;
         }
-        else
-        {
-            slot->timeoutCnt = 0;
-            slot->isTimeout = true;
-            if (slot->hasValid && slot->pInfo->onInvalidated)
-            {
-                slot->pInfo->onInvalidated();
-            }
-            slot->hasValid = false;
-        }
+
+        invalidate_rx(slot, &obj->rx.config[i], true);
     }
 }

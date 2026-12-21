@@ -445,6 +445,7 @@ static int8_t IsoTp_ReceiveConsecutiveFrame(IsoTpType *obj, const IsoTp_MsgType 
 
 static int8_t IsoTp_ReceiveFlowControlFrame(IsoTpType *obj, const IsoTp_MsgType *pMsg, uint8_t len)
 {
+    (void)pMsg;
     /* Check message length */
     if(len < 3)
     {
@@ -467,6 +468,7 @@ int8_t IsoTp_SendWithId(IsoTpType *obj, uint32_t id, const uint8_t payload[], ui
 {
     int8_t  ret;
     uint16_t i = 0;
+    (void)id; /* 本端发送 ID 由初始化配置指定。 */
 
     if(obj == NULL)
     {
@@ -752,6 +754,20 @@ int8_t IsoTp_Receive(IsoTpType *link, bool *IsFuncAddr, uint8_t *payload, uint16
     link->receiveStatus = ISOTP_RECEIVE_STATUS_IDLE;
 
     return ISOTP_RET_OK;
+}
+
+void IsoTp_Abort(IsoTpType *obj)
+{
+    if (obj->sendStatus == ISOTP_SEND_STATUS_INPROGRESS)
+    {
+        obj->sendStatus = ISOTP_SEND_STATUS_ERROR;
+        obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_ERROR;
+    }
+    if (obj->receiveStatus == ISOTP_RECEIVE_STATUS_INPROGRESS)
+    {
+        obj->receiveStatus = ISOTP_RECEIVE_STATUS_IDLE;
+        obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_ERROR;
+    }
 }
 
 void IsoTp_Init(IsoTpType *obj, const IsoTp_Params *pParams)

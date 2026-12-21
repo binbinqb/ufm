@@ -41,6 +41,10 @@ typedef struct {
 	.loopback = 0, \
 }
 
+#if CONFIG_CPU_CVM0146 == 1
+#include "ulp/can_frame.h"
+typedef can_frame_t can_msg_t;
+#else
 typedef struct {
 	uint32_t id; /*11bit/29bit*/
 	uint32_t dlc : 4; /*0~8*/
@@ -57,6 +61,15 @@ typedef struct {
 	uint8_t data[8];
 
 } can_msg_t;
+#endif
+
+/* 非阻塞发送。只有邮箱忙时允许保留队首，稍后再试。 */
+enum {
+	CAN_SEND_OK = 0,
+	CAN_SEND_BUSY = -1,
+	CAN_SEND_INVALID = -2,
+	CAN_SEND_ERROR = -3
+};
 
 #if CONFIG_CPU_CVM0146 == 1
 /*

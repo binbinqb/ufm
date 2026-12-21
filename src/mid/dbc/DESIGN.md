@@ -1,4 +1,6 @@
-# ULP8 轻量级 CAN 通信与 RTE 设计
+# UFM 轻量级 CAN 通信与 RTE 设计
+
+[后续计划与生成 C 验收规范](../../../tools/can_dbc_tools/ROADMAP.md) · [工具使用说明](../../../tools/can_dbc_tools/README.md)
 
 **设计基线 · 2026-12-18 · 适用范围为经典 CAN、裸机前台调度、静态生成配置**
 
@@ -10,13 +12,13 @@
 
 | 关注点 | CVM0146 已有实现 | 目标变化 |
 |---|---|---|
-| RX | [dbc_rx.c](dbc_rx.c) 按入队帧龄判定超时，过期帧不刷新请求 | 将 RX 映射与失效通知改为按报文触发 |
+| RX | [dbc_rx.c](dbc_rx.c) 检查帧龄，接收成功后按报文发布 RTE，超时或停用时撤销有效性 | 保留队列边界和 UDS 路由隔离测试 |
 | TX | [dbc_tx.c](dbc_tx.c) 区分 CanIf 入队、繁忙、离线和参数错误；周期状态可按最新值重试 | 暂不实现硬件发送确认 |
-| 应用信号 | [应用接口](generated_evb/rte/app_signals.h) 有独立存储、类型、有效性和本地信号 | 共享业务类型，按需生成元数据及读写接口 |
-| 映射 | [rte_comm.c](generated_evb/rte_comm.c) 按需构建 TX 快照，RX 在报文校验通过后直接发布到 RTE | 精简有效性存储，并复用共享应用类型 |
-| 工具 | [EVB 工程](../../../tools/can_dbc_tools/cvm0146_evb.json) 已支持 CLI、GUI、应用模型和映射编辑 | 生成分通道映射、共享类型、静态配置和更完整的检查 |
+| 应用信号 | [应用接口](../../tasks/cvm0146_evb/generated/rte/app_signals.h) 已支持共享枚举、同帧共享状态、内部变量和精简状态 | GUI 补齐共享类型与状态编辑 |
+| 映射 | [rte_comm.c](../../tasks/cvm0146_evb/generated/rte_comm.c) 同时处理两路 RX 发布和 TX 快照 | 按通道生成映射，增加一对多 TX 和显式单位换算 |
+| 工具 | [EVB 工程](../../tasks/cvm0146_evb/config/cvm0146_evb.json) 已支持 CLI、GUI、应用模型和映射编辑 | 优先验证枚举改绑与工程往返保存 |
 
-当前 EVB 工程有 17 条报文、85 个 DBC 信号、63 个应用信号，其中 3 个使能信号仅在本地使用。旧 bench 和 EVB 分别输出到 `generated/` 与 `generated_evb/`。重构期间保留这两个工程作为回归基准。
+当前 EVB 工程有 17 条报文、85 个 DBC 信号、60 个应用信号。三路本地负载输出在同一轮直接交给 IO。旧 bench 和 EVB 分别输出到 `generated/` 与 `src/tasks/cvm0146_evb/generated/`。重构期间保留这两个工程作为回归基准。
 
 **已验证的 TX 边界**　EVB 的 Pot1Permille 为 16 位，协议范围为 0～1000。写入 1200 或 70000 时，本次组帧失败且不会提交同帧其他字段。恢复合法值后可正常提交。测试覆盖手动发送与周期发送。
 
@@ -99,13 +101,13 @@ sequenceDiagram
 - 业务写 RTE 仅更新本地值。发送到期才读取快照。当前单线程模型要求快照读取期间无其他写入者，中断只负责入队。
 - 同一帧的值、有效性、计数器一起准备。按顺序检查应用值、单位换算结果、协议范围、编码后的位宽和 pack 返回长度。浮点转换前检查非有限值。禁止靠强转、截断或掩码修正非法输入。
 - 必需字段失败时默认取消本次发送。若协议规定替代值或无效编码，明确配置后才允许上报。不能把初始化的零当作有效传感器读数。
-- 周期为 0 表示只接受主动请求。周期调度支持首次偏移。错过多个周期时，状态报文只发最新快照一次并保持周期相位。
+- 周期为 0 表示只接受主动请求。首次使能后在下一调度拍发送，逐报文首次偏移列入 P1.2。错过多个周期时，状态报文只发最新快照一次并保持周期相位。
 - 周期状态报文重复到期只保留最新值。CanIf 繁忙后至少等待 10 个调度 tick 再尝试，离线后等待 50 个 tick（EVB 分别为 10 ms、50 ms）；不补发错过的周期。CanIf 只替换还在软件队列中的同通道、同 ID/IDE/RTR 周期状态。主动发送、ISO-TP 和已交给驱动的帧不参与替换。
 - CanIf 接受请求只表示已接管帧数据。硬件发送确认、事务队列和 E2E 计数器提交时机按后续产品需求另行设计。
 
 ## 5. 裸机调度与存储
 
-[EVB 主循环](../../tasks/cvm0146_evb.c) 已拆开 CanIf 收发，先按实际经过时间推进已有 RX 计时，再分发带帧龄的队列数据。应用在两者完成后读取接收快照。旧的一毫秒入口仍可用于原有工程。
+[EVB 主循环](../../tasks/cvm0146_evb/cvm0146_evb.c) 已拆开 CanIf 收发，先按实际经过时间推进已有 RX 计时，再分发带帧龄的队列数据。应用在两者完成后读取接收快照。旧的一毫秒入口仍可用于原有工程。
 
 ~~~text
 CAN RX 中断  →  记录时间并入队
@@ -132,7 +134,7 @@ CAN RX 中断  →  记录时间并入队
 
 ## 6. 代码放在哪里
 
-建议通用框架与产品生成物分开。以下为目标布局。
+EVB 当前布局如下。产品选择生成目录，Bench 示例继续留在 src/mid/dbc/generated/。
 
 ~~~text
 src/mid/dbc/
@@ -141,24 +143,22 @@ src/mid/dbc/
     dbc_comm.c          初始化、实例和通道控制
     dbc_rx.c            报文匹配、接收和超时
     dbc_tx.c            调度、快照和发送
-src/mid/rte/
-    rte.h               应用统一入口
-src/tasks/generated/dbc/
-    dbc_cfg.c/.h        通道实例、统一入口
-    dbc_canX.c/.h       单通道回调、配置表和运行数组
-    dbc_generated_canX.c/.h  cantools 编解码
-src/tasks/generated/rte/
-    rte_types.h         项目共享类型
-    rte_signals.c/.h    应用变量、初始化和公共访问接口
-    rte_internal.h      输入生产者更新及失效接口
-    rte_canX.c/.h       按报文生成映射
+src/tasks/cvm0146_evb/
+    config/             两份矩阵、工程、信号模型和映射
+    generated/
+        dbc_bindings.c/.h       通道实例入口
+        dbc_binding_canX.c/.h   单通道回调、配置表和运行数组
+        dbc_generated_canX.c/.h 编解码
+        comm_signals.c/.h       通信信号目录
+        rte_comm.c/.h           应用和报文之间的转换
+        rte/                    应用信号和内部声明
 ~~~
 
 X 表示实际通道号。初期不为查找、超时、周期偏移分别建立模块。保留必要的报文级回调，信号级转换生成直接的 C 函数调用。
 
 ## 7. 工具与生成代码约定
 
-[工程文件](../../../tools/can_dbc_tools/cvm0146_evb.json) 定义通道、节点、报文方向、周期和超时。[应用模型](../../../tools/can_dbc_tools/cvm0146_evb_signals.json) 定义业务类型、单位、默认值和访问方式。[绑定文件](../../../tools/can_dbc_tools/cvm0146_evb_bindings.json) 连接二者。共享类型、单位换算和一对多发送是目标能力，当前工具的实际字段见[工具说明](../../../tools/can_dbc_tools/README.md)。
+[工程文件](../../tasks/cvm0146_evb/config/cvm0146_evb.json) 定义通道、节点、报文方向、周期和超时。[应用模型](../../tasks/cvm0146_evb/config/cvm0146_evb_signals.json) 定义业务类型、单位、默认值和访问方式。[绑定文件](../../tasks/cvm0146_evb/config/cvm0146_evb_bindings.json) 连接二者。共享类型已支持。独立应用单位换算和一对多发送列入 P1.1，当前工具的实际字段见[工具说明](../../../tools/can_dbc_tools/README.md)。
 
 ### 生成器检查
 
@@ -169,6 +169,8 @@ X 表示实际通道号。初期不为查找、超时、周期偏移分别建立
 - 错误信息定位到通道、报文、字段和应用信号。只覆盖工具拥有的生成文件。保持输出顺序稳定，方便逐行审查差异。
 
 ### C 代码阅读规范
+
+生成代码允许重复。工程师应能沿着变量名逐行找到读取、检查、转换、赋值和提交位置，在 Keil 直接打断点。具体样例、检查表和驱动修改边界见[工具实施计划](../../../tools/can_dbc_tools/ROADMAP.md)。
 
 使用 C99、固定宽度整数、明确的局部变量和带大括号的控制结构。函数与变量使用小写下划线，类型以 `_t` 结尾，枚举常量用大写。文件内函数和变量使用 `static`。配置表使用指定成员初始化。每个通道按 RX 函数、TX 函数、配置表、运行数组、实例的顺序组织。
 
@@ -219,6 +221,8 @@ void rte_can0_rx_load_command(const load_command_t *msg)
 
 ## 9. 迁移与验收
 
+截至 `bcc25c2`，阶段 1～3 的基线和关键边界测试已落地。阶段 4 已有独立 `src/tasks/cvm0146_evb/generated/rte/`、共享类型和报文驱动的 RX。EVB 产品目录已迁移，分通道映射仍在计划中。阶段 5 已完成 EVB、替换矩阵、S2 与红色 PWM 试点，真实车型矩阵的性能和资源评估待做。以下阶段号记录框架迁移，工具迭代按 [P0～P2 计划](../../../tools/can_dbc_tools/ROADMAP.md) 执行。
+
 | 阶段 | 改动 | 验收条件 |
 |---|---|---|
 | 1 | 固化旧 bench、EVB 和边界测试 | 新旧配置可复现，记录 Keil Flash、RAM 和收发基线 |
@@ -231,7 +235,7 @@ PC 回归从仓库根目录执行。
 
 ~~~powershell
 python tools/can_dbc_tools check
-python tools/can_dbc_tools check tools/can_dbc_tools/cvm0146_evb.json
+python tools/can_dbc_tools check src/tasks/cvm0146_evb/config/cvm0146_evb.json
 Push-Location tools/can_dbc_tools
 python -m unittest discover -s tests
 Pop-Location

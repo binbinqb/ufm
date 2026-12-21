@@ -69,3 +69,7 @@ mainmenu_option next_comment
   source src/tasks/cpd/Kconfig
 endmenu
 fi
+
+if [ "$CONFIG_TASK_CVM0146_EVB" = "y" ]; then
+	source src/tasks/cvm0146_evb/Kconfig
+fi
