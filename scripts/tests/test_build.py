@@ -80,6 +80,76 @@ class BuildTest(unittest.TestCase):
                 self.configure(config)
                 self.assertIn(expected, self.run_script("prj.py", "check", ".config", success=False))
 
+    def test_evb_build_switches_require_y_or_n(self):
+        for key in ("CONFIG_TASK_CVM0146_EVB", "CONFIG_CANIF", "CONFIG_LIB_SHELL",
+                    "CONFIG_DRIVER_CAN3", "CONFIG_CANIF_CMD", "CONFIG_EVB_RTE"):
+            with self.subTest(key=key):
+                self.configure(PRESET.replace(f"{key}=y", f"{key}=1"))
+                error = self.run_script("prj.py", "check", ".config", success=False)
+                self.assertIn(f"Expected y or n for EVB build switch: {key}", error)
+        for bad in ("0", "y "):
+            with self.subTest(bad=bad):
+                self.configure(PRESET.replace("CONFIG_CANIF=y", f"CONFIG_CANIF={bad}"))
+                error = self.run_script("prj.py", "check", ".config", success=False)
+                self.assertIn("Expected y or n for EVB build switch: CONFIG_CANIF", error)
+
+    def test_evb_driver_and_feature_switches(self):
+        # 覆盖普通开关、自动选择的驱动和 choice 中的选项。
+        for key in ("DRIVER_ADC0", "DRIVER_ADC1", "DRIVER_UART2", "DRIVER_CRC",
+                    "DRIVER_CONSOLE", "CONSOLE_UART2", "ADC0_DMA", "ADC1_DMA",
+                    "CRC_HW", "COMMON_CRC16", "SYS_TIMER", "IAR_REDIRECT",
+                    "ADC_CMD", "CMD_REPEAT", "UV5", "TARGET_HEX", "DEBUG"):
+            with self.subTest(key=key):
+                name = "CONFIG_" + key
+                self.assertIn(name + "=y", PRESET)
+                self.configure(PRESET.replace(name + "=y", name + "=1"))
+                error = self.run_script("prj.py", "check", ".config", success=False)
+                self.assertIn("Expected y or n for EVB build switch: " + name, error)
+
+    def test_evb_rejects_malformed_optional_switches(self):
+        for value in ("bad", "", "y ", "n ", " y", "0", "1"):
+            with self.subTest(value=value):
+                self.configure(PRESET + "\nCONFIG_DRIVER_UART7=" + value + "\n")
+                error = self.run_script("prj.py", "check", ".config", success=False)
+                self.assertIn("CONFIG_DRIVER_UART7", error)
+
+    def test_evb_space_before_assignment(self):
+        for assignment in ("CONFIG_DRIVER_ADC0 =1", "CONFIG_DRIVER_ADC0\t=bad"):
+            with self.subTest(assignment=assignment):
+                self.configure(PRESET.replace("CONFIG_DRIVER_ADC0=y", assignment))
+                error = self.run_script("prj.py", "check", ".config", success=False)
+                self.assertIn("Expected y or n for EVB build switch: CONFIG_DRIVER_ADC0", error)
+
+    def test_evb_switch_header_matches_exactly(self):
+        for replacement in ("", "#define CONFIG_ADC0_DMA 0", "#define CONFIG_ADC0_DMA 1 + 1",
+                            "#define CONFIG_ADC0_DMA 1\n#define CONFIG_ADC0_DMA 0"):
+            with self.subTest(replacement=replacement):
+                self.configure(PRESET)
+                text = self.header.read_text().replace("#define CONFIG_ADC0_DMA 1", replacement)
+                self.header.write_text(text)
+                error = self.run_script("prj.py", "check", ".config", success=False)
+                self.assertIn("CONFIG_ADC0_DMA", error)
+        self.configure(PRESET + "\nCONFIG_DRIVER_UART7=n\n")
+        with self.header.open("a") as header:
+            header.write("#define CONFIG_DRIVER_UART7 1\n")
+        error = self.run_script("prj.py", "check", ".config", success=False)
+        self.assertIn("CONFIG_DRIVER_UART7", error)
+
+    def test_evb_accepts_disabled_switches_and_numeric_one(self):
+        data = PRESET.replace("CONFIG_LIB_SHELL=y", "CONFIG_LIB_SHELL=n")
+        data = data.replace("CONFIG_DRIVER_CAN3=y", "# CONFIG_DRIVER_CAN3 is not set")
+        data = data.replace("CONFIG_CANIF_RX_QUEUE_SIZE=32", "CONFIG_CANIF_RX_QUEUE_SIZE=1")
+        data = data.replace("CONFIG_CANIF_TX_QUEUE_SIZE=16", "CONFIG_CANIF_TX_QUEUE_SIZE=1")
+        data = data.replace("CONFIG_CMD_WDT_MS=3000", "CONFIG_CMD_WDT_MS=1")
+        data = data.replace("CONFIG_UART2_RXFIFO_SZ=128", "CONFIG_UART2_RXFIFO_SZ=1")
+        data = data.replace("CONFIG_BOARD_NAME=\"CVM0146\"", "CONFIG_BOARD_NAME=\"EVB test\"")
+        self.configure(data)
+        self.run_script("prj.py", "check", ".config")
+
+    def test_legacy_non_evb_numeric_switch_is_unchanged(self):
+        self.configure("CONFIG_TASK_TEST=y\nCONFIG_LIB_SHELL=1\n")
+        self.run_script("prj.py", "check", ".config")
+
     def test_evb_queue_values_match_header(self):
         current = "CONFIG_CANIF_RX_QUEUE_SIZE=32"
         for bad in ("0", "-1", "036", "abc"):

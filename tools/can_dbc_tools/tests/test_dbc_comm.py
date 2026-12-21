@@ -234,6 +234,75 @@ int main(void)
             subprocess.run([exe], check=True, timeout=5)
 
     @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
+    def test_explicit_send_clears_periodic_retry_without_resetting_phase(self):
+        self.run_dbc(r"""
+#include "dbc_comm.h"
+#include <assert.h>
+
+static unsigned periodic_attempts, explicit_attempts;
+static uint8_t value, last_value;
+static DbcComm_TxResult result = DBC_TX_ACCEPTED;
+
+static bool pack(DbcComm *obj, DbcComm_CanMsgType *msg)
+{
+    (void)obj;
+    msg->id = 0x180;
+    msg->dlc = 1;
+    msg->data[0] = value;
+    return true;
+}
+
+static DbcComm_TxResult submit(DbcComm_CanNodeType node, const DbcComm_CanMsgType *msg,
+                               bool latest_only)
+{
+    assert(node == 0 && msg->id == 0x180 && msg->dlc == 1);
+    if (latest_only)
+        ++periodic_attempts;
+    else
+        ++explicit_attempts;
+    last_value = msg->data[0];
+    return result;
+}
+
+int main(void)
+{
+    const DbcComm_TxMsgInfoType info = {.id=0x180, .period_ms=20, .tryPack=pack};
+    DbcComm_TxMsgType slot = {0};
+    DbcComm obj = {.tx = {.config=&info, .messages=&slot, .messageCount=1}};
+
+    assert(DbcComm_Init(&obj, submit));
+    DbcComm_EnableTx(&obj, true);
+    DbcComm_RunTx(&obj, 1);
+    assert(periodic_attempts == 1 && slot.phaseMs == 0);
+
+    /* Cross two deadlines; the only attempt uses the current payload. */
+    value = 22;
+    result = DBC_TX_BUSY;
+    DbcComm_RunTx(&obj, 43);
+    assert(periodic_attempts == 2 && last_value == 22);
+    assert(slot.phaseMs == 3 && slot.pending && slot.retryMs == 10);
+
+    DbcComm_RunTx(&obj, 4);
+    assert(periodic_attempts == 2 && slot.phaseMs == 7 && slot.retryMs == 6);
+    result = DBC_TX_ACCEPTED;
+    value = 33;
+    assert(DbcComm_SendByIndex(&obj, 0));
+    assert(explicit_attempts == 1 && last_value == 33);
+    assert(slot.phaseMs == 7 && !slot.pending && slot.retryMs == 0);
+
+    DbcComm_RunTx(&obj, 6); /* The old retry would have expired here. */
+    assert(periodic_attempts == 2);
+    DbcComm_RunTx(&obj, 6);
+    assert(periodic_attempts == 2 && slot.phaseMs == 19);
+    value = 44;
+    DbcComm_RunTx(&obj, 1); /* Resume on the original 20 ms phase. */
+    assert(periodic_attempts == 3 && explicit_attempts == 1 && last_value == 44);
+    assert(slot.phaseMs == 0 && !slot.pending);
+    return 0;
+}
+""")
+
+    @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
     def test_receive_commit(self):
         self.run_dbc(r"""
 #include "dbc_comm.h"

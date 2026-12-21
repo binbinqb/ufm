@@ -97,8 +97,15 @@ static bool foreground_case(void)
     return strcmp(scenario, "foreground") == 0;
 }
 
+static bool rx_handoff_case(void)
+{
+    return strcmp(scenario, "rx_handoff") == 0;
+}
+
 static bool running_normally(void)
 {
+    if (rx_handoff_case())
+        return true;
     return strcmp(scenario, "normal") == 0 || load_timing_case() || blink_case() || foreground_case();
 }
 
@@ -201,6 +208,8 @@ void evb_peripherals_init(void) {}
 uint32_t time_get(int offset) { return now + offset; }
 static bool s2_pressed(void)
 {
+    if (rx_handoff_case())
+        return false;
     if (foreground_case() || blink_case() || (load_timing_case() && (now < 210u || now >= 603u)))
     {
         return 0;
@@ -235,8 +244,42 @@ static void inject_loads(uint8_t requests, uint8_t period, uint8_t on)
     irq0(&can0, &frame);
 }
 
+static void queue_rx_handoff_frames(void)
+{
+    switch (now)
+    {
+    case 0:
+        now = 100;
+        inject_authority(0x10);
+        inject_loads(0x40, 100, 50);
+        break;
+    case 100:
+        /* Queue a new command 1 ms before expiry, without running the foreground. */
+        now = 299;
+        inject_loads(0x41, 100, 50);
+        now = 300;
+        break;
+    case 300: {
+        can_msg_t overlong = {.id=0x251, .dlc=2, .data={0x00}};
+        now = 498;
+        irq1(&can1, &overlong);
+        break;
+    }
+    case 498:
+        now = 499;
+        break;
+    default:
+        abort();
+    }
+}
+
 void sys_update(void)
 {
+    if (rx_handoff_case())
+    {
+        queue_rx_handoff_frames();
+        return;
+    }
     if (foreground_case())
     {
         ++foreground_steps;
@@ -390,6 +433,37 @@ static void check_blink(bool stable, evb_load_outputs_t loads)
     }
 }
 
+static void check_rx_handoff(bool stable, evb_load_outputs_t loads)
+{
+    app_load0_request_t request;
+    app_signal_status_t status;
+    assert(!stable);
+    const bool valid = app_signal_read_load0_request(&request, &status);
+    if (now == 100)
+    {
+        expect_loads(loads, 0);
+        assert(valid && request == APP_LOAD0_REQUEST_OFF);
+        assert(status.updated_ms == 100 && status.generation == 1);
+        return;
+    }
+
+    assert(request == APP_LOAD0_REQUEST_ON);
+    assert(status.updated_ms == 299 && status.generation == 2);
+    if (now == 499)
+    {
+        assert(!valid);
+        expect_loads(loads, 0);
+        return;
+    }
+    assert(now == 300 || now == 498);
+    assert(valid);
+    expect_loads(loads, 1);
+
+    app_tester_authority_t authority;
+    assert(app_signal_read_tester_authority(&authority, &status));
+    assert(status.updated_ms == 100 && status.generation == 1);
+}
+
 void rte_io_run(uint32_t t, bool stable, evb_load_outputs_t loads)
 {
     ++outputs;
@@ -400,6 +474,11 @@ void rte_io_run(uint32_t t, bool stable, evb_load_outputs_t loads)
     uint32_t duty;
     assert(app_signal_read_load1_state(&feedback, NULL) && feedback == APP_LOAD1_STATE_OFF);
     assert(app_signal_read_load1_duty_pct(&duty, NULL) && duty == 0);
+    if (rx_handoff_case())
+    {
+        check_rx_handoff(stable, loads);
+        return;
+    }
     if (load_timing_case())
     {
         check_load_timing(stable, loads);
@@ -423,6 +502,15 @@ void rte_io_run(uint32_t t, bool stable, evb_load_outputs_t loads)
 
 void sys_feed(void)
 {
+    if (rx_handoff_case())
+    {
+        if (now == 499)
+        {
+            assert(outputs == 4 && !pins[LED_R]);
+            exit(0);
+        }
+        return;
+    }
     if (foreground_case())
     {
         if (foreground_steps == 1)

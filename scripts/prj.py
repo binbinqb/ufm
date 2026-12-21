@@ -5,6 +5,8 @@
 
 import os, sys
 import shutil
+import re
+from pathlib import Path
 import bio
 from lxml import etree
 from iar import cmd_list as iar_cmd_list
@@ -37,6 +39,32 @@ def do_cfg(fname):
 		path = os.path.relpath(path_src, top_dir).replace("\\", "/")
 		file.write("AUTOCONFIG_FILE = %s\n" % path)
 
+def read_build_switches():
+	# 只读开关名称，不执行 Kconfig 的条件。未选中的驱动也要校验。
+	root = Path(__file__).resolve().parents[1]
+	pending = [root / "src/Kconfig"]
+	visited = set()
+	switches = set()
+	while pending:
+		path = pending.pop()
+		if path in visited:
+			continue
+		visited.add(path)
+
+		# 旧版 tkconfig 的 choice 用反斜杠把多个选项连成一行。
+		text = path.read_text(encoding="utf-8").replace("\\\n", " ")
+		for line in text.splitlines():
+			fields = line.split()
+			if not fields:
+				continue
+			kind = fields[0]
+			if kind == "source":
+				pending.append(root / fields[1])
+			elif kind in ("bool", "define_bool", "choice"):
+				switches.update(re.findall(r"\bCONFIG_\w+", line))
+	return switches
+
+
 def check_config(fname):
 	# Make 和 C 编译器必须选中同一组模块。
 	queue_sizes = ("CONFIG_CANIF_RX_QUEUE_SIZE", "CONFIG_CANIF_TX_QUEUE_SIZE")
@@ -45,33 +73,57 @@ def check_config(fname):
 	enabled = set()
 	with open(fname, encoding="utf-8") as config:
 		for line in config:
-			name, sep, value = line.strip().partition("=")
+			name, sep, value = line.lstrip().rstrip("\n").partition("=")
 			if not sep or not name.startswith("CONFIG_"):
 				continue
+			# Make 忽略等号前的空白。值保留原样，避免把 "y " 当成 y。
+			name = name.rstrip()
 			if name in settings:
 				duplicate.add(name)
 			settings[name] = value
-			if value in ("y", "1"):
+			if value.rstrip() in ("y", "1"):
 				enabled.add(name)
 
 	header_values = {}
+	header_duplicates = set()
 	defined = set()
 	with open("autoconfig.h", encoding="utf-8") as header:
 		for line in header:
-			fields = line.split()
-			if len(fields) >= 3 and fields[0] == "#define":
-				header_values[fields[1]] = fields[2]
-				if fields[2] == "1":
-					defined.add(fields[1])
+			fields = line.split(maxsplit=2)
+			if len(fields) < 2 or fields[0] != "#define":
+				continue
+			name = fields[1]
+			if name in header_values:
+				header_duplicates.add(name)
+			value = ""
+			if len(fields) == 3:
+				value = fields[2].strip()
+			header_values[name] = value
+			if value == "1":
+				defined.add(name)
 
 	module_prefixes = ("CONFIG_CPU_", "CONFIG_TASK_", "CONFIG_DRIVER_", "CONFIG_LIB_")
 	features = {"CONFIG_CANIF", "CONFIG_DBC", "CONFIG_EVB_RTE", "CONFIG_ISOTP",
 	            "CONFIG_UDS", "CONFIG_FLASH_NVM", "CONFIG_ADC_SCOPE", "CONFIG_DBC_BENCH"}
+	# Make 用 y 选源，cfgc.py 把 y 写成 1，关闭时不生成宏。
+	# 非 EVB 的历史预设仍允许用 1 开启模块。
+	evb_task = "CONFIG_TASK_CVM0146_EVB"
+	if settings.get(evb_task, "n") != "n" or evb_task in enabled:
+		for key in sorted(read_build_switches()):
+			value = settings.get(key, "n")
+			if value not in ("y", "n"):
+				raise ValueError("Expected y or n for EVB build switch: " + key)
+			expected = None
+			if value == "y":
+				expected = "1"
+			if key in header_duplicates or header_values.get(key) != expected:
+				raise ValueError("Configuration mismatch: " + key)
+
 	for key in sorted(enabled ^ defined):
 		if key.startswith(module_prefixes) or "CMD" in key or key in features:
 			raise ValueError("Configuration mismatch: " + key)
 
-	if "CONFIG_TASK_CVM0146_EVB" not in enabled:
+	if evb_task not in enabled:
 		if enabled.intersection({"CONFIG_EVB_RTE", "CONFIG_DBC_BENCH"}):
 			raise ValueError("EVB matrix and Bench commands require the EVB product")
 		return
@@ -93,7 +145,7 @@ def check_config(fname):
 		if "CONFIG_DRIVER_CAN0" not in enabled:
 			raise ValueError("EVB CanIf requires CAN0")
 		for name in queue_sizes:
-			value = settings.get(name, "")
+			value = settings.get(name, "").rstrip()
 			if not value.isascii() or not value.isdecimal():
 				raise ValueError("Expected a positive decimal EVB queue size: " + name)
 			if int(value) < 1 or value.startswith("0"):

@@ -16,6 +16,8 @@ python scripts/check_evb_export.py outputs/evb-20261221-stage7/standalone --mani
 
 ## 当前可重复的主机检查
 
+运行 `python -B -m unittest discover -s scripts/tests`。EVB 开关用例在临时目录生成配置头，覆盖 ADC、UART、DMA、命令、工具链和未选中的驱动。检查 1、0、空值、错拼、值前后空格及等号前空白，检查头文件缺失宏、重复宏、宏值不一致和关闭后残留宏。另有数值 1、带空格的板名、关闭项和旧平台配置的正例。
+
 从仓库根目录运行。需要 Python、[工具依赖](../tools/can_dbc_tools/requirements.txt)、主机 GCC、GNU Make 和 lxml。先检查后生成，避免覆盖待分析差异。每步确认退出状态和诊断信息。
 
 ~~~powershell
@@ -51,6 +53,10 @@ Pop-Location
 | A2 | 周期 0、1、合法周期、点亮时长为 0 或等于周期 | 无除零，三路闪烁同相，非法闪烁不影响独立 ON |
 | A3 | 首次 ADC 前发送、权限恢复、禁用时已有待发帧 | 先记录基线行为。按产品批准的策略验收，未定前标为待决 |
 | H1 | 实板复位、引脚回读、总线峰值、NVM 写入和看门狗同时运行 | 对照板级定义及产品时限核验，不用 LED 引脚证明真实负载电流 |
+
+### D1～D4 当前证据
+
+第 12 阶段用 Host 锁定非法 DLC 不续命、同轮到期与新帧交接、20/43 ms 周期相位、10/50 ms 退避、显式接管和非法物理值整帧拒绝。用例入口及断言见 [DbcComm 时序审计](dbc-timing-audit.md)。[10.8 台架](board-test-2026-12-21.md) 验证稳态周期、常规收发及停发到首条 OFF 反馈；它不替代精确时序、真实排队或 Bus-Off 的目标测量。
 
 ## 测量与放行
 

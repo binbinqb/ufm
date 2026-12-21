@@ -25,6 +25,10 @@
 
 ## 一个事实只配置一次
 
+EVB 的开关类型来自 [src/Kconfig](../src/Kconfig)。[工程检查](../scripts/prj.py) 从这里沿 source 读取 bool、define_bool 和 choice，包含未选中的分支。添加驱动时在对应 Kconfig 声明即可。若新增声明语法，需要同步更新读取逻辑和测试。
+
+开关写成 `CONFIG_DRIVER_ADC0=y` 或 `CONFIG_DRIVER_ADC0=n`，也可省略关闭项。不要写成数字或在值后留空格。Make 用 y 选源，生成头文件中开启项必须恰好定义一次且值为 1，关闭项不定义。队列长度、超时和 FIFO 大小等继续使用数值。非 EVB 预设沿用原规则。
+
 | 唯一人工来源 | 负责 | 派生或检查 |
 |---|---|---|
 | configs 中的预设和 Kconfig 选项 | MCU、驱动、协议开关、产品和调试功能 | .config、autoconfig.h、构建副本必须来自同一次选择 |

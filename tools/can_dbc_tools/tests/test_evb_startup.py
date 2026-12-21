@@ -60,7 +60,7 @@ uint32_t time_get(int offset);
             ]
             subprocess.run([*build, "-o", exe], check=True)
             for case in ("normal", "driver_failure", "dbc_failure", "irq_failure",
-                         "load_timing", "blink", "pwm_retry", "foreground"):
+                         "load_timing", "blink", "pwm_retry", "foreground", "rx_handoff"):
                 with self.subTest(case=case):
                     subprocess.run([exe, case], check=True, timeout=5)
 
