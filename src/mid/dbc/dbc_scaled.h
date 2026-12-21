@@ -8,13 +8,25 @@
 static inline bool dbc_encode_scaled(float physical, double scale, double offset,
                                      unsigned bits, bool is_signed, uint64_t *raw)
 {
-    if (!raw || !bits || bits > 64u || scale == 0.0)
+    if (!raw || scale == 0.0)
+    {
+        return false;
+    }
+    if (bits == 0 || bits > 64u)
     {
         return false;
     }
 
     const double value = ((double)physical - offset) / scale;
-    const double rounded = value >= 0.0 ? value + 0.5 : value - 0.5;
+    double rounded;
+    if (value >= 0.0)
+    {
+        rounded = value + 0.5;
+    }
+    else
+    {
+        rounded = value - 0.5;
+    }
     if (is_signed)
     {
         if (!(rounded >= -0x1p63 && rounded < 0x1p63))

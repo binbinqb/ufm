@@ -5,6 +5,10 @@
 #include <string.h>
 #include "canif_cfg.h"
 #include "dbc_bindings.h"
+#if CONFIG_LIB_SHELL == 1 && CONFIG_CANIF_CMD == 1
+#include "shell/cmd.h"
+extern cmd_t entry_canif;
+#endif
 
 #define main evb_main
 #include "cvm0146_evb.c"
@@ -13,9 +17,27 @@
 static const char *scenario;
 static uint32_t now;
 static unsigned replies, first_frames, analog_sent, samples;
+static unsigned foreground_steps, state_frames;
 static bool pins[3];
+static unsigned s2_reads, s3_reads, s4_reads;
 
-enum { LED_R, LED_G, LED_B };
+typedef unsigned led_t, led_status_t, gpio_t;
+enum { LED_R, LED_G, LED_B, S2, S3, S4 };
+static bool s2_pressed(void);
+static bool s3_pressed, fail_pwm;
+static float pot_voltage = 2.5f;
+static unsigned writes, last_duty;
+
+static int set_pwm(unsigned duty)
+{
+    ++writes;
+    last_duty = duty;
+    if (fail_pwm && duty != 0)
+        return -1;
+    return 0;
+}
+
+static const struct { int (*set)(unsigned); } pwm20 = {set_pwm};
 
 static void gpio_set_fast(unsigned pin, bool value)
 {
@@ -24,6 +46,18 @@ static void gpio_set_fast(unsigned pin, bool value)
 
 static bool gpio_get_fast(unsigned pin)
 {
+    if (pin == S2) {
+        ++s2_reads;
+        return s2_pressed();
+    }
+    if (pin == S3) {
+        ++s3_reads;
+        return s3_pressed;
+    }
+    if (pin == S4) {
+        ++s4_reads;
+        return false;
+    }
     /* 模拟绿色引脚未按请求拉起。 */
     if (pin == LED_G)
         return false;
@@ -35,15 +69,15 @@ static float sample(const char *name)
     ++samples;
     if (strcmp(name, "I_AN_VBAT") == 0)
         return 12.0f;
-    return 2.5f;
+    return pot_voltage;
 }
 
 static const struct { float (*read)(const char *); } adc0 = {sample}, adc1 = {sample};
 #define CONFIG_DRIVER_ADC0 1
 #define CONFIG_DRIVER_ADC1 1
-#define EVB_ADC_VREF 5.0f
+#define CONFIG_DRIVER_PWM2 1
 #define rte_io_run run_board_io
-#include "board_io.inc"
+#include "evb_io.c"
 #undef rte_io_run
 static unsigned installs, removals, submissions, polls, outputs;
 static can_rx_handler_t irq0, irq1;
@@ -58,9 +92,14 @@ static bool blink_case(void)
     return strcmp(scenario, "blink") == 0;
 }
 
+static bool foreground_case(void)
+{
+    return strcmp(scenario, "foreground") == 0;
+}
+
 static bool running_normally(void)
 {
-    return strcmp(scenario, "normal") == 0 || load_timing_case() || blink_case();
+    return strcmp(scenario, "normal") == 0 || load_timing_case() || blink_case() || foreground_case();
 }
 
 static int register_irq(can_rx_handler_t *irq, va_list args)
@@ -126,6 +165,19 @@ static int send_frame(const can_msg_t *msg)
             assert(samples > 0 && (msg->data[6] & 1u));
         ++analog_sent;
     }
+    if (foreground_case() && msg->id == 0x180)
+    {
+        ++state_frames;
+        if (now == 1)
+        {
+            assert((msg->data[0] & 3u) == 0u && msg->data[2] == 0u);
+        }
+        else
+        {
+            assert(now == 25 && outputs == 2);
+            assert((msg->data[0] & 3u) == 1u && msg->data[2] == 100u);
+        }
+    }
     ++submissions;
     return 0;
 }
@@ -147,13 +199,13 @@ int evb_adc_init(void) { return 0; }
 int evb_i2c_init(void) { return 0; }
 void evb_peripherals_init(void) {}
 uint32_t time_get(int offset) { return now + offset; }
-unsigned evb_buttons(void)
+static bool s2_pressed(void)
 {
-    if (blink_case() || (load_timing_case() && (now < 210u || now >= 603u)))
+    if (foreground_case() || blink_case() || (load_timing_case() && (now < 210u || now >= 603u)))
     {
         return 0;
     }
-    return EVB_S2;
+    return true;
 }
 
 int evb_can_init(void)
@@ -185,6 +237,31 @@ static void inject_loads(uint8_t requests, uint8_t period, uint8_t on)
 
 void sys_update(void)
 {
+    if (foreground_case())
+    {
+        ++foreground_steps;
+        switch (foreground_steps)
+        {
+        case 1:
+            now = 1;
+            inject_authority(0x10);
+            inject_loads(0x40, 100, 50);
+            break;
+        case 2: {
+            /* Same tick: CAN and diagnostics still run, but GPIO stays unchanged. */
+            can_msg_t request = {.id=DIAG_PHYS, .dlc=8, .data={2, 0x3e, 0}};
+            inject_loads(0x41, 100, 50);
+            irq0(&can0, &request);
+            break;
+        }
+        case 3:
+            now = 25;
+            break;
+        default:
+            abort();
+        }
+        return;
+    }
     ++now;
     if (strcmp(scenario, "normal") == 0 && now >= 2 && now <= 9)
     {
@@ -333,6 +410,12 @@ void rte_io_run(uint32_t t, bool stable, evb_load_outputs_t loads)
         check_blink(stable, loads);
         return;
     }
+    if (foreground_case())
+    {
+        assert(!stable);
+        assert(loads.load0 == (now == 25));
+        return;
+    }
     assert(stable == (now >= 21));
     assert(loads.load0 == stable);
     assert(loads.load1 == (running_normally() && now < 201));
@@ -340,6 +423,29 @@ void rte_io_run(uint32_t t, bool stable, evb_load_outputs_t loads)
 
 void sys_feed(void)
 {
+    if (foreground_case())
+    {
+        if (foreground_steps == 1)
+        {
+            assert(outputs == 1 && state_frames == 1 && !pins[LED_R]);
+            assert(!samples && !replies);
+            assert(s2_reads == 1 && !s3_reads && !s4_reads);
+            return;
+        }
+        if (foreground_steps == 2)
+        {
+            app_load0_request_t request;
+            assert(app_signal_read_load0_request(&request, NULL) && request == APP_LOAD0_REQUEST_ON);
+            assert(outputs == 1 && state_frames == 1 && !pins[LED_R]);
+            assert(!samples && replies == 1);
+            assert(s2_reads == 1 && !s3_reads && !s4_reads);
+            return;
+        }
+        assert(outputs == 2 && state_frames == 2 && pins[LED_R]);
+        assert(samples == 3 && replies == 1);
+        assert(s2_reads == 2 && s3_reads == 1 && !s4_reads);
+        exit(0);
+    }
     uint32_t end = 201u;
     if (load_timing_case())
     {
@@ -386,9 +492,75 @@ void sys_feed(void)
     exit(0);
 }
 
+#if CONFIG_LIB_SHELL == 1 && CONFIG_CANIF_CMD == 1
+static int check_shell_commands(void)
+{
+    char *tx_off[] = {"CANIF", "tx", "0"};
+    char *tx_on[] = {"CANIF", "tx", "1"};
+    char *invalid_tx[] = {"CANIF", "tx", "01"};
+    char *invalid_rx[] = {"CANIF", "rx", "0", "10"};
+    char *rx_off[] = {"CANIF", "rx", "0", "0"};
+    char *rx_on[] = {"CANIF", "rx", "0", "1"};
+    app_load0_request_t request;
+
+    app_signal_init();
+    assert(comm_init() == 0);
+    assert(strcmp(entry_canif.name, "CANIF") == 0);
+    assert(entry_canif.func(3, tx_off) == 0);
+    assert(!dbc_can0.tx.enabled && !dbc_can1.tx.enabled);
+    assert(entry_canif.func(3, invalid_tx) == 0);
+    assert(!dbc_can0.tx.enabled && !dbc_can1.tx.enabled);
+    assert(entry_canif.func(3, tx_on) == 0);
+    assert(dbc_can0.tx.enabled && dbc_can1.tx.enabled);
+
+    assert(entry_canif.func(4, rx_off) == 0);
+    assert(!dbc_can0.rx.enabled && dbc_can1.rx.enabled);
+    assert(entry_canif.func(4, invalid_rx) == 0);
+    assert(!dbc_can0.rx.enabled && dbc_can1.rx.enabled);
+    inject_loads(0x41, 100, 50);
+    assert(entry_canif.func(4, rx_on) == 0);
+    comm_rx_run(now, 0);
+    assert(!app_signal_read_load0_request(&request, NULL));
+    inject_loads(0x41, 100, 50);
+    comm_rx_run(now, 0);
+    assert(app_signal_read_load0_request(&request, NULL) && request == APP_LOAD0_REQUEST_ON);
+    return 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
     scenario = argv[1];
+#if CONFIG_LIB_SHELL == 1 && CONFIG_CANIF_CMD == 1
+    if (strcmp(scenario, "shell_commands") == 0)
+        return check_shell_commands();
+#endif
+    if (strcmp(scenario, "pwm_retry") == 0)
+    {
+        evb_load_outputs_t loads = {0};
+        app_led_rgb_mode_t mode;
+        app_analog_valid_t analog;
+        app_signal_init();
+        s3_pressed = true;
+        run_board_io(9, false, loads);
+        assert(!samples && !writes);
+        run_board_io(10, false, loads);
+        assert(samples == 3 && writes == 1 && last_duty == 0);
+        fail_pwm = true;
+        run_board_io(30, false, loads);
+        assert(writes == 3 && last_duty == 0);
+        assert(app_signal_read_led_rgb_mode(&mode, NULL) && mode == APP_LED_RGB_MODE_INVALID);
+        fail_pwm = false;
+        run_board_io(40, false, loads);
+        assert(writes == 4 && last_duty == 50);
+        run_board_io(50, false, loads);
+        assert(writes == 4);
+        pot_voltage = 5.1f;
+        run_board_io(60, false, loads);
+        assert(writes == 5 && last_duty == 0);
+        assert(app_signal_read_analog_valid(&analog, NULL) && analog == APP_ANALOG_VALID_INVALID);
+        return 0;
+    }
     return evb_main();
 }

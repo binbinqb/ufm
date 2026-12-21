@@ -6,12 +6,6 @@ if [ "$CONFIG_CANIF" = "y" ]; then
 		bool "CanIf statistics" CONFIG_CANIF_CMD
 	fi
 	bool "DBC communication" CONFIG_DBC
-	if [ "$CONFIG_DBC" = "y" ]; then
-		bool "CVM0146 EVB lightweight RTE (replaces bench)" CONFIG_EVB_RTE
-		if [ "$CONFIG_LIB_SHELL" = "y" ]; then
-			bool "CVM0146 example DBC shell adapter" CONFIG_DBC_BENCH
-		fi
-	fi
 	bool "ISO-TP" CONFIG_ISOTP
 	if [ "$CONFIG_ISOTP" = "y" ]; then
 		bool "UDS server on CAN0" CONFIG_UDS

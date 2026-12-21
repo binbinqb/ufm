@@ -43,14 +43,11 @@ uint32_t time_get(int offset);
             (Path(tmp) / "version.h").write_text('#define CONFIG_VERSION "test-version"\n')
             uds = SRC / "mid/uds"
             isotp = SRC / "mid/isotp"
-            # 用真实 IO 函数，替换板上的引脚与 ADC。
-            board = (TASKS / "cvm0146_evb_cfg.c").read_text(encoding="utf-8")
-            start = board.index("void rte_io_run(")
-            end = board.index("\n}", start) + 2
-            (Path(tmp) / "board_io.inc").write_text(board[start:end], encoding="utf-8")
+            for name in ("gpio.h", "adc.h", "pwm.h"):
+                (headers / name).touch()
             exe = Path(tmp) / "evb.exe"
             canif = SRC / "mid/canif"
-            subprocess.run([
+            build = [
                 "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
                 "-I", tmp, "-I", SRC / "include", "-I", TASKS, "-I", DBC, "-I", GEN, "-I", GEN / "rte",
                 "-I", isotp, "-I", uds / "user", isotp / "isotp.c",
@@ -60,11 +57,55 @@ uint32_t time_get(int offset);
                 TASKS / "evb_load_requests.c", TASKS / "bcm_lamp.c",
                 canif / "canif.c", DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c",
                 *GEN.glob("dbc_*.c"), GEN / "rte_comm.c", GEN / "rte/app_signals.c",
-                "-o", exe], check=True)
+            ]
+            subprocess.run([*build, "-o", exe], check=True)
             for case in ("normal", "driver_failure", "dbc_failure", "irq_failure",
-                         "load_timing", "blink"):
+                         "load_timing", "blink", "pwm_retry", "foreground"):
                 with self.subTest(case=case):
                     subprocess.run([exe, case], check=True, timeout=5)
+
+            shell = Path(tmp) / "shell"
+            shell.mkdir()
+            (shell / "cmd.h").write_text("""
+#pragma once
+#include <stdio.h>
+typedef const struct { char *name; int (*func)(int, char **); char *help; } cmd_t;
+#define DECLARE_CMD(name) cmd_t name
+#define cmd_return(...) do { printf(__VA_ARGS__); return 0; } while (0)
+#define cmd_return_e_exec(...) do { printf(__VA_ARGS__); return 0; } while (0)
+#define cmd_return_e_cnds(...) do { printf(__VA_ARGS__); return 0; } while (0)
+""", encoding="ascii")
+            exe = Path(tmp) / "evb-shell.exe"
+            subprocess.run([*build, "-DCONFIG_LIB_SHELL=1", "-DCONFIG_CANIF_CMD=1",
+                            TASKS / "comm_cmd.c", "-o", exe], check=True)
+            result = subprocess.run([exe, "shell_commands"], check=True, timeout=5,
+                                    capture_output=True, text=True)
+            self.assertIn("CAN0 DBC RX=0", result.stdout)
+            self.assertIn("CAN0 DBC RX=1", result.stdout)
+            self.assertIn("CAN0 isotp_rx=0 session=01", result.stdout)
+
+    def test_io_driver_options(self):
+        # 单独编译 IO 文件，覆盖无 RTE、无 ADC、单 ADC 和无 PWM。
+        with tempfile.TemporaryDirectory() as tmp:
+            headers = Path(tmp) / "ulp"
+            headers.mkdir()
+            (headers / "sys.h").write_text("#include <stdint.h>\n#include <stdbool.h>\n")
+            (headers / "led.h").write_text("typedef int led_t, led_status_t; enum {LED_R, LED_G, LED_B};")
+            (headers / "gpio.h").write_text("""
+typedef int gpio_t;
+#define gpio_get_fast(pin) gpio_##pin
+#define gpio_set_fast(pin, value) ((void)(value))
+""")
+            (headers / "adc.h").write_text("extern struct { float (*read)(const char *); } adc0, adc1;")
+            (headers / "pwm.h").write_text("extern struct { int (*set)(unsigned); } pwm20;")
+            for rte, adc0, adc1, pwm in [(0,0,0,0), (1,0,0,1), (1,1,0,0), (1,1,1,0)]:
+                with self.subTest(rte=rte, adc0=adc0, adc1=adc1, pwm=pwm):
+                    subprocess.run([
+                        "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
+                        "-I", tmp, "-I", GEN / "rte", "-DCONFIG_CANIF=1", "-DCONFIG_DBC=1",
+                        f"-DCONFIG_EVB_RTE={rte}", f"-DCONFIG_DRIVER_PWM2={pwm}",
+                        f"-DCONFIG_DRIVER_ADC0={adc0}", f"-DCONFIG_DRIVER_ADC1={adc1}",
+                        TASKS / "evb_io.c"], check=True)
 
     def test_comm_sparse_routes(self):
         # 用另一份产品表验证通信调度，不改 EVB 固定的 CAN0、CAN1 矩阵。

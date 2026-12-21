@@ -68,7 +68,7 @@ CVM0146 配置已开启 RTE。EVB 工程共生成 20 个文件。
 ### 实板回归
 
 Kvaser Hybrid CH1 接 CAN0，CH2 接 CAN1，均为 500 kbit/s，串口 COM4。仓库根目录运行
-`python scripts/check_cvm0146_rte.py`。脚本使用正常收发，结束时发送 `CANIF tx 0` 暂停两路 DBC 周期发送，再释放通道。
+`python scripts/check_cvm0146_rte.py --run-evb`。脚本使用正常收发，结束时发送 `CANIF tx 0` 暂停两路 DBC 周期发送，再释放通道。
 重新接入能应答的总线后用 `CANIF tx 1` 恢复，复位也会重新启用周期发送。
 
 CAN1 的 0x251 心跳需设置 Authority=1，CAN0 的 0x100 请求需设置 OutputsEnabled=1。

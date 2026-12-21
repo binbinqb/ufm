@@ -13,7 +13,7 @@
 | 产品 IO | 一次采样和一次执行的转换 | 逻辑按键、物理值、引脚反馈 | 私自改变通信有效期 |
 | 系统基础服务 | 毫秒时钟、复位信息、看门狗底层操作 | 明确单位的时间和状态 | 协议调度策略 |
 
-现有入口见 [平台目录](../src/cpu/cvm0146/Makefile)、[系统初始化](../src/lib/sys/sys_cvm0146.c)、[板级文件](../src/tasks/cvm0146_evb/cvm0146_evb_cfg.c)。板级文件仍有业务和命令，表中为目标边界。
+现有入口见 [平台目录](../src/cpu/cvm0146/Makefile)、[系统初始化](../src/lib/sys/sys_cvm0146.c)、[板级文件](../src/tasks/cvm0146_evb/cvm0146_evb_cfg.c)。板级文件保留引脚注册、外设初始化和带开关的调试命令。[IO](../src/tasks/cvm0146_evb/evb_io.c) 负责采集、驱动输出和反馈。[负载模块](../src/tasks/cvm0146_evb/evb_load_requests.c) 判断控制权限和目标占空比。
 
 ## 新板接入检查
 

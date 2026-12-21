@@ -1,6 +1,6 @@
 # CVM0146 EVB 产品说明
 
-从 [主循环](cvm0146_evb.c) 开始。先看 [板级初始化和 IO](cvm0146_evb_cfg.c)，再看 [CAN 路由](canif_cfg.c)、[负载请求](evb_load_requests.c) 和 [灯控](bcm_lamp.c)。产品文件清单在 [Makefile](Makefile)，调试选项在 [Kconfig](Kconfig)。
+从 [主循环](cvm0146_evb.c) 开始。先看 [板级初始化](cvm0146_evb_cfg.c) 和 [IO 采集与反馈](evb_io.c)，再看 [CAN 路由](canif_cfg.c)、[负载请求](evb_load_requests.c) 和 [灯控](bcm_lamp.c)。产品文件清单在 [Makefile](Makefile)，调试选项在 [Kconfig](Kconfig)。
 
 改通信矩阵时编辑 config 下的 DBC 和 JSON。从仓库根目录执行以下命令。generated 由工具维护，里面的 rte 子目录保存应用信号接口。
 

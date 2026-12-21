@@ -453,6 +453,9 @@ int main(void)
     receive0(rdata, DBC_GENERATED_CAN0_EVB_RGB_CMD_FRAME_ID, 4, 0, 40);
     assert(app_signal_read_rgb_request_red_pct(&f32, &st));
     assert(st.valid && fabsf(f32 - 50.0f) < 1e-4f);
+    assert(red_duty_pct(false, false, 0) == 50);
+    assert(red_duty_pct(true, true, 300) == 30);
+    assert(red_duty_pct(true, false, 0) == 0);
 
     assert(app_signal_write_accel_x_mg(-1234));
     assert(can1_evb_acceleration.accel_x_mg != -1234);

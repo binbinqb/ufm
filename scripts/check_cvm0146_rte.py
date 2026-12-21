@@ -1,4 +1,5 @@
 """CVM0146 EVB RTE normal-traffic test. Kvaser Hybrid CH1/2, COM4, 500 kbit/s."""
+import argparse
 import ctypes as ct
 from pathlib import Path
 import re
@@ -148,7 +149,14 @@ def run(lib, handles, port):
         phase(.15, 0, False, False)
 
 
-if __name__ == "__main__":
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run-evb", action="store_true",
+                        help="send test CAN traffic on an isolated EVB bench")
+    args = parser.parse_args(argv)
+    if not args.run_evb:
+        parser.error("test traffic requires --run-evb on an isolated EVB bench")
+
     lib = ct.windll.canlib32
     lib.canInitializeLibrary()
     channels = []
@@ -173,3 +181,7 @@ if __name__ == "__main__":
             lib.canBusOff(h)
             lib.canClose(h)
     print("PASS")
+
+
+if __name__ == "__main__":
+    main()

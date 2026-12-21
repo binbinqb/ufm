@@ -1,3 +1,16 @@
+if [ "$CONFIG_CANIF" = "y" ]; then
+	if [ "$CONFIG_DBC" = "y" ]; then
+		bool "Use CVM0146 EVB product matrix and RTE" CONFIG_EVB_RTE
+		if [ "$CONFIG_EVB_RTE" = "n" ]; then
+			if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+				if [ "$CONFIG_CANIF_CMD" = "y" ]; then
+					bool "Enable Bench manual CANIF reply" CONFIG_DBC_BENCH
+				fi
+			fi
+		fi
+	fi
+fi
+
 if [ "$CONFIG_LIB_SHELL" = "y" ]; then
 	if [ "$CONFIG_DRIVER_SPI1" = "y" ]; then
 		bool "LIS command" CONFIG_EVB_LIS_CMD y

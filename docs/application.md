@@ -2,7 +2,7 @@
 
 ## 从实际业务读起
 
-[产品任务](../src/tasks/cvm0146_evb/cvm0146_evb.c) 先运行 [load_requests_run](../src/tasks/cvm0146_evb/evb_load_requests.c)，随后在 [rte_io_run](../src/tasks/cvm0146_evb/cvm0146_evb_cfg.c) 执行 GPIO。当前 [bcm_lamp_step](../src/tasks/cvm0146_evb/bcm_lamp.c) 只接收时间、逻辑按键和已获授权的远程请求，保存消抖历史。它没有承担真实负载保护。
+[产品任务](../src/tasks/cvm0146_evb/cvm0146_evb.c) 先运行 [load_requests_run](../src/tasks/cvm0146_evb/evb_load_requests.c)，随后在 [rte_io_run](../src/tasks/cvm0146_evb/evb_io.c) 执行 GPIO。当前 [bcm_lamp_step](../src/tasks/cvm0146_evb/bcm_lamp.c) 只接收时间、逻辑按键和已获授权的远程请求，保存消抖历史。它没有承担真实负载保护。
 
 | 数据 | 唯一主要写入者 | 使用者和有效期 |
 |---|---|---|

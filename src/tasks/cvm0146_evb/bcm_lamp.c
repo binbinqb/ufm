@@ -24,13 +24,17 @@ uint8_t bcm_lamp_duty_pct(bool local_selected, bool pot_valid, uint32_t pot_perm
 {
     if (local_selected)
     {
-        return pot_valid && pot_permille <= 1000u ? (uint8_t)((pot_permille + 5u) / 10u) : 0u;
+        if (!pot_valid || pot_permille > 1000u)
+            return 0u;
+
+        return (uint8_t)((pot_permille + 5u) / 10u);
     }
 
-    if (!remote_valid || !(remote_pct >= 0.0f && remote_pct <= 100.0f))
-    {
+    if (!remote_valid)
         return 0u;
-    }
+
+    if (!(remote_pct >= 0.0f && remote_pct <= 100.0f))
+        return 0u;
 
     return (uint8_t)(remote_pct + 0.5f);
 }

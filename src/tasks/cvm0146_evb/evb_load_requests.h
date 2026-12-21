@@ -10,4 +10,5 @@ typedef struct {
 } evb_load_outputs_t;
 
 evb_load_outputs_t load_requests_run(bcm_lamp_t *lamp, uint32_t now_ms, bool s2_pressed);
+uint8_t red_duty_pct(bool local, bool pot_valid, uint32_t pot_permille);
 #endif

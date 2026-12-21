@@ -66,11 +66,57 @@ class BuildTest(unittest.TestCase):
         self.configure(data)
         self.run_script("prj.py", "check", ".config")
 
+    def test_evb_product_config_conflicts(self):
+        variants = (
+            (PRESET.replace("CONFIG_DBC=y", ""), "EVB RTE requires DBC"),
+            (PRESET + "\nCONFIG_DBC_BENCH=y\n", "mutually exclusive"),
+            (PRESET.replace("CONFIG_TASK_CVM0146_EVB=y", "CONFIG_TASK_TEST=y"),
+             "require the EVB product"),
+            (PRESET.replace("CONFIG_DRIVER_GPIO=y", ""), "requires CVM0146 and GPIO"),
+            (PRESET + "\nCONFIG_CANIF_RX_QUEUE_SIZE=8\n", "Duplicate EVB configuration"),
+        )
+        for config, expected in variants:
+            with self.subTest(expected=expected):
+                self.configure(config)
+                self.assertIn(expected, self.run_script("prj.py", "check", ".config", success=False))
+
+    def test_evb_queue_values_match_header(self):
+        current = "CONFIG_CANIF_RX_QUEUE_SIZE=32"
+        for bad in ("0", "-1", "036", "abc"):
+            with self.subTest(bad=bad):
+                self.configure(PRESET.replace(current, f"CONFIG_CANIF_RX_QUEUE_SIZE={bad}"))
+                error = self.run_script("prj.py", "check", ".config", success=False)
+                self.assertIn("positive decimal EVB queue size", error)
+        self.configure(PRESET)
+        self.config.write_text(PRESET.replace(current, "CONFIG_CANIF_RX_QUEUE_SIZE=64"))
+        error = self.run_script("prj.py", "check", ".config", success=False)
+        self.assertIn("Configuration mismatch: CONFIG_CANIF_RX_QUEUE_SIZE", error)
+
+    def test_dbc_matrix_object_selection(self):
+        make = shutil.which("mingw32-make") or shutil.which("make")
+        self.assertIsNotNone(make, "GNU Make required")
+        recipe = (
+            "include .config\n"
+            f"include {ROOT.as_posix()}/src/mid/dbc/Makefile\n"
+            "$(info bench=$(filter generated/,$(obj-y)))\n"
+            "obj-y :=\n"
+            f"include {ROOT.as_posix()}/src/tasks/cvm0146_evb/Makefile\n"
+            "$(info evb=$(filter generated/,$(obj-y)))\n"
+            "all: ;\n"
+        )
+        (self.work / "Makefile").write_text(recipe)
+        for data, expected in ((PRESET, ["bench=", "evb=generated/"]),
+                               (PRESET.replace("CONFIG_EVB_RTE=y", ""), ["bench=generated/", "evb="])):
+            self.config.write_text(data)
+            actual = subprocess.check_output([make, "-s"], cwd=self.work, text=True)
+            self.assertEqual(expected, actual.splitlines())
+
     def test_command_objects(self):
         make = shutil.which("mingw32-make") or shutil.which("make")
         self.assertIsNotNone(make, "GNU Make required")
         folders = ["lib", "drivers/adc", "drivers/can", "drivers/crc",
-                   "drivers/uart", "drivers/lcd", "drivers/dac", "drivers/ucpd"]
+                   "drivers/uart", "drivers/lcd", "drivers/dac", "drivers/ucpd",
+                   "tasks/cvm0146_evb"]
         recipe = "include .config\n"
         for folder in folders:
             recipe += f"include {ROOT.as_posix()}/src/{folder}/Makefile\n"
@@ -79,12 +125,20 @@ class BuildTest(unittest.TestCase):
         data = PRESET + "\nCONFIG_ADC_SCOPE=y\nCONFIG_DRIVER_LCD=y\n"
         for flag in ("CMD_JCAN", "UART_CMD_JLIN", "UART_CMD", "LCD_CMD", "DAC_CMD", "UCPD_CMD"):
             data += f"CONFIG_{flag}=y\n"
-        for disabled in ("", "CONFIG_CAN_CMD=y", "CONFIG_LIB_SHELL=y"):
-            self.config.write_text(data.replace(disabled, ""))
+        evb_flags = ("EVB_LIS_CMD", "EVB_RGB_CMD", "EVB_EEPROM_CMD")
+        for disabled in ((), ("CAN_CMD",), ("LIB_SHELL",), ("CANIF_CMD",), evb_flags):
+            cfg = data
+            for flag in disabled:
+                cfg = cfg.replace(f"CONFIG_{flag}=y", "")
+            self.config.write_text(cfg)
             output = subprocess.check_output([make, "-s"], cwd=self.work, text=True)
             objects = output.split()
-            shell = disabled != "CONFIG_LIB_SHELL=y"
-            self.assertEqual("can_cmd.o" in objects, not disabled)
+            shell = "LIB_SHELL" not in disabled
+            self.assertEqual("can_cmd.o" in objects, shell and "CAN_CMD" not in disabled)
+            self.assertEqual("comm_cmd.o" in objects, shell and "CANIF_CMD" not in disabled)
+            self.assertEqual("evb_cmd.o" in objects, shell and disabled != evb_flags)
+            self.assertIn("comm.o", objects)
+            self.assertIn("evb_io.o", objects)
             for obj in ("shell/", "adc_cmd.o", "adc_scope.o", "crc_cmd.o", "can_jcmd.o",
                         "lin_jcmd.o", "uart_cmd.o", "lcd_cmd.o", "dac_cmd.o", "ucpd_cmd.o"):
                 self.assertEqual(obj in objects, shell, obj)

@@ -1,20 +1,28 @@
 #include "ulp/sys.h"
 #include "ulp/led.h"
 #include "cvm0146_evb_cfg.h"
+#include "evb_io.h"
 #if CONFIG_CANIF == 1
 #include "comm.h"
-#if CONFIG_DBC == 1 && CONFIG_EVB_RTE == 1
-#include "evb_load_requests.h"
-#include "app_signals.h"
-#define EVB_RTE_ACTIVE 1
 #endif
+
+#if EVB_RTE_ACTIVE
+#include "app_signals.h"
 #endif
 
 #if CONFIG_FLASH_NVM == 1
 #include "nvm_cvm0146.h"
 #endif
 
-#if !EVB_RTE_ACTIVE
+#if EVB_RTE_ACTIVE
+static void run_load_control(bcm_lamp_t *lamp, uint32_t now_ms)
+{
+	app_signal_tick(now_ms);
+	const bool s2_pressed = evb_s2_pressed();
+	const evb_load_outputs_t outputs = load_requests_run(lamp, now_ms, s2_pressed);
+	rte_io_run(now_ms, lamp->stable_pressed, outputs);
+}
+#else
 static void show_buttons(unsigned buttons)
 {
 	if (buttons & EVB_S2)
@@ -79,7 +87,8 @@ int main(void)
 	unsigned previous = 0;
 	show_buttons(previous);
 #endif
-	for (;;) {
+	for (;;)
+	{
 		sys_update();
 #if CONFIG_CANIF == 1
 		/* 通信和本地控制共用本轮的时间，CAN 故障不影响按键计时。 */
@@ -93,10 +102,7 @@ int main(void)
 #if EVB_RTE_ACTIVE
 		if (elapsed > 0)
 		{
-			app_signal_tick(nowMs);
-			const bool s2Pressed = (evb_buttons() & EVB_S2) != 0u;
-			evb_load_outputs_t outputs = load_requests_run(&lamp, nowMs, s2Pressed);
-			rte_io_run(nowMs, lamp.stable_pressed, outputs);
+			run_load_control(&lamp, nowMs);
 		}
 #endif
 		if (communicationReady)
@@ -109,8 +115,9 @@ int main(void)
 #endif
 		sys_feed();
 #if !EVB_RTE_ACTIVE
-		unsigned buttons = evb_buttons();
-		if (buttons != previous) {
+		const unsigned buttons = evb_buttons();
+		if (buttons != previous)
+		{
 			show_buttons(buttons);
 			previous = buttons;
 		}

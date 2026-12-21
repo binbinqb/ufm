@@ -8,6 +8,34 @@ import unittest
 
 class TestDbcComm(unittest.TestCase):
     @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
+    def test_scaled_encoding_boundaries(self):
+        self.run_dbc(r"""
+#include "dbc_scaled.h"
+#include <assert.h>
+#include <math.h>
+
+int main(void)
+{
+    uint64_t raw = 0;
+    assert(dbc_encode_scaled(2.5f, 1, 0, 4, true, &raw) && raw == 3);
+    assert(dbc_encode_scaled(-2.5f, 1, 0, 4, true, &raw) && raw == UINT64_MAX - 2u);
+    assert(dbc_encode_scaled(-8.0f, 1, 0, 4, true, &raw) && raw == UINT64_MAX - 7u);
+    assert(!dbc_encode_scaled(-8.5f, 1, 0, 4, true, &raw));
+    assert(!dbc_encode_scaled(7.5f, 1, 0, 4, true, &raw));
+    assert(dbc_encode_scaled(-0.25f, 1, 0, 4, false, &raw) && raw == 0);
+    assert(!dbc_encode_scaled(-0.5f, 1, 0, 4, false, &raw));
+    assert(!dbc_encode_scaled(NAN, 1, 0, 64, true, &raw));
+    assert(raw == 0);
+    assert(!dbc_encode_scaled(INFINITY, 1, 0, 64, false, &raw));
+    assert(!dbc_encode_scaled(1.0f, 0, 0, 4, false, &raw));
+    assert(!dbc_encode_scaled(1.0f, 1, 0, 0, false, &raw));
+    assert(!dbc_encode_scaled(1.0f, 1, 0, 65, false, &raw));
+    assert(!dbc_encode_scaled(1.0f, 1, 0, 1, false, 0));
+    return 0;
+}
+""")
+
+    @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
     def test_period_and_timeout_boundaries(self):
         self.run_dbc(r"""
 #include "dbc_comm.h"

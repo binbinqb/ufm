@@ -39,19 +39,30 @@ def do_cfg(fname):
 
 def check_config(fname):
 	# Make 和 C 编译器必须选中同一组模块。
+	queue_sizes = ("CONFIG_CANIF_RX_QUEUE_SIZE", "CONFIG_CANIF_TX_QUEUE_SIZE")
+	settings = {}
+	duplicate = set()
 	enabled = set()
 	with open(fname, encoding="utf-8") as config:
 		for line in config:
-			name, _, value = line.strip().partition("=")
-			if name.startswith("CONFIG_") and value in ("y", "1"):
+			name, sep, value = line.strip().partition("=")
+			if not sep or not name.startswith("CONFIG_"):
+				continue
+			if name in settings:
+				duplicate.add(name)
+			settings[name] = value
+			if value in ("y", "1"):
 				enabled.add(name)
 
+	header_values = {}
 	defined = set()
 	with open("autoconfig.h", encoding="utf-8") as header:
 		for line in header:
 			fields = line.split()
-			if len(fields) >= 3 and fields[0] == "#define" and fields[2] == "1":
-				defined.add(fields[1])
+			if len(fields) >= 3 and fields[0] == "#define":
+				header_values[fields[1]] = fields[2]
+				if fields[2] == "1":
+					defined.add(fields[1])
 
 	module_prefixes = ("CONFIG_CPU_", "CONFIG_TASK_", "CONFIG_DRIVER_", "CONFIG_LIB_")
 	features = {"CONFIG_CANIF", "CONFIG_DBC", "CONFIG_EVB_RTE", "CONFIG_ISOTP",
@@ -61,15 +72,36 @@ def check_config(fname):
 			raise ValueError("Configuration mismatch: " + key)
 
 	if "CONFIG_TASK_CVM0146_EVB" not in enabled:
+		if enabled.intersection({"CONFIG_EVB_RTE", "CONFIG_DBC_BENCH"}):
+			raise ValueError("EVB matrix and Bench commands require the EVB product")
 		return
-	if "CONFIG_CANIF" in enabled and "CONFIG_DRIVER_CAN0" not in enabled:
-		raise ValueError("EVB CanIf requires CAN0")
-	if "CONFIG_DBC" in enabled and "CONFIG_DRIVER_CAN1" not in enabled:
-		raise ValueError("EVB DBC requires CAN1")
-	if "CONFIG_UDS" in enabled and "CONFIG_ISOTP" not in enabled:
-		raise ValueError("UDS requires ISO-TP")
+
+	if duplicate:
+		raise ValueError("Duplicate EVB configuration: " + ", ".join(sorted(duplicate)))
+	if "CONFIG_CPU_CVM0146" not in enabled or "CONFIG_DRIVER_GPIO" not in enabled:
+		raise ValueError("EVB requires CVM0146 and GPIO")
+	if "CONFIG_EVB_RTE" in enabled:
+		if "CONFIG_DBC" not in enabled:
+			raise ValueError("EVB RTE requires DBC")
+		if "CONFIG_DBC_BENCH" in enabled:
+			raise ValueError("EVB RTE and Bench commands are mutually exclusive")
 	if "CONFIG_CANIF" not in enabled and enabled.intersection({"CONFIG_DBC", "CONFIG_ISOTP"}):
 		raise ValueError("EVB communication requires CanIf")
+	if "CONFIG_UDS" in enabled and "CONFIG_ISOTP" not in enabled:
+		raise ValueError("UDS requires ISO-TP")
+	if "CONFIG_CANIF" in enabled:
+		if "CONFIG_DRIVER_CAN0" not in enabled:
+			raise ValueError("EVB CanIf requires CAN0")
+		for name in queue_sizes:
+			value = settings.get(name, "")
+			if not value.isascii() or not value.isdecimal():
+				raise ValueError("Expected a positive decimal EVB queue size: " + name)
+			if int(value) < 1 or value.startswith("0"):
+				raise ValueError("Expected a positive decimal EVB queue size: " + name)
+			if header_values.get(name) != value:
+				raise ValueError("Configuration mismatch: " + name)
+	if "CONFIG_DBC" in enabled and "CONFIG_DRIVER_CAN1" not in enabled:
+		raise ValueError("EVB DBC requires CAN1")
 
 def iar_check(fname):
 	_, ext = os.path.splitext(fname)

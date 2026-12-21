@@ -51,4 +51,4 @@ Keil ArmClang V6.24 全量编译均为 0 错误、0 警告。4 项构建和 24 �
 | 新 CAN 状态与发送计数 | 正常流量下记录两路状态，`status_error=0`、`tx_errors=0`，无意外丢弃；提交计数不作为总线送达证据 | 待实测 |
 | 通道故障及恢复 | 仅在可控台架上另测；一条通道异常不得挡住另一条，恢复后不重发故障前的软件队列。Host 仿真不是实物 Bus-Off 结果 | 待专项实测 |
 
-正常流量和分流：`python -B scripts/check_cvm0146_rte.py`；S2 实物交互：`python -B scripts/check_cvm0146_s2_lamp.py`。测试结束后停止刺激报文，确认负载 OFF，记录板卡版本、HEX SHA-256、串口日志、双路 CAN 抓包及结果。该轮只验 EVB，不代表真实 HSD 负载或保护已验证。
+正常流量和分流：`python -B scripts/check_cvm0146_rte.py --run-evb`；S2 实物交互：`python -B scripts/check_cvm0146_s2_lamp.py`。测试结束后停止刺激报文，确认负载 OFF，记录板卡版本、HEX SHA-256、串口日志、双路 CAN 抓包及结果。该轮只验 EVB，不代表真实 HSD 负载或保护已验证。
