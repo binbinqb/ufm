@@ -12,4 +12,4 @@ obj-$(CONFIG_CPU_HC32F030) += sys_hc32f030.o
 obj-$(CONFIG_CPU_HC32L13X) += sys_hc32l13x.o
 obj-$(CONFIG_CPU_HC32F460) += sys_hc32f460.o
 
-obj-$(CONFIG_CPU_CVM0146) += sys_cvm0146.o wdg_cvm0146.o
+obj-$(CONFIG_CPU_CVM0146) += sys_cvm0146.o

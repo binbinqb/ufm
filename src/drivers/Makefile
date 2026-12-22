@@ -31,4 +31,4 @@ obj-y += lcd/
 obj-y += mac/
 obj-y += ucpd/
 
-obj-$(CONFIG_CPU_CVM0146) += time_cm4.o
+obj-$(CONFIG_CPU_CVM0146) += time_cm4.o wdg/wdg_cvm0146.o

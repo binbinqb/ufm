@@ -69,7 +69,8 @@ void gpio_init(void) { ++product_steps; }
 void led_init(void) { ++product_steps; }
 void console_Init(void) { ++product_steps; }
 void shell_Init(void) { ++product_steps; }
-void cvm_wdg_init(void) { ++product_steps; }
+bool wdg_init(void) { ++product_steps; return true; }
+void wdg_service(void) {}
 void __sys_ready(void) { ++ready; }
 void __sys_tick(void) { ++callbacks; }
 

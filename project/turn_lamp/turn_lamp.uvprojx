@@ -688,6 +688,11 @@
               <FileType>1</FileType>
               <FilePath>..\..\src\drivers\time_cm4.c</FilePath>
             </File>
+            <File>
+              <FileName>wdg_cvm0146.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\src\drivers\wdg\wdg_cvm0146.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
@@ -787,11 +792,6 @@
               <FileName>sys_cvm0146.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\src\lib\sys\sys_cvm0146.c</FilePath>
-            </File>
-            <File>
-              <FileName>wdg_cvm0146.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\src\lib\sys\wdg_cvm0146.c</FilePath>
             </File>
           </Files>
         </Group>

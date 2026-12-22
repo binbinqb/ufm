@@ -59,7 +59,7 @@ void gpio_init(void);
 void led_init(void);
 void console_Init(void);
 void shell_Init(void);
-void cvm_wdg_init(void);
+
 void __sys_ready(void);
 void __sys_tick(void);
 void host_stop(void);
@@ -68,7 +68,7 @@ void SysTick_Handler(void);
 """
 
 def build_test(folder, source=None, *, baseline=False):
-    for name in ("ulp/sys.h", "wdg_cvm0146.h", "ulp/led.h", "ulp/gpio.h",
+    for name in ("ulp/sys.h", "ulp/led.h", "ulp/gpio.h",
                  "ulp/sys_timer.h", "shell/shell.h", "intrinsics.h"):
         header = folder / name
         header.parent.mkdir(parents=True, exist_ok=True)

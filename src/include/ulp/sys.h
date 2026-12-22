@@ -1,3 +1,9 @@
+/**
+ * @file sys.h
+ * @brief Public platform lifecycle, foreground service and system hook declarations.
+ * @par File type
+ * Platform interface.
+ */
 #ifndef __SYS_H__
 #define __SYS_H__
 
@@ -54,12 +60,14 @@ void __sys_update(void);
 void __sys_on_halt(void);
 void __sys_on_wake(void);
 
+/** @brief Initialize the platform once. On CVM0146, an unconfirmed required watchdog stops startup before normal control. */
 void sys_init(void);
 void sys_update(void);
 void sys_reset(void);
 void sys_mdelay(int ms);
 int sys_uuid(void);
-void sys_feed(void); //feed the watchdog
+/** @brief Offer watchdog service after a completed foreground loop; CVM0146 refreshes its internal counter only when due. */
+void sys_feed(void);
 
 /*
 0->never wakeup, return real ms in sleep state

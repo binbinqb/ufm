@@ -1,5 +1,12 @@
+/**
+ * @file sys_cvm0146.c
+ * @brief CVM0146 startup, foreground service dispatch and shallow sleep.
+ * @details The system owns startup admission; the WDG driver reports its result.
+ * @par File type
+ * Platform implementation.
+ */
 #include "ulp/sys.h"
-#include "wdg_cvm0146.h"
+#include "ulp/wdg.h"
 #include "ulp/led.h"
 #include "ulp/gpio.h"
 #include "ulp/sys_timer.h"
@@ -45,8 +52,18 @@ void sys_init(void)
 	shell_Init();
 #endif
 #endif
-	cvm_wdg_init();
+	if (!wdg_init()) {
+		/* The required protection is unconfirmed: keep normal control stopped.
+		 * A watchdog already running may still reset the device independently. */
+		for (;;)
+			__NOP();
+	}
 	__sys_ready();
+}
+
+void sys_feed(void)
+{
+	wdg_service();
 }
 
 __weak void __sys_on_halt(void) {}
