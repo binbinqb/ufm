@@ -20,6 +20,8 @@
 
 #include "wdg_drv.h"
 #include "wdg_reg.h"
+#include "drivers/cpu/cmsis/cmsis_compiler.h"
+#include <stddef.h>
 
 /*******************************************************************************
  * the defines
@@ -52,6 +54,185 @@ void WdgDrv_Init(WdgDrvType *obj, struct _WdgRegType_ *reg)
     obj->reg = reg;
 }
 
+/** @brief Build the CS value in RAM; both the original and the checked API use it.
+ *  @param[in] config Driver configuration; TEST is a separate register.
+ *  @return CS request bits, including any requested W1C interrupt flag.
+ */
+static uint32_t WdgDrv_BuildCs(const WdgDrv_ConfigureType *config)
+{
+    WdgRegType image = {0};
+
+    WdgReg_SetClockSource(&image, (uint8_t)config->clkSource);
+    WdgReg_EnableWinMode(&image, config->winEnable);
+    WdgReg_EnablePrescaler(&image, config->prescalerEnable);
+    WdgReg_EnableInterrupt(&image, config->intEnable);
+    WdgReg_EnableUpdate(&image, config->updateEnable);
+    WdgReg_EnableDebugMode(&image, config->debugModeEnable);
+    WdgReg_EnableStopMode(&image, config->stopModeEnable);
+    WdgReg_ClearInterruptFlag(&image, config->flag);
+    WdgReg_Enable(&image, config->enable);
+    return image.CS;
+}
+
+/** @brief Issue the three consecutive protected writes; caller owns interrupt masking.
+ *  @param[in,out] reg Watchdog register bank.
+ *  @param[in] cs Prepared CS word.
+ *  @param[in] timeoutCounts Timeout in watchdog counter ticks.
+ */
+__STATIC_FORCEINLINE void WdgDrv_WriteConfig(WdgRegType *reg, uint32_t cs, uint32_t timeoutCounts)
+{
+    WDGDRV_UNLOCK(reg);
+    reg->CS = cs;
+    reg->TOVAL = timeoutCounts;
+}
+
+/** @brief Poll status without depending on SysTick or changing PRIMASK.
+ *  @param[in] reg Watchdog register bank.
+ *  @param[in] mask Required CS status bits.
+ *  @param[in] readsLeft Maximum reads, including the final permitted observation.
+ *  @return True if all requested bits were observed within the budget.
+ */
+static bool WdgDrv_WaitStatus(const WdgRegType *reg, uint32_t mask, uint32_t readsLeft)
+{
+    for (; readsLeft != 0U; --readsLeft) {
+        if ((WdgReg_GetCsVal(reg) & mask) == mask) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** @brief Compare the running counter profile, not stale flags or an inactive WIN threshold.
+ *  @param[in] obj Bound watchdog instance.
+ *  @param[in] config Requested normal-mode profile; TEST encodings 0 and 1 are equivalent.
+ *  @return True if the actual operating mode and timeout match the request.
+ */
+static bool WdgDrv_MatchesRunProfile(const WdgDrvType *obj, const WdgDrv_ConfigureType *config)
+{
+    WdgDrv_ConfigureType actual;
+    WdgDrv_GetCurrentConfig(obj, &actual);
+    if (actual.testMode > WDGDRV_TEST_MODE_USER) {
+        return false;
+    }
+    if (actual.timeoutValue != config->timeoutValue || actual.clkSource != config->clkSource) {
+        return false;
+    }
+    if (actual.prescalerEnable != config->prescalerEnable || actual.winEnable != config->winEnable) {
+        return false;
+    }
+    if (actual.enable != config->enable || actual.intEnable != config->intEnable) {
+        return false;
+    }
+    if (actual.debugModeEnable != config->debugModeEnable || actual.stopModeEnable != config->stopModeEnable) {
+        return false;
+    }
+    return actual.updateEnable == config->updateEnable;
+}
+
+/** @brief Classify the request before any hardware read or write.
+ *  @param[in] obj Bound watchdog instance.
+ *  @param[in] config Requested normal-mode profile.
+ *  @param[in] maxReads Positive per-wait status read budget.
+ *  @return NOT_STARTED means valid, with hardware still untouched; otherwise a rejection reason.
+ */
+static WdgDrv_StartResultType WdgDrv_CheckRequest(const WdgDrvType *obj,
+    const WdgDrv_ConfigureType *config, uint32_t maxReads)
+{
+    if (obj == NULL || config == NULL || maxReads == 0U) {
+        return WDGDRV_INVALID_ARGUMENT;
+    }
+    if (obj->reg == NULL) {
+        return WDGDRV_INVALID_ARGUMENT;
+    }
+    if (config->timeoutValue == 0U || config->timeoutValue > 0xFFFFU) {
+        return WDGDRV_INVALID_ARGUMENT;
+    }
+    if ((uint32_t)config->clkSource > WDGDRV_CLK_SRC_LPO1K) {
+        return WDGDRV_INVALID_ARGUMENT;
+    }
+    if (config->enable != 1U || config->winEnable != 0U) {
+        return WDGDRV_UNSUPPORTED_MODE;
+    }
+    if ((uint32_t)config->testMode > WDGDRV_TEST_MODE_USER || config->tstRstEn != 0U) {
+        return WDGDRV_UNSUPPORTED_MODE;
+    }
+    if (config->tstRstFlg != 0U) {
+        return WDGDRV_UNSUPPORTED_MODE;
+    }
+    if (config->prescalerEnable > 1U || config->updateEnable > 1U || config->intEnable > 1U) {
+        return WDGDRV_INVALID_ARGUMENT;
+    }
+    if (config->stopModeEnable > 1U || config->debugModeEnable > 1U || config->flag > 1U) {
+        return WDGDRV_INVALID_ARGUMENT;
+    }
+    return WDGDRV_NOT_STARTED;
+}
+
+WdgDrv_StartResultType WdgDrv_ConfigureChecked(WdgDrvType *obj,
+    const WdgDrv_ConfigureType *config, uint32_t maxReads)
+{
+    const WdgDrv_StartResultType request = WdgDrv_CheckRequest(obj, config, maxReads);
+    if (request != WDGDRV_NOT_STARTED) {
+        return request;
+    }
+
+    /* Entry split after sync:
+     * EN=1 -> verify accepted mode -> INHERITED (zero writes; no extra refresh)
+     * EN=0 -> writable? -> program -> confirm RCS/CSD + mode -> CONFIGURED */
+    WdgRegType *reg = obj->reg;
+    if (!WdgDrv_WaitStatus(reg, WDG_CS_CSD_MASK, maxReads)) {
+        return WDGDRV_SYNC_BEFORE_TIMEOUT;
+    }
+    if (WdgDrv_GetTestMode(obj) > WDGDRV_TEST_MODE_USER) {
+        return WDGDRV_TEST_MODE_ACTIVE;
+    }
+
+    const uint32_t csBefore = WdgReg_GetCsVal(reg);
+    if ((csBefore & WDG_CS_ULK_MASK) != 0U) {
+        return WDGDRV_NOT_WRITABLE;
+    }
+    if ((csBefore & WDG_CS_EN_MASK) != 0U) {
+        /* Adopt only an already accepted, matching profile; preserve its remaining time. */
+        if ((csBefore & WDG_CS_RCS_MASK) == 0U) {
+            return WDGDRV_PROFILE_MISMATCH;
+        }
+        if (!WdgDrv_MatchesRunProfile(obj, config)) {
+            return WDGDRV_PROFILE_MISMATCH;
+        }
+        return WDGDRV_INHERITED;
+    }
+    if ((csBefore & WDG_CS_UPDATE_MASK) == 0U) {
+        return WDGDRV_NOT_WRITABLE;
+    }
+
+    /* RM 22.2.3: 128 bus clocks for the writes; sync follows over 7-8 WDG clocks.
+     * prepare -> mask IRQ -> CNT unlock, CS, TOVAL -> restore incoming PRIMASK
+     *                                                   | poll without new mask */
+    const uint32_t cs = WdgDrv_BuildCs(config);
+    const uint32_t timeoutCounts = config->timeoutValue;
+    const uint32_t savedPrimask = __get_PRIMASK();
+    __disable_irq();
+    WdgDrv_WriteConfig(reg, cs, timeoutCounts);
+    __set_PRIMASK(savedPrimask);
+
+    /* RCS confirms the first configuration since reset, not each rewrite. */
+    if ((csBefore & WDG_CS_RCS_MASK) == 0U) {
+        if (!WdgDrv_WaitStatus(reg, WDG_CS_RCS_MASK, maxReads)) {
+            return WDGDRV_FIRST_CONFIG_TIMEOUT;
+        }
+    }
+    if (!WdgDrv_WaitStatus(reg, WDG_CS_CSD_MASK, maxReads)) {
+        return WDGDRV_SYNC_AFTER_TIMEOUT;
+    }
+    if (WdgReg_IsUnlocked(reg)) {
+        return WDGDRV_PROFILE_MISMATCH;
+    }
+    if (!WdgDrv_MatchesRunProfile(obj, config)) {
+        return WDGDRV_PROFILE_MISMATCH;
+    }
+    return WDGDRV_CONFIGURED;
+}
+
 void WdgDrv_Configure(WdgDrvType *obj, const WdgDrv_ConfigureType *userConfig)
 {
     uint8_t enable = WdgReg_IsEnabled(obj->reg);
@@ -60,35 +241,8 @@ void WdgDrv_Configure(WdgDrvType *obj, const WdgDrv_ConfigureType *userConfig)
 
     if((enable == 0x0u) && (update == 0x01u) && (csd == 0x01u))
     {
-        /* Clear the bits used for configuration */
-        WdgRegType preReg = {0};
-        preReg.CS &= ~(WDG_CS_CLK_MASK
-                       | WDG_CS_WIN_MASK
-                       | WDG_CS_PRES_MASK
-                       | WDG_CS_INTR_MASK
-                       | WDG_CS_UPDATE_MASK
-                       | WDG_CS_DEBUG_MASK
-                       | WDG_CS_STOP_MASK);
-        /* pre-configuration: Construct CS register new value */
-        WdgReg_SetClockSource(&preReg, (uint8_t)userConfig->clkSource);
-        WdgReg_EnableWinMode(&preReg, userConfig->winEnable);
-        WdgReg_EnablePrescaler(&preReg, userConfig->prescalerEnable);
-        WdgReg_EnableInterrupt(&preReg, userConfig->intEnable);
-        WdgReg_EnableUpdate(&preReg, userConfig->updateEnable);
-        WdgReg_EnableDebugMode(&preReg, userConfig->debugModeEnable);
-        WdgReg_EnableStopMode(&preReg, userConfig->stopModeEnable);
-        WdgReg_ClearInterruptFlag(&preReg, userConfig->flag);
-        WdgReg_Enable(&preReg, userConfig->enable);
-        if(userConfig->tstRstFlg)
-        {
-            WdgReg_ClrTesRstFlag(&preReg);
-        }
-        WdgReg_EnableTstRst(&preReg, userConfig->tstRstEn);
-        WdgReg_SetTestMode(&preReg, (uint8_t)userConfig->testMode);
-        /* configuration: Construct register new value */
-        WDGDRV_UNLOCK(obj->reg);
-        obj->reg->CS    = preReg.CS;
-        obj->reg->TOVAL = userConfig->timeoutValue;
+        const uint32_t cs = WdgDrv_BuildCs(userConfig);
+        WdgDrv_WriteConfig(obj->reg, cs, userConfig->timeoutValue);
         while(!WdgReg_IsSuccessConfig(obj->reg))
         {
             /* Wait until the reconfiguration successful */

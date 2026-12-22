@@ -86,6 +86,22 @@ typedef struct _WdgDrv_ConfigureType_
 
 } WdgDrv_ConfigureType;
 
+/** @brief UFM SDK extension: result of a bounded normal-mode start. */
+typedef enum
+{
+    WDGDRV_NOT_STARTED = 0,         /**< No hardware start attempted. */
+    WDGDRV_CONFIGURED,              /**< New configuration verified by readback. */
+    WDGDRV_INHERITED,               /**< Already running and verified; no writes. */
+    WDGDRV_INVALID_ARGUMENT,        /**< Invalid instance, count, encoding or poll budget. */
+    WDGDRV_UNSUPPORTED_MODE,        /**< Requested operation is outside normal mode. */
+    WDGDRV_SYNC_BEFORE_TIMEOUT,     /**< Existing synchronization did not finish. */
+    WDGDRV_NOT_WRITABLE,            /**< Another unlock is active or updates are locked. */
+    WDGDRV_TEST_MODE_ACTIVE,        /**< Hardware is in a byte-count test mode. */
+    WDGDRV_FIRST_CONFIG_TIMEOUT,    /**< First-configuration acknowledgement did not arrive. */
+    WDGDRV_SYNC_AFTER_TIMEOUT,      /**< New configuration failed to synchronize. */
+    WDGDRV_PROFILE_MISMATCH         /**< Accepted mode, lock state or readback did not match. */
+} WdgDrv_StartResultType;
+
 /*! \brief Forward declaration of WDG register
  */
 struct _WdgRegType_;
@@ -131,6 +147,23 @@ extern void WdgDrv_GetDefaultConfig(WdgDrv_ConfigureType *userConfig);
  * \param[in] userConfig : pointer to configuration structure
  */
 extern void WdgDrv_Configure(WdgDrvType *obj, const WdgDrv_ConfigureType *userConfig);
+
+/**
+ * @brief UFM SDK extension: start or verify a running non-window watchdog.
+ * @param[in] obj Initialized watchdog instance; single configuration owner.
+ * @param[in] config Normal enabled mode (TEST disabled/user); no window or test reset.
+ * @param[in] maxReads Positive maximum status reads per wait, not milliseconds.
+ * @return CONFIGURED for verified writes, INHERITED for a verified read-only match,
+ *         otherwise a reason for failure. A write followed by timeout or mismatch is
+ *         not rolled back; do not retry blindly. No implicit refresh or reset.
+ * @note The selected clock must already be stable; this API does not switch or verify clock gates.
+ *       Set tstRstFlg and tstRstEn to zero: this API does not write TEST, clear its
+ *       flags, or program WIN. Disabled/user TEST encodings are both normal.
+ *       A matching running instance is never written (including W1C flag).
+ *       This does not change the legacy WdgDrv_Configure contract.
+ */
+extern WdgDrv_StartResultType WdgDrv_ConfigureChecked(WdgDrvType *obj,
+    const WdgDrv_ConfigureType *config, uint32_t maxReads);
 
 /*! \brief Get current configures the WDG module for configuration structure
  *
