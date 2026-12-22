@@ -3,7 +3,7 @@ inc-y += sdk/ sdk/reg/
 
 obj-y += sdk/drivers/cpu/startup/startup.o
 obj-y += sdk/drivers/cpu/startup/startup_M014x.o
-obj-y += sdk/drivers/cpu/startup/system_M014x.o
+obj-y += system_cvm0146.o
 obj-y += sdk/drivers/adc/adc_drv.o
 obj-y += sdk/drivers/clock/clock_drv.o
 obj-y += sdk/drivers/cmp/cmp_drv.o

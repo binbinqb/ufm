@@ -469,9 +469,9 @@
               <FilePath>..\..\src\cpu\cvm0146\sdk\drivers\cpu\startup\startup_M014x.S</FilePath>
             </File>
             <File>
-              <FileName>system_M014x.c</FileName>
+              <FileName>system_cvm0146.c</FileName>
               <FileType>1</FileType>
-              <FilePath>..\..\src\cpu\cvm0146\sdk\drivers\cpu\startup\system_M014x.c</FilePath>
+              <FilePath>..\..\src\cpu\cvm0146\system_cvm0146.c</FilePath>
             </File>
             <File>
               <FileName>adc_drv.c</FileName>
