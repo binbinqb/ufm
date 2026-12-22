@@ -2,7 +2,7 @@
 
 S2 切换左转，S3 切换右转，S4 切换双闪。按下稳定 20 ms 即生效。双闪时只响应 S4，再按一次关闭两灯。
 
-详细的分层、数据流、诊断规则和改动入口见 [转向灯实现架构详解](../../docs/turn_lamp.md)。
+详细的分层、数据流、诊断规则和改动入口见 [转向灯实现架构详解](../../docs/05-产品与示例/TurnLamp/implementation-guide.md)。
 
 在仓库内直接打开 [turn_lamp.uvprojx](turn_lamp.uvprojx)，选择 TurnLamp，执行 Rebuild。输出在 obj/turn_lamp.hex。工程相对引用仓库的 src 和 templates，不能只搬走这个文件夹。
 
