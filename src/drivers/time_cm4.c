@@ -1,7 +1,10 @@
 /**
  * @file time_cm4.c
  * @brief Maintain the Cortex-M4 millisecond counter and legacy deadlines.
- * @author miaofng
+ * @details The CVM0146 requires a confirmed 1 ms SysTick configuration before product startup.
+ * @author  binbina <qingbinjia@qq.com>
+ * @par Original implementation
+ * miaofng, 2020-10-08.
  * @date 2020-10-08
  */
 
@@ -15,6 +18,63 @@
 
 static volatile uint32_t jiffies;
 
+#if CONFIG_CPU_CVM0146 == 1
+/** @brief Current-boot debugger reason; ordinary RAM, not a retained fault record. */
+enum systick_start_error {
+	SYSTICK_CLOCK_QUERY = 1,
+	SYSTICK_CORE_FREQUENCY,
+	SYSTICK_IRQ_MASKED,
+	SYSTICK_CONFIG_REJECTED,
+	SYSTICK_REGISTER_MISMATCH
+};
+
+static volatile uint32_t systick_start_failure;
+
+static void stop_systick_start(enum systick_start_error cause)
+{
+	__disable_irq();
+	SysTick->CTRL = 0U;
+	SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk;
+	systick_start_failure = (uint32_t)cause;
+	/* No trustworthy tick, console or application watchdog yet. Remain here
+	 * for debugger inspection instead of returning to product initialization. */
+	for (;;) {
+		__NOP();
+	}
+}
+
+/** @brief Establish the configured 1 ms timebase, or stop before product I/O. */
+void time_init(void)
+{
+	const uint32_t run_bits = SysTick_CTRL_CLKSOURCE_Msk |
+	                          SysTick_CTRL_TICKINT_Msk | SysTick_CTRL_ENABLE_Msk;
+	uint32_t core_hz = 0U;
+	uint32_t period_counts;
+	uint32_t irq_masks;
+
+	if (!ClockDrv_GetFreq(&cvm_mcu.clockDrv, CLOCKDRV_CORE, &core_hz)) {
+		stop_systick_start(SYSTICK_CLOCK_QUERY);
+	}
+	/* The SDK derives nominal Hz from the selected clock tree, not a measurement. */
+	if (core_hz < 1000U || core_hz != (CONFIG_CORE_MHZ * 1000000ULL)) {
+		stop_systick_start(SYSTICK_CORE_FREQUENCY);
+	}
+	/* CMSIS puts SysTick at the lowest priority: any active mask blocks it. */
+	irq_masks = __get_PRIMASK() | __get_BASEPRI() | __get_FAULTMASK();
+	if (irq_masks != 0U) {
+		stop_systick_start(SYSTICK_IRQ_MASKED);
+	}
+	period_counts = core_hz / 1000U;
+	jiffies = 0U;
+	if (SysTick_Config(period_counts) != 0U) {
+		stop_systick_start(SYSTICK_CONFIG_REJECTED);
+	}
+	/* LOAD is counts minus one. VAL moves immediately; do not wait for an IRQ. */
+	if (SysTick->LOAD != period_counts - 1U || (SysTick->CTRL & run_bits) != run_bits) {
+		stop_systick_start(SYSTICK_REGISTER_MISMATCH);
+	}
+}
+#else
 void time_init(void)
 {
 	uint32_t sys_hz = 0;
@@ -25,14 +85,11 @@ void time_init(void)
 		sys_hz = clks.SysclkFreq;
 	}
 #endif
-#if CONFIG_CPU_CVM0146 == 1
-	if (!ClockDrv_GetFreq(&cvm_mcu.clockDrv, CLOCKDRV_CORE, &sys_hz) || sys_hz < 1000)
-		while (1) {}
-#endif
 	jiffies = 0;
 	if (SysTick_Config(sys_hz / 1000))
 		while (1) {}
 }
+#endif
 
 void time_on_halt_enter(void)
 {

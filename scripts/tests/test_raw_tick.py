@@ -16,14 +16,30 @@ SYS_H = """
 #include <stdbool.h>
 #include <stddef.h>
 #define CONFIG_CPU_CVM0146 1
+#define CONFIG_CORE_MHZ 120
 #define CONFIG_CANIF_RX_QUEUE_SIZE 2
 #define CONFIG_CANIF_TX_QUEUE_SIZE 2
 #include "ulp/sys_time.h"
-struct tick_regs { volatile uint32_t LOAD, VAL; };
+struct tick_regs { volatile uint32_t LOAD, VAL, CTRL; };
 struct host_mcu { int clockDrv; };
 extern struct tick_regs host_tick;
 extern struct host_mcu cvm_mcu;
 #define SysTick (&host_tick)
+struct host_scb_regs { volatile uint32_t ICSR; };
+static inline struct host_scb_regs *test_scb(void) {
+    static struct host_scb_regs regs;
+    return &regs;
+}
+#define SCB test_scb()
+#define SCB_ICSR_PENDSTCLR_Msk (1UL << 25U)
+#define SysTick_CTRL_CLKSOURCE_Msk 4U
+#define SysTick_CTRL_TICKINT_Msk 2U
+#define SysTick_CTRL_ENABLE_Msk 1U
+#define __get_PRIMASK() 0U
+#define __get_BASEPRI() 0U
+#define __get_FAULTMASK() 0U
+#define __disable_irq() ((void)0)
+#define __NOP() ((void)0)
 #define CLOCKDRV_CORE 0
 static inline bool ClockDrv_GetFreq(int *drv, int source, uint32_t *hz)
 {
@@ -31,7 +47,7 @@ static inline bool ClockDrv_GetFreq(int *drv, int source, uint32_t *hz)
     *hz = 120000000;
     return true;
 }
-static inline unsigned SysTick_Config(uint32_t n) { host_tick.LOAD = n - 1; return 0; }
+static inline unsigned SysTick_Config(uint32_t n) { host_tick.LOAD = n - 1; host_tick.CTRL = 7U; return 0; }
 void sys_init(void);
 void sys_update(void);
 void sys_feed(void);
