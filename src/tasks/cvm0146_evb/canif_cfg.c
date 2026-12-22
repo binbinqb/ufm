@@ -1,4 +1,5 @@
 #include "canif_cfg.h"
+#include "comm.h"
 
 #if CONFIG_DRIVER_CAN0 != 1
 #error EVB CanIf needs CAN0
@@ -26,6 +27,17 @@ canif_channel_t comm_ports[] = {
 #endif
 };
 const unsigned comm_port_count = COUNT(comm_ports);
+volatile comm_faults_t comm_faults[COUNT(comm_ports)];
+
+void comm_observe_status(uint32_t now_ms)
+{
+	for (unsigned i = 0; i < comm_port_count; ++i) {
+		const canif_channel_t *port = &comm_ports[i];
+		sys_fault_sample(&comm_faults[i].status_error, port->status_error, now_ms);
+		if (!port->status_error)
+			sys_fault_sample(&comm_faults[i].bus_off, port->bus_off, now_ms);
+	}
+}
 
 #if CONFIG_DBC == 1
 static canif_rx_fence_t can0_dbc_fence;

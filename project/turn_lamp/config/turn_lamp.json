@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "output": "../generated",
+  "app_bindings": "bindings.json",
+  "buses": [
+    {
+      "channel": 0,
+      "dbc": "turn_lamp.dbc",
+      "node": "TurnLamp"
+    }
+  ]
+}

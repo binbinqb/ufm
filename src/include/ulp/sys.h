@@ -3,6 +3,7 @@
 
 #include "ulp/config.h"
 #include "ulp/sys_time.h"
+#include "ulp/sys_timer.h"
 #include "ulp/console.h"
 //typedef int32_t time_t;
 #include "shell/ansi.h"
@@ -36,17 +37,12 @@ enum {
 #endif
 extern char sys_line[CONFIG_SYS_LINE_SIZE];
 
+#include "ulp/sys_irq.h"
+
+/* 仅供 Shell 屏蔽测试使用，不作为成对临界区入口。 */
 #if CONFIG_CORE_CM0 == 1
-/*cm0 do not support BASEPRI*/
-#define sys_protect()      __disable_interrupt()
-#define sys_unprotect()    __enable_interrupt()
 #define sys_protect_ex(p)  __disable_interrupt()
 #else
-/*disable priority <= SYS_PRIORITY_CRITICAL
-note: do not try to use 0 to disable all interrupt(0 = unprotect)!!!
-*/
-#define sys_protect()      __set_BASEPRI(SYS_PRIORITY_CRITICAL << 6)
-#define sys_unprotect()    __set_BASEPRI(0)
 #define sys_protect_ex(p)  __set_BASEPRI((p) << 6)
 #endif
 
@@ -64,11 +60,6 @@ void sys_reset(void);
 void sys_mdelay(int ms);
 int sys_uuid(void);
 void sys_feed(void); //feed the watchdog
-
-/*callback() will be called after delay_ms*/
-int sys_alarm_ex(int delay_ms, const void *callback, const void *callpara);
-#define sys_alarm(ms, cb) sys_alarm_ex(ms, (const void *) cb, NULL)
-void sys_alarm_cancel(const void *callback);
 
 /*
 0->never wakeup, return real ms in sleep state

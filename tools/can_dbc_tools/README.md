@@ -79,6 +79,7 @@ CAN0 的 0x180 返回 GPIO 回读，0x181 电流有效性为 NoSensor。CAN1 的
 - [应用模型](../../src/tasks/cvm0146_evb/config/cvm0146_evb_signals.json) 定义 60 个信号。类型支持 bool、固定宽度整数、float 和从 0 连续编号的 enum。default 填整数，枚举填下标。初始化时读取得到默认值，返回 false。
 - [通信映射](../../src/tasks/cvm0146_evb/config/cvm0146_evb_bindings.json) 的 model 路径相对映射文件。in 由接收适配器写入，out 由应用写入，未映射的信号供本地模块读写。每个信号最多绑定一次。没有 model 的旧映射仍生成直通接口。
 - 枚举默认按 DBC 标签匹配。映射项可加 `"raw_values":["ON","OFF","BLINK","INVALID"]`，数组位置为总线原始码，字符串为应用枚举名。TX 要求一一对应。当前要求完整的无符号 DBC 枚举表，数值类型须与生成器推导类型一致。
+- 带比例或偏移的 TX 信号若要直接发送 DBC 原始整数，可在映射项加 `"raw": true`。此时应用模型类型必须与 DBC 推导的整数存储类型一致（例如 uint16_t），`rte_comm.c` 直接把 RTE 值交给 pack，不再调用 `encode` 或缩放函数。范围仍按 DBC 位宽检查，例如一位 uint8 信号的值 2 会被拒绝。`raw` 只适用于方向为 out 的整数信号，不能用于枚举、浮点或接收信号。转向灯电压用它保持 0..5000 mV 原值和 0xFFFF 无效码。
 - 业务只包含 `app_signals.h`。仅在单线程前台使用，每个本地信号安排一个写入者。读返回有效性，超时保留上次值和时间戳。业务枚举 INVALID 和通信超时分别处理。写成功仅代表本地存储更新。
 - EVB 初始化调用 `app_signal_init()`。前台依次推进 DbcComm RX 超时、分发 CanIf RX、更新应用时钟、运行应用、处理 DbcComm 周期 TX 和 CanIf TX。RX 报文校验通过后立即发布，应用状态保留原始接收时间，无需 `comm_service` 缓存或全信号轮询。
 - 无 CAN 的业务可单独编译生成目录 `rte/app_signals.c`，加上 `rte/` 头文件目录，不依赖 CanIf、DBC 或编解码代码。

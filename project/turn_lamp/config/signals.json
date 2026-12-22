@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "signals": {
+    "left_status": {
+      "status": "valid",
+      "type": "enum",
+      "enum_group": "lamp_state",
+      "values": [
+        "OFF",
+        "ON",
+        "FAULT",
+        "INVALID"
+      ]
+    },
+    "right_status": {
+      "status": "valid",
+      "type": "enum",
+      "enum_group": "lamp_state",
+      "values": [
+        "OFF",
+        "ON",
+        "FAULT",
+        "INVALID"
+      ]
+    },
+    "turn_mode": {
+      "status": "valid",
+      "type": "enum",
+      "values": [
+        "OFF",
+        "LEFT",
+        "RIGHT",
+        "HAZARD"
+      ]
+    },
+    "left_output": {
+      "status": "valid",
+      "type": "uint8_t"
+    },
+    "right_output": {
+      "status": "valid",
+      "type": "uint8_t"
+    },
+    "left_diag_valid": {
+      "status": "valid",
+      "type": "uint8_t"
+    },
+    "right_diag_valid": {
+      "status": "valid",
+      "type": "uint8_t"
+    },
+    "left_voltage_mv": {
+      "status": "valid",
+      "type": "uint16_t",
+      "default": 65535
+    },
+    "right_voltage_mv": {
+      "status": "valid",
+      "type": "uint16_t",
+      "default": 65535
+    }
+  }
+}

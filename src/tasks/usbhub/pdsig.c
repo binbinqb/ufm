@@ -183,10 +183,10 @@ static int sig_on_ping_timeout(void)
 {
 	sig_status.lost = 1;
 	led_on(LED_ERR);
-	sys_protect();
+	sys_irq_state_t irq_state1 = sys_irq_save();
 	bsp_init_can();
 	bsp_can->ioctl(CAN_IOCTL_ISR_RX0, sig_on_can_rx_isr);
-	sys_unprotect();
+	sys_irq_restore(irq_state1);
 	return 0;
 }
 
@@ -248,10 +248,10 @@ static int sig_on_req_gpio(void)
 {
 	int ecode = -1;
 
-	sys_protect();
+	sys_irq_state_t irq_state2 = sys_irq_save();
 	int idx = sig_req_gpio_para.idx;
 	int yes = sig_req_gpio_para.yes;
-	sys_unprotect();
+	sys_irq_restore(irq_state2);
 
 	//process virtual gpio
 	if(yes) {
@@ -451,9 +451,9 @@ static void dump_can_data(void)
 	int bytes;
 	char *buffer = NULL;
 
-	sys_protect();
+	sys_irq_state_t irq_state3 = sys_irq_save();
 	bytes = buf_size(&sig_data_fm_can);
-	sys_unprotect();
+	sys_irq_restore(irq_state3);
 	sys_verify(bytes > 0);
 	sys_alarm(100, sig_cnsl_can_rx_frame_timeout);
 	if(!shell_is_muted(NULL)) {
@@ -463,9 +463,9 @@ static void dump_can_data(void)
 		}
 	}
 
-	sys_protect();
+	sys_irq_state_t irq_state4 = sys_irq_save();
 	bytes = buf_pop(&sig_data_fm_can, sys_line, sizeof(sys_line));
-	sys_unprotect();
+	sys_irq_restore(irq_state4);
 
 	for(int i = 0; i < bytes; i ++) {
 		console_putchar(sys_line[i]);

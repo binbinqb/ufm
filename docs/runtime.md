@@ -56,4 +56,28 @@ flowchart TD
 
 20 ms 周期从相位 0 一次推进 43 ms，最多尝试一次最新状态，相位保留 3 ms，无退避时再推进 17 ms 到下一周期点。显式发送成功只清除同报文在 DbcComm 中的挂起和退避，不改变相位。事件不套用周期状态合并。没有真实新采样就不补做按键或 ADC 判断；两次相同 S2 采样也不能证明中间始终稳定。精确边界见 [第 12 阶段 Host 回归](dbc-timing-audit.md)，不要与板上观察到的周期或反馈延迟混记。
 
-当前 Uds_Tick 按 elapsed 循环补执行。只有确认每一步的协议副作用和计时等价后才能换为批量推进。测量 NVM 擦写、Shell 大量输出、UDS 连续请求、总线突发及中断嵌套下最长循环。未取得产品允许的最大响应时间前，不宣称实时性达标。
+[UDS 延时推进](../src/mid/uds/user/uds_elapsed.h) 把一次积压的 `elapsed` 一次加到 `timeStamp_ms` 和三个服务器计时器，替代逐次 `Uds_Tick()` 循环；协议事件仍由 `Uds_Run()` 按时间戳处理。这样做的条件是中间不穿插收帧、回调或 `Uds_Run()`。主机已把批量推进与逐 Tick 对照：0、周期边界、持续积压和 `UINT32_MAX` 回绕后的计时值相同；500 ms 后先让 S3 超时、再处理同轮会话请求的顺序也一致。以后若 `Uds_Tick()` 增加其他副作用，必须重新验证等价性。测量 NVM 擦写、Shell 大量输出、UDS 连续请求、总线突发及中断嵌套下最长循环；未取得产品允许的最大响应时间前，不宣称实时性达标。
+
+## 公共定时器和 EVB 运行记录
+
+[底层整改 L01～L06](low-level-remediation.md) 对应当前工作树。临界区改为局部变量保存 sys_irq_save() 的结果，按进入的逆序调用 sys_irq_restore(state)。旧的 sys_protect()/sys_unprotect() 已从活动源码移除，外部代码需成对迁移，包括提前返回路径。CM3/4 沿用 0x40 分组阈值，数值更小的非零 BASEPRI 保持不变。该阈值以上仍可抢占的中断不能操作定时器。临界区只保证本核屏蔽范围内的互斥。
+
+sys_timer_update 每轮按截止时间选定最多 32 个到期槽，临时索引表占 32 字节栈空间，实际栈帧以编译测量为准。锁外执行回调。嵌套更新跳过定时器，其余系统服务仍可能重入。取消尚未取出的任务立即生效，已取出的回调会执行完。显式重设或取消优先于回调返回值，同轮新登记任务下轮才有资格执行。周期从回调返回后重新计时。禁止在回调中等待另一软件定时器完成。
+
+普通模式每轮调用一次 __sys_update。低功耗模式保留原行为，开启软件定时器时由定时器及休眠路径处理，关闭时仍调用一次钩子并更新 LED。
+
+EVB 调试器可读 evb_health。adc_init、can_init、i2c_init 为启动返回值。开启 CanIf 后先看 comm_attempted，再解释 comm_init。max_interval_ms 为相邻前台时间戳的最大无符号差，第一段从通信初始化前开始，包含后续外设初始化。comm_runs 在完成发送调度后累加，control_runs 仅在启用 RTE 且执行控制后累加。计数允许回绕，不能由此推断任务按期完成。板级 can_init_status 按物理编号记录已启用通道的 status 返回值。未启用项不判定为成功。这些 RAM 记录复位即清除，不参与输出或喂狗决策。
+
+## 执行时间与故障记录
+
+[sys_monitor.h](../src/include/ulp/sys_monitor.h) 提供两个只由前台写入的静态记录类型，不调用日志、不分配内存。
+
+`sys_duration_t` 保存最近一次和历次最大的处理器周期差，只在新的最大值上换算成微秒，结果向上取整。EVB 通过 [profile_cvm0146.h](../src/lib/sys/profile_cvm0146.h) 打开 DWT 的 `CYCCNT`，从 `ClockDrv_GetFreq()` 取得频率；启动时先确认计数器真的在走，失败时 `clock_hz = 0`。此时 `max_us = 0` 表示没有测到，不是零耗时。`evb_health` 为 background（`sys_update`）、rx（`comm_rx_run`）、control（`run_load_control`，只在 RTE 路径）、tx（`comm_tx_run`）、nvm（启用时）、feed（`sys_feed`）和整个 loop 各保存一份记录。一次测量跨过的时间包含该段内发生的其他活动及中断；它只能说明观测到的最大间隔，不等于单任务的最坏执行时间，也不能单独证明周期或响应时限。`CYCCNT` 回绕周期约 35.8 s（120 MHz），更长的停顿会被按无符号差误读；`min_msp` 是测量点采到的最低 MSP，只能作为栈余量参考，不能代替完整栈水位。
+
+`sys_fault_t` 的 `active` 表示当前是否仍在故障，`occurrences` 是进入故障的次数（持续失败不重复计数，达到 `UINT32_MAX` 后保持），`first_ms` 是首次发生时刻，`last_ms` 是最近一次失败样本，`recovered_ms` 是最近一次恢复时刻且再次故障时不清零。时间戳 0 是有效值，是否发生过只看次数和 `active`。EVB 的启动记录 adc_start、can_start、i2c_start、comm_start 只在初始化失败时置位，启动之后没有重试，所以不会自动清除。运行期的 `comm_faults[i]` 逐路记录 CanIf 的 `status_error` 和 `bus_off`；状态读取失败时保留已知的 bus_off 结论，恢复正常且可读取后才置为恢复。`adc_sample_fault` 记录 EVB 同一轮采样组不完整，`pwm_write_fault` 记录 PWM 写入失败，即使随后成功关灯也保留这次失败。它们都只在当前前台路径里被采样；其他未迁移的故障路径仍只调用 `sys_error()`。这些记录没有被接入看门狗或输出降级条件，未验证的故障不能据此声称系统会自动恢复。
+
+## 2026-12-22 板测
+
+隔离 CVM0146 EVB 上，DWT 自检为 120 MHz，空载 loop 最大 1390 µs。15 次 `help` 共用 18405 字节输出时，单轮 loop 到 108800 µs、最大间隔 109 ms；一条 `CANIF tx 0` 的约 300 字节输出对照为 24.7 ms。UDS 连续 3305 次 TesterPresent、3303 条合法响应时 loop 仍 1390 µs；双 CAN 每路注入约 4.3～4.5 k帧/s 的 8 字节帧（CAN0/1 各 9003/9019 帧被 EVB 接收）时 `rx_peak=4/4`（容量 32）、无丢失、`busy_max_ms=0`，loop 仍 1390 µs。CAN0 收发器待机时 `comm_faults[0].bus_off` 捕获了首次/最近/恢复时刻与反复进入次数。完整数据、限制和 Flash 备份见 [第二阶段板测记录](board-test-2026-12-22-lowlevel.md)。
+
+这组数据证实了控制台输出可以阻塞前台到 109 ms。产品确认 Shell 仅供调试，暂不要求整改这个同步输出；量产实时性应在关闭 Shell 的构建中另行设定最大允许延迟并复测。L04、L05 仍开放。`NVM read` 未增加超过控制台基准的阻塞，NVM 写/擦除、长时间压力、冻结任务和看门狗策略未验证。

@@ -34,15 +34,16 @@ static int _cnsl_fifo_send(struct console_s *cnsl, int data)
 		fifo->tx_timer = 0;
 		fifo->tx_bytes = 0;
 	}
+	return 0;
 }
 
 static int _cnsl_fifo_recv(struct console_s *cnsl)
 {
 	cnsl_fifo_t *fifo = (cnsl_fifo_t *) cnsl->priv;
 	uint8_t data;
-	sys_protect();
+	sys_irq_state_t irq_state1 = sys_irq_save();
 	buf_pop(&fifo->rx_fifo, &data, 1);
-	sys_unprotect();
+	sys_irq_restore(irq_state1);
 	return data;
 }
 

@@ -28,6 +28,10 @@ make.env
 
 #ewarm files
 build/*
+project/turn_lamp/obj/
+project/turn_lamp/*.uvguix.*
+project/turn_lamp/*.uvoptx
+project/turn_lamp/JLinkSettings.ini
 projects/*
 export-src/*
 *.pyc

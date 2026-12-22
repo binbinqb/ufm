@@ -30,6 +30,11 @@ typedef struct {
 	unsigned head, tail;     /* RX 中断写 head，前台读 tail */
 	unsigned first, pending; /* TX 队首下标和待发数量 */
 	unsigned submitted, tx_drop, tx_errors;
+	/* 接收峰值由 ISR 写，其余由前台写。持续忙只统计驱动返回的 BUSY。 */
+	volatile unsigned rx_peak;
+	unsigned tx_peak;
+	uint32_t busy_start_ms, busy_max_ms;
+	bool tx_busy;
 	uint8_t channel; /* 物理通道号，允许只启用 CAN0 和 CAN3 */
 	bool bus_off;
 	bool status_error;

@@ -104,10 +104,10 @@ static int iox_on_ping_timeout(void)
 //#endif
 	iox_set_gpio(BSP_GPO_RL, 1);
 
-	sys_protect();
+	sys_irq_state_t irq_state1 = sys_irq_save();
 	bsp_init_can();
 	bsp_can->ioctl(CAN_IOCTL_ISR_RX0, iox_on_can_rx_isr);
-	sys_unprotect();
+	sys_irq_restore(irq_state1);
 	return 0;
 }
 
@@ -143,10 +143,10 @@ static int iox_on_req_uuid(void)
 
 static int iox_on_req_gpio(void)
 {
-	sys_protect();
+	sys_irq_state_t irq_state2 = sys_irq_save();
 	int idx = iox_req_gpio_para.idx;
 	int yes = iox_req_gpio_para.yes;
-	sys_unprotect();
+	sys_irq_restore(irq_state2);
 
 	sys_verify(CH_IS_IOX(idx));
 	iox_set_gpio(idx, yes);

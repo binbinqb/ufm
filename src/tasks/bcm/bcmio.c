@@ -114,7 +114,7 @@ static void bcm_on_execute(can_msg_t *msg)
 static int bcm_on_execute(void)
 {
 	bcm_instr_t instr;
-	sys_protect();
+	sys_irq_state_t irq_state1 = sys_irq_save();
 	while(1) {
 		buf_pop(&bcm_instr_q, &instr, sizeof(instr));
 		bcm_execute(&instr);
@@ -122,7 +122,7 @@ static int bcm_on_execute(void)
 		if(bytes < sizeof(bcm_instr_t))
 			break;
 	}
-	sys_unprotect();
+	sys_irq_restore(irq_state1);
 	bsp_execute();
 }
 #endif

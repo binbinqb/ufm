@@ -1,4 +1,6 @@
 #include "ulp/sys.h"
+#include "ulp/sys_monitor.h"
+#include "profile_cvm0146.h"
 #include "ulp/led.h"
 #include "cvm0146_evb_cfg.h"
 #include "evb_io.h"
@@ -45,14 +47,62 @@ static void show_buttons(unsigned buttons)
 
 #endif
 
+/* 仅前台写，供调试器读取。启动错误保留到复位，运行计数按 32 位回绕。
+ * 记录任务完成不代表输入有效，不据此改变喂狗或降级条件。 */
+static volatile struct {
+	sys_fault_t adc_start, can_start, i2c_start;
+	uint32_t clock_hz;
+	uint32_t min_msp;
+	sys_duration_t loop, background, feed;
+#if CONFIG_FLASH_NVM == 1
+	sys_duration_t nvm;
+#endif
+	int adc_init;
+	int can_init;
+	int i2c_init;
+#if CONFIG_CANIF == 1
+	sys_fault_t comm_start;
+	sys_duration_t rx, tx;
+	bool comm_attempted;
+	int comm_init;
+	uint32_t comm_runs;
+	uint32_t max_interval_ms;
+#if EVB_RTE_ACTIVE
+	sys_duration_t control;
+	uint32_t control_runs;
+#endif
+#endif
+} evb_health;
+
+/* 测量点只读取寄存器，不输出日志。MSP 最小样本不能代替整栈水位。 */
+static uint32_t profile_mark(void)
+{
+	uint32_t sp = cvm_profile_stack();
+	if (sp < evb_health.min_msp)
+		evb_health.min_msp = sp;
+	if (evb_health.clock_hz == 0)
+		return 0;
+	return cvm_profile_cycles();
+}
+
+static void profile_finish(volatile sys_duration_t *sample, uint32_t start)
+{
+	uint32_t end = profile_mark();
+	sys_duration_sample(sample, start, end, evb_health.clock_hz);
+}
+
 int main(void)
 {
 	sys_init();
+	evb_health.clock_hz = cvm_profile_init();
+	evb_health.min_msp = cvm_profile_stack();
 #if CONFIG_FLASH_NVM == 1
 	cvm_nvm_init();
 #endif
-	if (evb_adc_init())
+	evb_health.adc_init = evb_adc_init();
+	if (evb_health.adc_init)
 	{
+		sys_fault_sample(&evb_health.adc_start, true, time_get(0));
 		sys_error("ADC initialization failed\n");
 	}
 #if EVB_RTE_ACTIVE
@@ -60,8 +110,10 @@ int main(void)
 	app_signal_init();
 #endif
 	const int canStatus = evb_can_init();
+	evb_health.can_init = canStatus;
 	if (canStatus != 0)
 	{
+		sys_fault_sample(&evb_health.can_start, true, time_get(0));
 		sys_error("CAN initialization failed\n");
 	}
 #if CONFIG_CANIF == 1
@@ -69,15 +121,20 @@ int main(void)
 	uint32_t lastMs = time_get(0);
 	if (canStatus == 0)
 	{
-		communicationReady = comm_init() == 0;
+		evb_health.comm_attempted = true;
+		evb_health.comm_init = comm_init();
+		communicationReady = evb_health.comm_init == 0;
 		if (!communicationReady)
 		{
+			sys_fault_sample(&evb_health.comm_start, true, time_get(0));
 			sys_error("CanIf initialization failed\n");
 		}
 	}
 #endif
-	if (evb_i2c_init())
+	evb_health.i2c_init = evb_i2c_init();
+	if (evb_health.i2c_init)
 	{
+		sys_fault_sample(&evb_health.i2c_start, true, time_get(0));
 		sys_error("I2C initialization failed\n");
 	}
 	evb_peripherals_init();
@@ -89,31 +146,53 @@ int main(void)
 #endif
 	for (;;)
 	{
+		const uint32_t loop_start = profile_mark();
+		uint32_t start = loop_start;
 		sys_update();
+		profile_finish(&evb_health.background, start);
 #if CONFIG_CANIF == 1
 		/* 通信和本地控制共用本轮的时间，CAN 故障不影响按键计时。 */
 		const uint32_t nowMs = time_get(0);
 		const uint32_t elapsed = nowMs - lastMs;
 		lastMs = nowMs;
+		/* 首次间隔也包含通信及外设初始化，以便观察首次调度积压。 */
+		if (elapsed > evb_health.max_interval_ms)
+		{
+			evb_health.max_interval_ms = elapsed;
+		}
 		if (communicationReady)
 		{
+			start = profile_mark();
 			comm_rx_run(nowMs, elapsed);
+			profile_finish(&evb_health.rx, start);
+			if (elapsed > 0)
+				comm_observe_status(nowMs);
 		}
 #if EVB_RTE_ACTIVE
 		if (elapsed > 0)
 		{
+			start = profile_mark();
 			run_load_control(&lamp, nowMs);
+			profile_finish(&evb_health.control, start);
+			++evb_health.control_runs;
 		}
 #endif
 		if (communicationReady)
 		{
+			start = profile_mark();
 			comm_tx_run(elapsed);
+			profile_finish(&evb_health.tx, start);
+			++evb_health.comm_runs;
 		}
 #endif
 #if CONFIG_FLASH_NVM == 1
+		start = profile_mark();
 		cvm_nvm_update();
+		profile_finish(&evb_health.nvm, start);
 #endif
+		start = profile_mark();
 		sys_feed();
+		profile_finish(&evb_health.feed, start);
 #if !EVB_RTE_ACTIVE
 		const unsigned buttons = evb_buttons();
 		if (buttons != previous)
@@ -122,5 +201,6 @@ int main(void)
 			previous = buttons;
 		}
 #endif
+		profile_finish(&evb_health.loop, loop_start);
 	}
 }

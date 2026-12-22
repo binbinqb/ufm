@@ -108,7 +108,8 @@ def check_config(fname):
 	# Make 用 y 选源，cfgc.py 把 y 写成 1，关闭时不生成宏。
 	# 非 EVB 的历史预设仍允许用 1 开启模块。
 	evb_task = "CONFIG_TASK_CVM0146_EVB"
-	if settings.get(evb_task, "n") != "n" or evb_task in enabled:
+	lamp_task = "CONFIG_TASK_TURN_LAMP"
+	if any(settings.get(task, "n") != "n" for task in (evb_task, lamp_task)):
 		for key in sorted(read_build_switches()):
 			value = settings.get(key, "n")
 			if value not in ("y", "n"):
@@ -123,7 +124,26 @@ def check_config(fname):
 		if key.startswith(module_prefixes) or "CMD" in key or key in features:
 			raise ValueError("Configuration mismatch: " + key)
 
-	if evb_task not in enabled:
+	if lamp_task in enabled:
+		tasks = [key for key in enabled if key.startswith("CONFIG_TASK_")]
+		if len(tasks) != 1 or duplicate:
+			raise ValueError("Turn lamp needs one task and no duplicate keys")
+		for key in ("CPU_CVM0146", "DRIVER_GPIO", "DRIVER_ADC0", "DRIVER_ADC1",
+		            "ADC0_DMA", "ADC1_DMA", "DRIVER_CAN0", "CANIF", "DBC"):
+			if "CONFIG_" + key not in enabled:
+				raise ValueError("Turn lamp requires CONFIG_" + key)
+		for key in enabled:
+			if key.startswith("CONFIG_EVB_") or key in ("CONFIG_DBC_BENCH", "CONFIG_UDS", "CONFIG_ISOTP"):
+				raise ValueError("Turn lamp does not support " + key)
+		for name in ("Makefile", "dbc_generated_can0.c", "dbc_generated_can0.h",
+		             "dbc_binding_can0.c", "dbc_binding_can0.h", "dbc_bindings.c", "dbc_bindings.h",
+		             "comm_signals.c", "comm_signals.h", "rte_comm.c", "rte_comm.h",
+		             "rte/Makefile", "rte/app_signals.c", "rte/app_signals.h",
+		             "rte/rte_types.h", "rte/rte_internal.h"):
+			path = Path("project/turn_lamp/generated") / name
+			if not path.is_file():
+				raise ValueError("Missing turn lamp file: " + str(path))
+	elif evb_task not in enabled:
 		if enabled.intersection({"CONFIG_EVB_RTE", "CONFIG_DBC_BENCH"}):
 			raise ValueError("EVB matrix and Bench commands require the EVB product")
 		return
@@ -152,7 +172,7 @@ def check_config(fname):
 				raise ValueError("Expected a positive decimal EVB queue size: " + name)
 			if header_values.get(name) != value:
 				raise ValueError("Configuration mismatch: " + name)
-	if "CONFIG_DBC" in enabled and "CONFIG_DRIVER_CAN1" not in enabled:
+	if evb_task in enabled and "CONFIG_DBC" in enabled and "CONFIG_DRIVER_CAN1" not in enabled:
 		raise ValueError("EVB DBC requires CAN1")
 
 def iar_check(fname):

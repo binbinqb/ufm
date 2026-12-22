@@ -65,13 +65,17 @@ static void receive(const can_bus_t *bus, can_msg_t *msg)
 		return;
 	unsigned head = __atomic_load_n(&port->head, __ATOMIC_RELAXED);
 	unsigned next = (head + 1) % (CONFIG_CANIF_RX_QUEUE_SIZE + 1);
-	if (!valid_frame(msg) || next == __atomic_load_n(&port->tail, __ATOMIC_ACQUIRE)) {
+	unsigned tail = __atomic_load_n(&port->tail, __ATOMIC_ACQUIRE);
+	if (!valid_frame(msg) || next == tail) {
 		++port->rx_drop;
 		return;
 	}
 	port->rx_ms[head] = time_get(0);
 	port->rx[head] = *msg;
 	++port->received;
+	unsigned depth = (next + CONFIG_CANIF_RX_QUEUE_SIZE + 1u - tail) % (CONFIG_CANIF_RX_QUEUE_SIZE + 1u);
+	if (depth > port->rx_peak)
+		port->rx_peak = depth;
 	__atomic_store_n(&port->head, next, __ATOMIC_RELEASE);
 }
 
@@ -108,6 +112,11 @@ int canif_init(canif_channel_t *channels, unsigned count,
 		port->tail = 0;
 		port->first = 0;
 		port->pending = 0;
+		port->rx_peak = 0;
+		port->tx_peak = 0;
+		port->tx_busy = false;
+		port->busy_start_ms = 0;
+		port->busy_max_ms = 0;
 		port->submitted = 0;
 		port->tx_drop = 0;
 		port->tx_errors = 0;
@@ -188,6 +197,8 @@ static canif_tx_result_t queue_tx(unsigned channel, const can_msg_t *msg, bool l
 	port->tx[slot] = *msg;
 	port->tx_latest[slot] = latest;
 	++port->pending;
+	if (port->pending > port->tx_peak)
+		port->tx_peak = port->pending;
 	return CANIF_TX_ACCEPTED;
 }
 
@@ -269,6 +280,20 @@ static void dispatch(canif_channel_t *port)
 	}
 }
 
+/* 从首次忙计至最近一次观察，含恢复或离线。跨零按无符号差值计算。 */
+static void observe_busy(canif_channel_t *port, bool busy)
+{
+	if (!port->tx_busy && !busy)
+		return;
+	uint32_t now = time_get(0);
+	if (!port->tx_busy)
+		port->busy_start_ms = now;
+	uint32_t elapsed = now - port->busy_start_ms;
+	if (elapsed > port->busy_max_ms)
+		port->busy_max_ms = elapsed;
+	port->tx_busy = busy;
+}
+
 void canif_status_run(void)
 {
 #if CONFIG_CPU_CVM0146 == 1
@@ -281,6 +306,7 @@ void canif_status_run(void)
 
 		/* 状态未知或已离线，恢复后不能补发之前的控制请求。 */
 		if (port->bus_off || port->status_error) {
+			observe_busy(port, false);
 			port->tx_drop += port->pending;
 			port->pending = 0;
 		}
@@ -310,6 +336,7 @@ void canif_tx_run(void)
 				break;
 			const can_msg_t *msg = &port->tx[port->first];
 			int result = port->bus->send(msg);
+			observe_busy(port, result == CAN_SEND_BUSY);
 			if (result == CAN_SEND_BUSY)
 				break;
 

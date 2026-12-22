@@ -40,9 +40,12 @@ void led_hwSetStatus(led_t led, led_status_t status)
 #if EVB_RTE_ACTIVE
 #include "app_signals.h"
 #include "ulp/adc.h"
+#include "ulp/sys_monitor.h"
 #include "ulp/pwm.h"
 
 #if CONFIG_DRIVER_PWM2 == 1
+static volatile sys_fault_t pwm_write_fault;
+
 static void update_red(uint32_t now_ms, bool pot_valid, uint32_t pot_permille)
 {
 	static bcm_lamp_t selector;
@@ -57,7 +60,10 @@ static void update_red(uint32_t now_ms, bool pot_valid, uint32_t pot_permille)
 
 	/* 写失败时尝试关灯。下次即使请求相同，也要重新写入。 */
 	if (duty != applied) {
-		if (pwm20.set(duty) != 0) {
+		int result = pwm20.set(duty);
+		/* 尝试关灯成功也不能证明原请求已执行。 */
+		sys_fault_sample(&pwm_write_fault, result != 0, now_ms);
+		if (result != 0) {
 			(void)pwm20.set(0);
 			applied = -1;
 			app_signal_write_led_rgb_mode(APP_LED_RGB_MODE_INVALID);
@@ -77,6 +83,8 @@ static void update_red(uint32_t now_ms, bool pot_valid, uint32_t pot_permille)
 #endif
 
 #if CONFIG_DRIVER_ADC0 == 1
+static volatile sys_fault_t adc_sample_fault;
+
 static bool pot_value(float volts, uint32_t *permille)
 {
 	/* 只有读数在量程内才转整数，NaN 也会被拒绝。 */
@@ -105,7 +113,9 @@ static void sample_analog(uint32_t now_ms)
 	bool pot2_valid = pot_value(adc1.read("AN_POT_2"), &pot2);
 
 	/* 整组有效才更新电压和 POT2。POT1 单独参与调光。 */
-	if (valid && pot2_valid && vbat >= 0.0f) {
+	bool group_valid = valid && pot2_valid && vbat >= 0.0f;
+	sys_fault_sample(&adc_sample_fault, !group_valid, now_ms);
+	if (group_valid) {
 		app_signal_write_battery_voltage(vbat);
 		app_signal_write_pot2_permille(pot2);
 		app_signal_write_analog_valid(APP_ANALOG_VALID_VALID);
@@ -113,6 +123,9 @@ static void sample_analog(uint32_t now_ms)
 		app_signal_write_analog_valid(APP_ANALOG_VALID_INVALID);
 	}
 #else
+#if CONFIG_DRIVER_ADC0 == 1
+	sys_fault_sample(&adc_sample_fault, !valid, now_ms);
+#endif
 	app_signal_write_analog_valid(APP_ANALOG_VALID_INVALID);
 #endif
 #if CONFIG_DRIVER_PWM2 == 1

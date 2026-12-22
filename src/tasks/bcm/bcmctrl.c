@@ -202,19 +202,19 @@ int bcm_on_set_gpio_PROBEx(int gpio, int yes)
 static void bcm_dump_iox_rpt(void *str, bcmiox_rpt_t *rpt)
 {
 	char *line = str;
-	sys_protect();
+	sys_irq_state_t irq_state1 = sys_irq_save();
 	sprintf(line, "{'uuid': '0x%08x', 'n_ch': %d, 'n_ch_probe': %d}",
 		rpt->uuid,
 		rpt->nr_of_ch,
 		rpt->nr_of_probe
 	);
-	sys_unprotect();
+	sys_irq_restore(irq_state1);
 }
 
 static void bcm_dump_plc_rpt(void *str, bcmplc_rpt_t *rpt)
 {
 	char *line = str;
-	sys_protect();
+	sys_irq_state_t irq_state2 = sys_irq_save();
 	sprintf(line, "{'type':'%s', 'slot':%d, 'imag':'0x%08X', 'push':%d, 'warn':%d, 'estop':%d, 'end':%d, 'ng':%d, 'state':'%s', 'uuid':'0x%08X'}",
 		bcm_flags.plc_is_ready ? bcm_jig_name : "LOST",
 		bcm_slot, //rpt->slot,
@@ -227,7 +227,7 @@ static void bcm_dump_plc_rpt(void *str, bcmplc_rpt_t *rpt)
 		bcm_state_names[bcm_state],
 		sys_uuid()
 	);
-	sys_unprotect();
+	sys_irq_restore(irq_state2);
 }
 
 static void bcm_ping(void)
@@ -464,9 +464,9 @@ static void bcm_dump_iox_data(void)
 	int bytes;
 	char *buffer = NULL;
 
-	sys_protect();
+	sys_irq_state_t irq_state3 = sys_irq_save();
 	bytes = buf_size(&bcm_data_fm_iox);
-	sys_unprotect();
+	sys_irq_restore(irq_state3);
 	sys_verify(bytes > 0);
 	sys_alarm(100, bcm_cnsl_iox_rx_frame_timeout);
 	if(!shell_is_muted(NULL)) {
@@ -481,9 +481,9 @@ static void bcm_dump_iox_data(void)
 	sys_verify(buffer != NULL);
 	bytes = bytes > 128 ? 128 : bytes;
 
-	sys_protect();
+	sys_irq_state_t irq_state4 = sys_irq_save();
 	buf_pop(&bcm_data_fm_iox, buffer, bytes);
-	sys_unprotect();
+	sys_irq_restore(irq_state4);
 
 	for(int i = 0; i < bytes; i ++) {
 		console_putchar(buffer[i]);

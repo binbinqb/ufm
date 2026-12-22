@@ -223,12 +223,12 @@ static int plc_on_estop(void)
 
 static int plc_on_mode(void)
 {
-	sys_protect();
+	sys_irq_state_t irq_state1 = sys_irq_save();
 	//power_set_mode(UUT_PMOD_OFF);
 	power_set_mode((uut_power_mode_t) plc_req_mode_para.pmod);
 	bsp_vll_set_volt(plc_req_mode_para.vlly);
 	eload_set_input((const char *) plc_req_mode_para.inpt);
-	sys_unprotect();
+	sys_irq_restore(irq_state1);
 	return 0;
 }
 
@@ -554,9 +554,9 @@ static void dump_can_data(void)
 	int bytes;
 	char *buffer = NULL;
 
-	sys_protect();
+	sys_irq_state_t irq_state2 = sys_irq_save();
 	bytes = buf_size(&plc_data_fm_can);
-	sys_unprotect();
+	sys_irq_restore(irq_state2);
 	sys_verify(bytes > 0);
 	sys_alarm(100, plc_sig_cnsl_rx_frame_timeout);
 	if(!shell_is_muted(NULL)) {
@@ -566,9 +566,9 @@ static void dump_can_data(void)
 		}
 	}
 
-	sys_protect();
+	sys_irq_state_t irq_state3 = sys_irq_save();
 	bytes = buf_pop(&plc_data_fm_can, sys_line, sizeof(sys_line));
-	sys_unprotect();
+	sys_irq_restore(irq_state3);
 
 	for(int i = 0; i < bytes; i ++) {
 		console_putchar(sys_line[i]);

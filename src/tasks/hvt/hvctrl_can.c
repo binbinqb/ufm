@@ -291,9 +291,9 @@ static void hvt_can_dump_cnsl_resp(void)
 
 	//show data
 	while(buf_size(&hvt_data_fm_can) > 0) {
-		sys_protect();
+		sys_irq_state_t irq_state1 = sys_irq_save();
 		int bytes = buf_pop(&hvt_data_fm_can, sys_line, sizeof(sys_line));
-		sys_unprotect();
+		sys_irq_restore(irq_state1);
 
 		for(int i = 0; i < bytes; i ++) {
 			console_putchar(sys_line[i]);

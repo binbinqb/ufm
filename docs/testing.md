@@ -70,3 +70,26 @@ Pop-Location
 | 版本可复现 | 干净工作副本生成、导出包重建 | 预设、生成结果、目标文件和交付说明一致 |
 
 资源示例只用于估算。若帧 16 B、时间戳 4 B、布尔值 1 B，当前单路队列数组为 33×16 + 33×4 + 16×16 + 16 = 932 B，不含通道其余成员。目标尺寸、时限和允许丢帧策略待实测与产品约束确定。任何未测项都不能标记通过。
+
+## 底层整改回归
+
+在仓库根执行以下命令，使用 Python、GCC 和临时目录，无需修改当前产品配置。
+
+~~~powershell
+python -B -m unittest discover -s scripts/tests
+Push-Location tools/can_dbc_tools
+python -B -m unittest discover -s tests
+Pop-Location
+~~~
+
+[系统测试](../scripts/tests/test_sys_runtime.py) 编译真实 `sys_timer.c`、临界区头和从 `sys.c` 提取的 `sys_update` 函数体。模拟 CM0、CM3、CM4 的寄存器，分别开启和关闭调度入口的定时器分支。关闭时仍单独编译定时器以测其自身逻辑，不证明最终链接裁剪。板级模拟逐路注入 CAN0～3 状态失败，再全部恢复。通信回归检查前台一次 200 ms 间隔、无控制台启动故障、队列峰值、BUSY 跨零和离线。
+
+[sys_monitor.c](../scripts/tests/sys_monitor.c) 直接编译真实 `sys_monitor.h`，验证时间戳 0 的首次故障、持续失败不重复计数、恢复、再次发生、计数饱和，以及周期差回绕、微秒向上取整、未知频率不清旧值和极端换算饱和。[uds_elapsed.c](../tools/can_dbc_tools/tests/uds_elapsed.c) 把批量推进和逐 `Uds_Tick()` 的计时器值、时间戳及 500 ms 后先超时再接收会话请求的顺序逐项比较。EVB 启动模拟还断言启动故障记录、逐 CAN 端口的 bus-off 首次/恢复时刻、PWM 写失败及恢复和采样组无效记录；它不替代真实 DWT 计时或板级中断抢占测试。
+
+本轮主机结果：`scripts/tests` 23 项、`tools/can_dbc_tools/tests` 31 项通过。隔离副本用 Keil/ArmClang 全量重建 EVB 和转向灯两个产品均 0 error、0 warning；这只是目标编译证据。真实 Shell 输出、Flash 擦写、双 CAN 满载、中断和休眠下的时延、栈水位与复位策略仍须按 [底层整改记录](low-level-remediation.md) 在板上测量。
+
+### 板测补充（2026-12-22）
+
+在隔离 EVB 上用 J-Link 602717758、COM4、Kvaser Hybrid 12167 两个物理端口（CAN0/1，500 kbit/s）测了第二阶段观测。[原始记录](board-test-2026-12-22-lowlevel.md) 包含备份、采集脚本、快照和仍开放项。空载 loop 最大 1390 µs；15 次 `help` 输出导致 109 ms 最大前台间隔（一条 `CANIF tx 0` 输出即可到 24.7 ms）；连续 UDS 请求与双 CAN 近满载注入时最大间隔仍为 2 ms，双 CAN 的 `rx_peak=4/4`（容量 32）、`rx_drop=0`。从 `main` 断点后填图样测得整段栈最多 1336 B / 2048 B（调试器暂停也算入，属观测上限）。CAN0 STB 拉高实际触发了 `comm_faults[0].bus_off` 的进入/恢复记录，恢复正常场景无误报。
+
+这证明插桩和基本压力路径可用，也把“控制台输出可能追上 20 ms 节拍”变成实测事实。产品确认 Shell 仅供调试，暂不整改这个输出，也不以它作为量产实时性判据；L04、L05 仍需在关闭 Shell 的配置下设定最大响应时间并复测后才能判通过。NVM 写/擦除、启动/ADC/PWM 的真实故障注入、长时间稳定和看门狗联动没有测量。

@@ -1,0 +1,25 @@
+VERSION "Product B host only"
+
+NS_ :
+    VAL_
+    BA_DEF_
+    BA_DEF_DEF_
+    BA_
+
+BS_:
+
+BU_: Tester ProductB
+
+BO_ 789 ProductBCommand: 2 Tester
+ SG_ LampOn : 10|1@1+ (1,0) [0|1] "" ProductB
+
+BO_ 790 ProductBFeedback: 3 ProductB
+ SG_ PinOn : 6|1@1+ (1,0) [0|1] "" Tester
+ SG_ AdcVoltage : 8|16@1+ (0.01,0) [0|5] "V" Tester
+
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 10000;
+BA_DEF_DEF_ "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 790 20;
+
+VAL_ 789 LampOn 0 "Off" 1 "On" ;
+VAL_ 790 PinOn 0 "Off" 1 "On" ;

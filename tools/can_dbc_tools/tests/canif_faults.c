@@ -174,6 +174,7 @@ static void test_rx(void)
     m.dlc = 9;
     irq(&can0, &m);
     assert(ports[0].rx_drop == 2);
+    assert(ports[0].rx_peak == CONFIG_CANIF_RX_QUEUE_SIZE);
 
     /* CAN3 与 CAN0 使用同一 ID。反复跨过队尾，每次只交付重新使能后的新帧。 */
     assert(!canif_rx_fence_arm(1, &fence3));
@@ -214,11 +215,18 @@ static void test_tx(void)
     assert(canif_send(0, &m) == CANIF_TX_BUSY);
     assert(canif_send_latest(0, &m) == CANIF_TX_ACCEPTED);
     assert(canif_send(3, &m) == CANIF_TX_ACCEPTED);
+    now = UINT32_MAX - 3u;
     send_result = CAN_SEND_BUSY;
     canif_tx_run();
     assert(!sent && p->pending == 5 && q->submitted == 1);
+    assert(p->tx_peak == 5 && p->tx_busy && !q->tx_busy);
+    now = 5;
+    canif_tx_run();
+    assert(p->busy_max_ms == 9 && p->pending == 5);
+    now = 7;
     send_result = CAN_SEND_OK;
     canif_tx_run();
+    assert(!p->tx_busy && p->busy_max_ms == 11);
     assert(sent == 5 && submitted[0].data[0] == 1 && submitted[1].data[0] == 2);
     assert(submitted[2].data[0] == 4 && submitted[3].ide && submitted[4].rtr);
 
@@ -229,8 +237,12 @@ static void test_tx(void)
     }
     assert(p->tx_errors == 2 && failures == 2 && !p->pending);
     assert(canif_send(0, &m) == CANIF_TX_ACCEPTED);
+    send_result = CAN_SEND_BUSY;
+    canif_tx_run();
+    now += 20;
     state = CAN_NODE_BUS_OFF;
     canif_status_run();
+    assert(!p->tx_busy && p->busy_max_ms == 20);
     assert(!p->pending && p->bus_off && p->tx_drop == 4);
     assert(canif_send(0, &m) == CANIF_TX_OFFLINE);
     state = CAN_NODE_ERROR_ACTIVE;

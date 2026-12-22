@@ -236,9 +236,9 @@ static int bcm_on_req_uuid(void)
  */
 static int bcm_on_req_test(void)
 {
-	sys_protect();
+	sys_irq_state_t irq_state1 = sys_irq_save();
 	bcm_sql = bcm_req_test_para.sql_id;
-	sys_unprotect();
+	sys_irq_restore(irq_state1);
 	bcm_switch_to_state(BCM_STATE_BUSY);
 	return 0;
 }
@@ -253,7 +253,7 @@ static int bcm_on_req_test(void)
  */
 static int bcm_on_req_gpio(void)
 {
-	sys_protect();
+	sys_irq_state_t irq_state2 = sys_irq_save();
 	int idx = bcm_req_gpio_para.idx;
 	int yes = bcm_req_gpio_para.yes;
 
@@ -262,7 +262,7 @@ static int bcm_on_req_gpio(void)
 	idx = bsp_gpio_remap(idx);
 #endif
 
-	sys_unprotect();
+	sys_irq_restore(irq_state2);
 	bsp_set_gpio(idx, yes);
 	bcm_on_ping();
 	return 0;

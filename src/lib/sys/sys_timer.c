@@ -28,6 +28,8 @@ typedef struct sys_timer_s {
 	uint32_t idx : 8; //only for debug purpose
 	uint32_t sorted : 1; //order by deadline already
 	uint32_t used : 1; //only for debug purpose
+	uint32_t due : 1;
+	uint32_t running : 1;
 	struct list_head list; //list for free or used
 	struct hlist_node hash; //for hash table use
 } sys_timer_t;
@@ -37,6 +39,7 @@ static sys_timer_t sys_timer_list[NTIMERS];
 struct list_head sys_timer_idle;
 struct list_head sys_timer_used;
 
+static bool dispatching;
 static uint8_t sys_timer_used_cnt;
 static uint8_t sys_timer_used_cnt_max;
 
@@ -85,12 +88,15 @@ static void sys_timer_free(sys_timer_t *timer)
 {
 	timer->sorted = 0;
 	timer->used = 0;
+	timer->due = 0;
+	timer->running = 0;
 	list_move_tail(&timer->list, &sys_timer_idle);
 	sys_timer_used_cnt -= 1;
 }
 
 int sys_timer_ms_left_min(void)
 {
+	sys_irq_state_t state = sys_irq_save();
 	int ms_left = 1*3600*1000; //1hr
 	sys_timer_t *timer;
 	sys_verify(!list_empty(&sys_timer_used));
@@ -98,12 +104,15 @@ int sys_timer_ms_left_min(void)
 	ms_left = time_left(timer->deadline);
 
 error:
+	sys_irq_restore(state);
 	return ms_left;
 }
 
 void sys_timer_init(void)
 {
 	hash_init(sys_timers);
+	dispatching = false;
+	memset(sys_timer_list, 0, sizeof(sys_timer_list));
 	INIT_LIST_HEAD(&sys_timer_idle);
 	INIT_LIST_HEAD(&sys_timer_used);
 	sys_timer_used_cnt = 0;
@@ -136,7 +145,7 @@ static struct list_head* sys_timer_search_by_deadline(time_t deadline)
 }
 
 //move timers from wait queue to used
-void sys_timer_sort_by_deadline(void)
+static void sys_timer_sort_by_deadline(void)
 {
 	struct hlist_node *pos = NULL;
 #if __DEBUG_SORT == 1
@@ -164,52 +173,66 @@ void sys_timer_sort_by_deadline(void)
 
 void sys_timer_update(void)
 {
-	sys_protect();
+	uint8_t pending[NTIMERS];
+	unsigned count = 0;
+	sys_irq_state_t state = sys_irq_save();
+	/* 回调中的 sys_mdelay 会再次进入系统更新，外层负责本轮分发。 */
+	if (dispatching) {
+		sys_irq_restore(state);
+		return;
+	}
+	dispatching = true;
 	sys_timer_sort_by_deadline();
-	sys_unprotect();
 
-	struct list_head *pos, *bak;
-	list_for_each_safe(pos, bak, &sys_timer_used) {
+	/* 只保存本轮到期的槽号，回调可能取消后继并立即复用其节点。 */
+	struct list_head *pos;
+	list_for_each(pos, &sys_timer_used) {
 		sys_timer_t *timer = list_entry(pos, sys_timer_t, list);
-		if(time_left(timer->deadline) > 0) {
+		if (time_left(timer->deadline) > 0)
 			break;
-		}
+		timer->due = 1;
+		pending[count++] = timer->idx;
+	}
+	sys_irq_restore(state);
 
-		int ms = 0;
-		time_t deadline = timer->deadline;
-		if(timer->callpara) {
-			int (*callback)(const void *p);
-			callback = (int (*)(const void *p)) timer->callback;
-			ms = callback(timer->callpara);
+	for (unsigned i = 0; i < count; ++i) {
+		state = sys_irq_save();
+		sys_timer_t *timer = &sys_timer_list[pending[i]];
+		if (!timer->due) {
+			sys_irq_restore(state);
+			continue;
 		}
-		else {
-			int (*callback)(void);
-			callback = (int (*)(void)) timer->callback;
-			ms = callback();
-		}
+		timer->due = 0;
+		timer->running = 1;
+		const void *callback = timer->callback;
+		const void *arg = timer->callpara;
+		sys_irq_restore(state);
 
-		sys_protect();
-		if(ms > 0) {
-			timer->deadline = time_get(ms);
-			timer->sorted = 0;
-		}
-		else {
-			if(timer->deadline != deadline) {
-				//deadline changed during callback(..)
+		int ms;
+		if (arg)
+			ms = ((int (*)(const void *))callback)(arg);
+		else
+			ms = ((int (*)(void))callback)();
+
+		state = sys_irq_save();
+		/* 取消、复用或显式重设均清除 running，即使截止时间相同。 */
+		if (timer->running) {
+			timer->running = 0;
+			if (ms > 0) {
+				timer->deadline = time_get(ms);
 				timer->sorted = 0;
-			}
-			else {
+			} else {
 				hash_del(&timer->hash);
 				sys_timer_free(timer);
 			}
 		}
-		sys_unprotect();
+		sys_irq_restore(state);
 	}
 
-	//add period timer to used list again
-	sys_protect();
+	state = sys_irq_save();
 	sys_timer_sort_by_deadline();
-	sys_unprotect();
+	dispatching = false;
+	sys_irq_restore(state);
 }
 
 static sys_timer_t* sys_timer_search_by_callback(const void *callback, const void *callpara)
@@ -230,11 +253,13 @@ static sys_timer_t* sys_timer_search_by_callback(const void *callback, const voi
 
 int sys_alarm_ex(int delay_ms, const void *callback, const void *callpara)
 {
+	if (!callback)
+		return -1;
 	int ecode = -1;
 	sys_timer_t *timer;
 	uint32_t key = HASH(callback, callpara);
 
-	sys_protect();
+	sys_irq_state_t state = sys_irq_save();
 	timer = sys_timer_search_by_callback(callback, callpara);
 	if(timer == NULL) {
 		timer = sys_timer_malloc();
@@ -245,23 +270,25 @@ int sys_alarm_ex(int delay_ms, const void *callback, const void *callpara)
 		timer->callpara = callpara;
 	}
 
+	timer->due = 0;
+	timer->running = 0;
 	timer->deadline = time_get(delay_ms);
 	timer->sorted = 0;
 	ecode = 0;
 error:
-	sys_unprotect();
+	sys_irq_restore(state);
 	return ecode;
 }
 
 void sys_alarm_cancel(const void *callback)
 {
+	sys_irq_state_t state = sys_irq_save();
 	sys_timer_t *timer = sys_timer_search_by_callback(callback, NULL);
-	if(timer) {
-		sys_protect();
+	if (timer) {
 		hash_del(&timer->hash);
 		sys_timer_free(timer);
-		sys_unprotect();
 	}
+	sys_irq_restore(state);
 }
 
 #if CONFIG_LIB_SHELL == 1
@@ -331,10 +358,10 @@ static int cmd_stimer_func(int argc, char *argv[])
 		return 0;
 	case CMD_SORT:
 		{
-			sys_protect();
+			sys_irq_state_t state = sys_irq_save();
 			sys_timer_sort_by_deadline();
 			sys_timer_print(&sys_timer_used);
-			sys_unprotect();
+			sys_irq_restore(state);
 		}
 		return 0;
 	default:

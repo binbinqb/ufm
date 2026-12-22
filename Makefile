@@ -99,6 +99,9 @@ endif
 	$(PRJ_TOOL) inc $(BLD_EWP) src/include/
 
 prj_add:
+ifeq ($(M)$(CONFIG_TASK_TURN_LAMP),src/y)
+	@$(MAKE) -s M=project/turn_lamp/ prj_add
+endif
 	@echo $@ M=$(M): obj-y = $(obj-y) inc-y = $(inc-y) def-y = $(def-y) icf-y = $(icf-y) bin-y = $(bin-y)
 	@set -e; for dir in $(inc-y); do\
 		if [ -d $(M)$$dir ];\

@@ -35,9 +35,9 @@ static cnsl_can_t *slot_cnsl_can;
 
 static void slot_wimg(void)
 {
-	sys_protect();
+	sys_irq_state_t irq_state1 = sys_irq_save();
 	bsp_wimg();
-	sys_unprotect();
+	sys_irq_restore(irq_state1);
 }
 
 /*note: pls use slot_error(HVT_E_OK) to clear all system errors

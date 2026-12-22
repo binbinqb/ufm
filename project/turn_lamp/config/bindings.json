@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "model": "signals.json",
+  "signals": [
+    {
+      "name": "left_status",
+      "direction": "out",
+      "channel": 0,
+      "message": "TurnLampStatus",
+      "signal": "LeftStatus"
+    },
+    {
+      "name": "right_status",
+      "direction": "out",
+      "channel": 0,
+      "message": "TurnLampStatus",
+      "signal": "RightStatus"
+    },
+    {
+      "name": "turn_mode",
+      "direction": "out",
+      "channel": 0,
+      "message": "TurnLampStatus",
+      "signal": "TurnMode"
+    },
+    {
+      "name": "left_output",
+      "direction": "out",
+      "channel": 0,
+      "message": "TurnLampStatus",
+      "signal": "LeftOutput",
+      "raw": true
+    },
+    {
+      "name": "right_output",
+      "direction": "out",
+      "channel": 0,
+      "message": "TurnLampStatus",
+      "signal": "RightOutput",
+      "raw": true
+    },
+    {
+      "name": "left_diag_valid",
+      "direction": "out",
+      "channel": 0,
+      "message": "TurnLampStatus",
+      "signal": "LeftDiagValid",
+      "raw": true
+    },
+    {
+      "name": "right_diag_valid",
+      "direction": "out",
+      "channel": 0,
+      "message": "TurnLampStatus",
+      "signal": "RightDiagValid",
+      "raw": true
+    },
+    {
+      "name": "left_voltage_mv",
+      "direction": "out",
+      "channel": 0,
+      "message": "TurnLampVoltage",
+      "signal": "LeftVoltage",
+      "raw": true
+    },
+    {
+      "name": "right_voltage_mv",
+      "direction": "out",
+      "channel": 0,
+      "message": "TurnLampVoltage",
+      "signal": "RightVoltage",
+      "raw": true
+    }
+  ]
+}

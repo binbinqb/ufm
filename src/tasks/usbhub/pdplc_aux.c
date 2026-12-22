@@ -90,10 +90,10 @@ static int aux_on_ping_timeout(void)
 {
 	aux_status.lost = 1;
 	led_on(LED_ERR);
-	sys_protect();
+	sys_irq_state_t irq_state1 = sys_irq_save();
 	bsp_init_can(); //retry ...
 	bsp_can->ioctl(CAN_IOCTL_ISR_RX0, aux_on_can_rx_isr);
-	sys_unprotect();
+	sys_irq_restore(irq_state1);
 	return PING_TIMEOUT_MS;
 }
 
@@ -126,10 +126,10 @@ static int aux_on_req_uuid(void)
 
 static int aux_on_req_gpio(void)
 {
-	sys_protect();
+	sys_irq_state_t irq_state2 = sys_irq_save();
 	int idx = aux_req_gpio_para.idx;
 	int yes = aux_req_gpio_para.yes;
-	sys_unprotect();
+	sys_irq_restore(irq_state2);
 
 	sys_verify(CH_IS_AUX(idx));
 	bsp_set_gpio(idx, yes);

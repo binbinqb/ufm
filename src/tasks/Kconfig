@@ -8,6 +8,7 @@ int "board erp nr" CONFIG_BOARD_ERP 0
 string "board name" CONFIG_BOARD_NAME "ULP"
 
 choice 'tasks configuration'	" \
+	TURN_LAMP       CONFIG_TASK_TURN_LAMP \
 	CVM0146_EVB     CONFIG_TASK_CVM0146_EVB \
 	TEST            CONFIG_TASK_TEST \
 	NCL103          CONFIG_TASK_NCL103\

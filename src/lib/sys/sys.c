@@ -62,7 +62,8 @@ void sys_update(void)
 #if CONFIG_SYS_TIMER == 1
 	sys_timer_update();
 #else
-	__sys_update();
+	if (sys_low_power_mode)
+		__sys_update();
 	led_update();
 #endif
 

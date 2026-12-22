@@ -5,6 +5,7 @@
 #include "dbc_bindings.h"
 #endif
 #if CONFIG_UDS == 1
+#include "uds_elapsed.h"
 #include "uds_service10.h"
 #include "uds_service22.h"
 #include "uds_service3E.h"
@@ -199,8 +200,7 @@ void comm_rx_run(uint32_t now_ms, uint32_t elapsed_ms)
 #if CONFIG_UDS == 1
 		if (diag_offline())
 			IsoTp_Abort(&uds.isotp);
-		for (uint32_t tick = 0; tick < elapsed_ms; ++tick)
-			Uds_Tick(&uds);
+		uds_advance_ms(&uds, elapsed_ms);
 #endif
 #if CONFIG_DBC == 1
 		dbc_bind_rx_elapsed(elapsed_ms);

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "output": "generated",
+  "app_bindings": "bindings.json",
+  "buses": [
+    {
+      "channel": 3,
+      "dbc": "can3.dbc",
+      "node": "ProductB",
+      "messages": {
+        "ProductBCommand": {
+          "timeout_ms": 80
+        }
+      }
+    }
+  ]
+}

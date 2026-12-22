@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "model": "signals.json",
+  "signals": [
+    {
+      "name": "requested_on",
+      "direction": "in",
+      "channel": 3,
+      "message": "ProductBCommand",
+      "signal": "LampOn"
+    },
+    {
+      "name": "confirmed_on",
+      "direction": "out",
+      "channel": 3,
+      "message": "ProductBFeedback",
+      "signal": "PinOn"
+    },
+    {
+      "name": "measured_voltage",
+      "direction": "out",
+      "channel": 3,
+      "message": "ProductBFeedback",
+      "signal": "AdcVoltage"
+    }
+  ]
+}

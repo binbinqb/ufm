@@ -313,9 +313,9 @@ static int cmd_hvt_func(int argc, char *argv[])
 		emsg = CMD_ERR_PARA;
 		sys_verify(argc == 3);
 		{
-			sys_protect();
+			sys_irq_state_t irq_state1 = sys_irq_save();
 			int ecode = irt_instr_parse_all_to_queue(&hvt_instr_q, argv[2]);
-			sys_unprotect();
+			sys_irq_restore(irq_state1);
 			sys_verify(!ecode);
 		}
 		break;

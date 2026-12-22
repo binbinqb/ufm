@@ -4,6 +4,11 @@ obj-y				+= drivers/
 obj-y				+= lib/
 obj-y				+= tasks/
 
+ifneq ($(filter y,$(CONFIG_TASK_CVM0146_EVB) $(CONFIG_TASK_TURN_LAMP)),)
+	inc-y += boards/cvm0146_evb/
+	obj-y += boards/cvm0146_evb/
+endif
+
 ifeq ($(CONFIG_CPU_CVM0146)$(CONFIG_DRIVER_FLASH)$(CONFIG_FLASH_NVM),yyy)
 	obj-y += mid/nvm/
 endif

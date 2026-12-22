@@ -87,8 +87,33 @@ bool dbc_bind_receive_timed(DbcComm_CanNodeType node, const DbcComm_CanMsgType *
     return true;
 }
 
-void dbc_bind_rx_elapsed(uint32_t ms) { assert(ms > 0); }
-void dbc_bind_tx_elapsed(uint32_t ms) { assert(ms > 0); }
+static unsigned rx_count, tx_count;
+static uint32_t rx_ms[2], tx_ms[2];
+
+void dbc_bind_rx_elapsed(uint32_t ms)
+{
+    assert(ms > 0);
+    assert(rx_count < 2);
+    rx_ms[rx_count++] = ms;
+}
+
+void dbc_bind_tx_elapsed(uint32_t ms)
+{
+    assert(ms > 0);
+    assert(tx_count < 2);
+    tx_ms[tx_count++] = ms;
+}
+
+static void check_round(uint32_t now, uint32_t elapsed, unsigned before, unsigned after)
+{
+    /* 每个阶段只能推进本方向的时间，零增量仍要服务队列。 */
+    comm_rx_run(now, elapsed);
+    assert(rx_count == after);
+    assert(tx_count == before);
+    comm_tx_run(elapsed);
+    assert(rx_count == after);
+    assert(tx_count == after);
+}
 
 int main(void)
 {
@@ -101,5 +126,12 @@ int main(void)
     assert(send_dbc(DBCCOMM_NODE_3, &msg, true) == DBC_TX_ACCEPTED);
     comm_tx_run(0);
     assert(submitted == 1);
+    assert(rx_count == 0 && tx_count == 0);
+
+    check_round(8, 7, 0, 1);
+    check_round(8, 0, 1, 1);
+    check_round(11, 3, 1, 2);
+    assert(rx_ms[0] == 7 && rx_ms[1] == 3);
+    assert(tx_ms[0] == 7 && tx_ms[1] == 3);
     return 0;
 }

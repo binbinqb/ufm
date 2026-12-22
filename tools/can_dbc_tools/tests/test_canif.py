@@ -19,6 +19,7 @@ class CanIfTest(unittest.TestCase):
             (root / "ulp/sys.h").write_text("#include <stddef.h>\n#define CONFIG_CPU_CVM0146 1\n")
             for channel in range(4):
                 with self.subTest(channel=channel):
+                    config_exe = root / f"config{channel}.exe"
                     exe = root / f"mailbox{channel}.exe"
                     path = SRC / "drivers/can" / f"can{channel}_cvm0146.c"
                     driver = path.read_text(encoding="utf-8")
@@ -31,9 +32,9 @@ class CanIfTest(unittest.TestCase):
                     subprocess.run([
                         "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
                         "-I", root, "-I", SRC / "include",
-                        HERE / "can_config.c", "-o", exe
+                        HERE / "can_config.c", "-o", config_exe
                     ], check=True)
-                    subprocess.run([exe], check=True, timeout=5)
+                    subprocess.run([config_exe], check=True, timeout=5)
                     subprocess.run([
                         "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
                         "-I", root, "-I", SRC / "include",

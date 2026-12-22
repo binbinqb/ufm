@@ -317,6 +317,48 @@ int main(void)
         self.assertFalse((p.output / "rte/app_signals.h").exists())
         self.assertTrue((p.output / "dbc_generated_can0.h").exists())
 
+    def test_turn_lamp_raw_bindings_generate_the_checked_in_product(self):
+        config = ROOT.parents[1] / "project/turn_lamp/config"
+        # 保留配置文件中的相对路径，生成结果的来源注释才能逐字节比较。
+        config_copy = self.base / "turn_cfg"
+        shutil.copytree(config, config_copy)
+        doc = load(config_copy / "turn_lamp.json")
+        doc["output"] = "turn_lamp_out"
+        p = plan(doc, config_copy)
+        files = render(p)
+        # 电压直接使用 RTE 中的 uint16 mV 原值，不经过浮点缩放或 encode。
+        self.assertIn("uint16_t value = rte_store.left_voltage_mv_value;", files["rte_comm.c"])
+        self.assertNotIn("left_voltage_encode(value)", files["rte_comm.c"])
+        # 一位布尔量写 RTE 的 uint8 时仍要挡住 2 及以上，不能截成 0/1。
+        self.assertIn("if (value >= 2ULL)", files["rte_comm.c"])
+        generate(p)
+        reference = ROOT.parents[1] / "project/turn_lamp/generated"
+        for name, text in files.items():
+            self.assertEqual((p.output / name).read_bytes(), (reference / name).read_bytes(), name)
+
+        # raw 只允许用于方向为 out、类型与 DBC 原始存储一致的整数应用信号。
+        mapping = json.loads((config_copy / "bindings.json").read_text(encoding="utf-8"))
+        model = json.loads((config_copy / "signals.json").read_text(encoding="utf-8"))
+        cases = []
+        bad = copy.deepcopy(mapping)
+        bad["signals"][7]["raw"] = False
+        cases.append((bad, model))
+        bad = copy.deepcopy(mapping)
+        bad["signals"][0]["raw"] = True
+        cases.append((bad, model))
+        bad_model = copy.deepcopy(model)
+        bad_model["signals"]["left_voltage_mv"].update(type="float", default=0)
+        cases.append((mapping, bad_model))
+        for index, (bad_binding, bad_model) in enumerate(cases):
+            with self.subTest(index=index):
+                (config_copy / "bad_signals.json").write_text(
+                    json.dumps(bad_model), encoding="utf-8")
+                bad_binding["model"] = "bad_signals.json"
+                path = config_copy / "bad_bindings.json"
+                path.write_text(json.dumps(bad_binding), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    render(plan(dict(doc, app_bindings="bad_bindings.json"), config_copy))
+
     def test_board_app_bindings_are_validated(self):
         doc = self._board_project()
         mapping = json.loads((CONFIG / "cvm0146_evb_bindings.json").read_text(encoding="utf-8"))

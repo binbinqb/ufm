@@ -1,0 +1,32 @@
+VERSION "1.0"
+
+NS_ :
+
+BS_:
+
+BU_: TurnLamp Tester
+
+BO_ 386 TurnLampStatus: 8 TurnLamp
+ SG_ LeftStatus : 0|2@1+ (1,0) [0|3] "" Tester
+ SG_ RightStatus : 2|2@1+ (1,0) [0|3] "" Tester
+ SG_ TurnMode : 4|2@1+ (1,0) [0|3] "" Tester
+ SG_ LeftOutput : 8|1@1+ (1,0) [0|1] "" Tester
+ SG_ RightOutput : 9|1@1+ (1,0) [0|1] "" Tester
+ SG_ LeftDiagValid : 10|1@1+ (1,0) [0|1] "" Tester
+ SG_ RightDiagValid : 11|1@1+ (1,0) [0|1] "" Tester
+
+BO_ 387 TurnLampVoltage: 8 TurnLamp
+ SG_ LeftVoltage : 0|16@1+ (0.001,0) [0|65.535] "V" Tester
+ SG_ RightVoltage : 16|16@1+ (0.001,0) [0|65.535] "V" Tester
+
+CM_ SG_ 387 LeftVoltage "Raw 0..5000 mV, 5001..65534 reserved, 65535 invalid";
+CM_ SG_ 387 RightVoltage "Raw 0..5000 mV, 5001..65534 reserved, 65535 invalid";
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 65535;
+BA_DEF_DEF_ "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 386 100;
+BA_ "GenMsgCycleTime" BO_ 387 50;
+VAL_ 386 LeftStatus 0 "Off" 1 "On" 2 "Fault" 3 "Invalid";
+VAL_ 386 RightStatus 0 "Off" 1 "On" 2 "Fault" 3 "Invalid";
+VAL_ 386 TurnMode 0 "Off" 1 "Left" 2 "Right" 3 "Hazard";
+VAL_ 387 LeftVoltage 65535 "Invalid";
+VAL_ 387 RightVoltage 65535 "Invalid";

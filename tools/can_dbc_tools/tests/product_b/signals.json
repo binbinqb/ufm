@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "signals": {
+    "requested_on": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        "OFF",
+        "ON"
+      ]
+    },
+    "confirmed_on": {
+      "type": "enum",
+      "default": 0,
+      "values": [
+        "OFF",
+        "ON"
+      ]
+    },
+    "measured_voltage": {
+      "type": "float",
+      "default": 0
+    }
+  }
+}

@@ -11,6 +11,7 @@ SRC = HERE.parents[2] / "src"
 DBC = SRC / "mid/dbc"
 TASKS = SRC / "tasks/cvm0146_evb"
 GEN = TASKS / "generated"
+BOARD = SRC / "boards/cvm0146_evb"
 
 
 @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
@@ -41,6 +42,14 @@ void sys_feed(void);
 uint32_t time_get(int offset);
 """, encoding="ascii")
             (Path(tmp) / "version.h").write_text('#define CONFIG_VERSION "test-version"\n')
+            # Host 没有 DWT 计数器和真实时钟驱动，只验证测量记录接入，不验证计时精度。
+            (Path(tmp) / "profile_cvm0146.h").write_text("""
+#pragma once
+#include <stdint.h>
+static inline uint32_t cvm_profile_init(void) { return 0; }
+static inline uint32_t cvm_profile_cycles(void) { return 0; }
+static inline uint32_t cvm_profile_stack(void) { return 0; }
+""", encoding="ascii")
             uds = SRC / "mid/uds"
             isotp = SRC / "mid/isotp"
             for name in ("gpio.h", "adc.h", "pwm.h"):
@@ -49,7 +58,8 @@ uint32_t time_get(int offset);
             canif = SRC / "mid/canif"
             build = [
                 "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
-                "-I", tmp, "-I", SRC / "include", "-I", TASKS, "-I", DBC, "-I", GEN, "-I", GEN / "rte",
+                "-I", tmp, "-I", SRC / "include", "-I", TASKS, "-I", BOARD,
+                "-I", DBC, "-I", GEN, "-I", GEN / "rte",
                 "-I", isotp, "-I", uds / "user", isotp / "isotp.c",
                 uds / "stack/uds.c", uds / "user/uds_service10.c",
                 uds / "user/uds_service22.c", uds / "user/uds_service3E.c",
@@ -102,7 +112,8 @@ typedef int gpio_t;
                 with self.subTest(rte=rte, adc0=adc0, adc1=adc1, pwm=pwm):
                     subprocess.run([
                         "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
-                        "-I", tmp, "-I", GEN / "rte", "-DCONFIG_CANIF=1", "-DCONFIG_DBC=1",
+                        "-I", tmp, "-I", SRC / "include", "-I", GEN / "rte", "-I", BOARD,
+                        "-DCONFIG_CANIF=1", "-DCONFIG_DBC=1",
                         f"-DCONFIG_EVB_RTE={rte}", f"-DCONFIG_DRIVER_PWM2={pwm}",
                         f"-DCONFIG_DRIVER_ADC0={adc0}", f"-DCONFIG_DRIVER_ADC1={adc1}",
                         TASKS / "evb_io.c"], check=True)

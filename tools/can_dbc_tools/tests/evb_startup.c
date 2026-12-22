@@ -202,8 +202,18 @@ const can_bus_t can0 = {.ioctl=install0, .send=send_frame, .status=status};
 const can_bus_t can1 = {.ioctl=install1, .send=send_frame, .status=status};
 
 void sys_init(void) {}
-int evb_adc_init(void) { return 0; }
-int evb_i2c_init(void) { return 0; }
+int evb_adc_init(void)
+{
+    if (strcmp(scenario, "driver_failure") == 0)
+        return -7;
+    return 0;
+}
+int evb_i2c_init(void)
+{
+    if (strcmp(scenario, "driver_failure") == 0)
+        return -8;
+    return 0;
+}
 void evb_peripherals_init(void) {}
 uint32_t time_get(int offset) { return now + offset; }
 static bool s2_pressed(void)
@@ -506,6 +516,7 @@ void sys_feed(void)
     {
         if (now == 499)
         {
+            assert(evb_health.control_runs == 4 && evb_health.max_interval_ms == 200);
             assert(outputs == 4 && !pins[LED_R]);
             exit(0);
         }
@@ -548,11 +559,40 @@ void sys_feed(void)
         return;
     }
     assert(outputs == end);
+    assert(evb_health.control_runs == end && evb_health.max_interval_ms == 1);
+    if (strcmp(scenario, "driver_failure") == 0)
+    {
+        assert(evb_health.adc_init == -7 && evb_health.i2c_init == -8);
+        assert(evb_health.can_init != 0 && !evb_health.comm_attempted);
+        assert(evb_health.adc_start.active && evb_health.adc_start.occurrences == 1);
+        assert(evb_health.i2c_start.active && evb_health.i2c_start.occurrences == 1);
+        assert(evb_health.can_start.active && evb_health.can_start.occurrences == 1);
+        assert(!evb_health.comm_start.active && evb_health.comm_start.occurrences == 0);
+    }
+    else
+    {
+        assert(evb_health.comm_attempted && !evb_health.can_init);
+        assert((evb_health.comm_init == 0) == running_normally());
+        assert(!evb_health.adc_start.active && !evb_health.can_start.active);
+        assert(!evb_health.i2c_start.active);
+        assert(evb_health.comm_start.active == !running_normally());
+        assert(evb_health.comm_start.occurrences == (unsigned)!running_normally());
+    }
+    assert((evb_health.comm_runs > 0) == running_normally());
     if (running_normally())
     {
         if (strcmp(scenario, "normal") == 0)
         {
             assert(replies == 3 && first_frames == 2 && analog_sent > 1);
+            for (unsigned i = 0; i < comm_port_count; ++i)
+            {
+                assert(!comm_faults[i].status_error.active);
+                assert(comm_faults[i].status_error.occurrences == 0);
+                assert(!comm_faults[i].bus_off.active);
+                assert(comm_faults[i].bus_off.occurrences == 1);
+                assert(comm_faults[i].bus_off.first_ms == 7);
+                assert(comm_faults[i].bus_off.recovered_ms == 8);
+            }
             /* 禁用 DBC TX 不撤回 CanIf 已接管的帧。 */
             unsigned previous = analog_sent;
             assert(can1_evb_analog_inputs_send());
@@ -639,15 +679,21 @@ int main(int argc, char **argv)
         run_board_io(30, false, loads);
         assert(writes == 3 && last_duty == 0);
         assert(app_signal_read_led_rgb_mode(&mode, NULL) && mode == APP_LED_RGB_MODE_INVALID);
+        assert(pwm_write_fault.active && pwm_write_fault.occurrences == 1);
+        assert(pwm_write_fault.first_ms == 30 && pwm_write_fault.last_ms == 30);
         fail_pwm = false;
         run_board_io(40, false, loads);
         assert(writes == 4 && last_duty == 50);
+        assert(!pwm_write_fault.active && pwm_write_fault.recovered_ms == 40);
         run_board_io(50, false, loads);
         assert(writes == 4);
+        assert(!adc_sample_fault.active && adc_sample_fault.occurrences == 0);
         pot_voltage = 5.1f;
         run_board_io(60, false, loads);
         assert(writes == 5 && last_duty == 0);
         assert(app_signal_read_analog_valid(&analog, NULL) && analog == APP_ANALOG_VALID_INVALID);
+        assert(adc_sample_fault.active && adc_sample_fault.occurrences == 1);
+        assert(adc_sample_fault.first_ms == 60 && adc_sample_fault.last_ms == 60);
         return 0;
     }
     return evb_main();

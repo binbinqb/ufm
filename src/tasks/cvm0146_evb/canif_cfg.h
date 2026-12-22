@@ -2,6 +2,15 @@
 #define PRODUCT_CANIF_CFG_H
 
 #include "canif.h"
+#include "ulp/sys_monitor.h"
+
+typedef struct {
+	sys_fault_t status_error;
+	sys_fault_t bus_off;
+} comm_faults_t;
+
+/* 与 comm_ports 同序，仅 EVB 前台写。 */
+extern volatile comm_faults_t comm_faults[];
 
 /* 产品内部的通道表、路由表及其回调。主循环只需包含 comm.h。 */
 extern canif_channel_t comm_ports[];

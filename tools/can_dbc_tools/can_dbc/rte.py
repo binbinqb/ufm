@@ -14,6 +14,14 @@ def build_model(bindings, entries):
         initial = spec.get("default", 0)
         item = mapped.pop(name, {"name": name, "upper": name.upper(), "direction": "local"})
         group = spec.get("enum_group")
+        # 设备已经给出线编码时，按原始整数发送，避免无效码经过浮点换算。
+        if name in rules and "raw" in rules[name]:
+            desc = item["desc"]
+            if rules[name]["raw"] is not True or item["direction"] != "out":
+                raise ValueError(f"{name}: raw requires a TX signal and raw=true")
+            if desc["is_float"] or item["kind"] == "enum" or ctype != desc["ctype"]:
+                raise ValueError(f"{name}: raw needs the matching integer storage type")
+            item.update(kind="int", type=ctype)
         if "enum_group" in spec and (ctype != "enum" or not isinstance(group, str) or
                                      not re.fullmatch("[a-z][a-z0-9_]*", group)):
             raise ValueError(f"{name}: invalid enum_group")
@@ -75,7 +83,7 @@ def build_model(bindings, entries):
         item["guard"] = None
         if item["direction"] == "out":
             width = item["desc"]["length"]
-            if item["kind"] == "int" and width not in (32, 64):
+            if item["kind"] == "int" and width != int(re.search(r"\d+", ctype).group()):
                 if item["desc"]["signed"]:
                     bound = 1 << (width - 1)
                     item["guard"] = f"value < -{bound}LL || value >= {bound}LL"
