@@ -1,3 +1,7 @@
+/**
+ * @file main.c
+ * @brief Run TurnLamp communication and local controls from one foreground clock.
+ */
 #include "app_signals.h"
 #include "board_cfg.h"
 #include "comm.h"
@@ -18,21 +22,21 @@ int main(void) {
   if (evb_can_init() == 0)
     connected = comm_init();
 
-  uint32_t last = time_get(0);
+  uint32_t last_ms = time_now_ms();
   for (;;) {
     sys_update();
-    uint32_t now = time_get(0);
-    uint32_t elapsed = now - last;
-    last = now;
+    const uint32_t now_ms = time_now_ms();
+    const uint32_t elapsed = now_ms - last_ms;
+    last_ms = now_ms;
     if (connected)
       comm_rx_run(elapsed);
 
     /* 即使通信初始化失败，按键、灯和采样也要继续工作。 */
     if (elapsed > 0) {
-      hsd_update(now);
-      request_t request = button_step(now, gpio_get_fast(S2), gpio_get_fast(S3),
-                                      gpio_get_fast(S4));
-      turn_step(now, request);
+      hsd_update(now_ms);
+      request_t request = button_step(now_ms, gpio_read_fast(S2), gpio_read_fast(S3),
+                                     gpio_read_fast(S4));
+      turn_step(now_ms, request);
       lamp_signals_publish();
     }
     if (connected)

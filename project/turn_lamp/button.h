@@ -12,6 +12,7 @@ typedef enum {
 } request_t;
 
 /* 输入已经转换为逻辑电平。每次按键只在识别完成的这一轮产生请求。 */
-request_t button_step(uint32_t now, bool s2, bool s3, bool s4);
+/** @brief Debounce logical levels; a negative GPIO error disarms only that key. */
+request_t button_step(uint32_t now, int s2, int s3, int s4);
 
 #endif

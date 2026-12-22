@@ -46,13 +46,13 @@ static void diagnose(unsigned side, uint32_t now)
 		*d = (diagnosis_t){0};
 		return;
 	}
-	if (!ch->valid || ch->interrupted) {
+	if (ch->write_fault || !ch->valid || ch->interrupted) {
 		d->candidate = UNKNOWN;
 		if (d->result == HEALTHY)
 			d->result = UNKNOWN;
 	}
 	/* 灭灯保留结论，但不能把两段亮灯的时间拼起来。 */
-	if (!ch->on || now - ch->on_since < SETTLE_MS) {
+	if (ch->write_fault || !ch->on || now - ch->on_since < SETTLE_MS) {
 		d->settled = false;
 		d->candidate = UNKNOWN;
 		return;
@@ -138,15 +138,23 @@ void turn_step(uint32_t now, request_t request)
 		cycle_start = now - elapsed;
 	}
 	bool bright = elapsed < period / 2;
+	bool off_failed = false;
 	/* 换向时先关旧路，避免两灯短暂同时点亮。 */
 	for (unsigned i = 0; i < LAMP_COUNT; ++i) {
-		if (!bright || !selected(i)) {
-			if (!hsd_set(lamp_channel(i), false, now))
-				return;
-			lamps[i].settled = false;
-			lamps[i].candidate = UNKNOWN;
+		unsigned channel = lamp_channel(i);
+		if (bright && selected(i)) {
+			const hsd_channel_t *ch = hsd_channel(channel);
+			if (ch && !ch->write_fault)
+				continue;
 		}
+		if (!hsd_set(channel, false, now))
+			off_failed = true;
+		lamps[i].settled = false;
+		lamps[i].candidate = UNKNOWN;
 	}
+	/* Finish all OFF attempts; never energize a new side after a failed OFF. */
+	if (off_failed)
+		return;
 	if (bright) {
 		for (unsigned i = 0; i < LAMP_COUNT; ++i) {
 			if (selected(i))
@@ -158,7 +166,7 @@ void turn_step(uint32_t now, request_t request)
 lamp_status_t lamp_status(unsigned side)
 {
 	const hsd_channel_t *ch = hsd_channel(lamp_channel(side));
-	if (!ch)
+	if (!ch || ch->write_fault)
 		return LAMP_INVALID;
 	if (!selected(side))
 		return LAMP_OFF;
@@ -172,7 +180,7 @@ lamp_status_t lamp_status(unsigned side)
 bool lamp_diagnosed(unsigned side)
 {
 	const hsd_channel_t *ch = hsd_channel(lamp_channel(side));
-	if (!ch || !ch->valid)
+	if (!ch || ch->write_fault || !ch->valid)
 		return false;
 	return lamps[side].result != UNKNOWN;
 }

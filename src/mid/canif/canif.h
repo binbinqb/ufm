@@ -1,3 +1,7 @@
+/**
+ * @file canif.h
+ * @brief Classic CAN routing, queues and controller status for the foreground.
+ */
 #ifndef ULP_CANIF_H
 #define ULP_CANIF_H
 #include "ulp/can.h"
@@ -15,6 +19,7 @@ typedef struct {
 typedef struct {
 	unsigned channel;
 	uint32_t cid, mask; /* CAN_MSK_IDE, CAN_MSK_RTR and identifier bits */
+	/** @brief Dispatch a queued frame; received_ms is its ISR tick, with zero valid. */
 	void (*receive)(unsigned channel, const can_msg_t *msg, uint32_t received_ms);
 	canif_rx_fence_t *rx_fence; /* 可选，每条独立开关的路由各用一个 */
 } canif_route_t;

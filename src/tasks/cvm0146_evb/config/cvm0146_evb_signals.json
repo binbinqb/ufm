@@ -372,7 +372,7 @@
     },
     "reset_reason": {
       "type": "uint32_t",
-      "default": 0
+      "default": 15
     },
     "build_number": {
       "type": "uint32_t",

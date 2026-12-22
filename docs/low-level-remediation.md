@@ -85,3 +85,71 @@
 |L06、L07、L08|空载、Shell、UDS、双 CAN 四个正常场景的启动故障、逐 CAN 端口 `status_error`/`bus_off`、ADC 采样组和 PWM 写失败记录均无 `active`、无计数。把 CAN0 STB 拉高 4 s（`GPIO CAN0_STB=1`），`comm_faults[0].bus_off` 记录 `first_ms=645`、`last_ms=5118`、`recovered_ms=5119`、`occurrences=1005`，CAN0 `tx_drop` 到 181；恢复 STB 后 `occurrences=1025`，`submitted` 继续增加。观测到离线标志在待机期反复进入/退出，不能只看一次 `active`|启动失败、ADC 组无效和 PWM 写失败无法在不破坏板子的条件下注入，仍只有主机证据；没有产品 CAN 通道降级和忙时长策略、长稳或真实邮箱 ACK 验证。L06、L07、L08 保持打开|
 
 板测使用 J-Link 复位后由通用 `Cortex-M4` 连接只读内存（日志无 `ResetTarget`）；栈图样在 `main` 断点命中后填。Flash 烧录前备份 PFlash/DFlash，烧录后 HEX 的 229644 个数据字节逐字节读回一致，测试结束 PFlash 未再变化、DFlash 与备份一致。CAN0 的 Kvaser silent 模式没有形成 Bus-Off（记录为 0），未算通过；NVM 写/擦除未测，板子最终停在 DBC TX 暂停状态。
+
+## 2026-12-22 · 底层源码复核（0ad5af0，未修复）
+
+本节记录产品移植时不能带过去的失败路径。下表是源码核对，不是现场故障报告、修复结果或阶段排期。已有 L 项仅补充证据；无 Shell 时限、真实功率负载和断电恢复，仍按[验证手册](testing.md)和[现有台架记录](board-test-2026-12-22-lowlevel.md)区分。
+
+| 追踪项 | 已确认的失败路径 | 关闭条件 |
+|---|---|---|
+| L04：实时时钟 | [time_cm4.c](../src/drivers/time_cm4.c) 的 `time_get` 为旧 deadline 将 0 改为 1；CanIf RX/BUSY、EVB 和 TurnLamp 前台又把它当原始毫秒。硬件计数跨零时两次相邻差变为 2、0。 | 保留旧 deadline 语义，给时间戳和 elapsed 调用方原始读数。Host 验证 MAX→0→1、零时刻收帧及 199/200 ms 边界。 |
+| L05/L06：启动与异常 | [SystemInit](../src/cpu/cvm0146/sdk/drivers/cpu/startup/system_M014x.c) 等 PLL 无上界；时基配置失败停在死循环。[WDG](../src/lib/sys/wdg_cvm0146.c) 在关中断区调用 SDK 并等同步，读回不符只记日志。EVB 调试 MAP 的 HardFault 向量落到 [startup_M014x.S](../src/cpu/cvm0146/sdk/drivers/cpu/startup/startup_M014x.S) 的自循环，不留故障现场。 | 先明确哪些故障禁止输出、哪些允许降级。早期等待不得依赖尚未运行的毫秒节拍；验证各退出路径的中断状态、无 Console 错误可见性、复位原因和板上安全电平。不假定 WDG 此时已运行。 |
+| L07：CAN 启动与隔离 | [CAN0](../src/drivers/can/can0_cvm0146.c) 的 freeze 重试有界，但更早的 [SDK Configure](../src/cpu/cvm0146/sdk/drivers/flexcan/flexcan_drv.c) 无界等低功耗 ACK；可能根本返回不了逐通道状态。 | 模拟 ACK 不到和非必需通道失败，分别验证有界返回、故障可定位，及产品规定的本地控制是否继续。 |
+| L12：GPIO 有效性 | [CVM0146 引脚读取](../src/drivers/gpio/gpio_cvm0146.c) 解析失败返回 -1；[公共 gpio_get_hw](../src/drivers/gpio/gpio_ulp.c) 先把非零变为 1，再由上层按极性翻转。失败因此可能看成有效输入或正常释放。另有 [TurnLamp 写输出](../project/turn_lamp/hsd_sim.c) 忽略写返回值，软件命令会被当成已下发，并非物理回读。 | Host 对两种极性注入读失败，不能形成有效按键；注入开/关写失败，不能悄然更新已下发状态。真实输出反馈另做板测。 |
+| L13：Flash 判空与完成 | [SDK 命令完成](../src/cpu/cvm0146/sdk/drivers/flash/flash_drv.c) 无界等 CCIF，访问/保护/校验异常共用 ERROR；[flash_is_blank](../src/drivers/flash/flash_cvm0146.c) 把 ERROR 统一映射为非空。在调用方已请求擦除的情况下，判空异常可能引发后续擦除尝试；未观察到误擦。 | 区分「空、确知非空、无法判定」。模拟故障时不因错误继续擦；器件尚忙时也不能因软件超时就下发下一条命令。写擦时延与掉电恢复须另做隔离台架验收。 |
+| L14：I²C 事务建立 | [i2c_setup](../src/drivers/i2c/i2c0_cvm0146.c) 等待总线空闲超时只退出循环，仍配置目标并进入读写。 | 模拟总线持续忙，超时返回失败且不改目标、不开始读写；恢复空闲后再验证受支持的事务。 |
+| L04/L06：调试串口 | [console_register_uart](../src/drivers/console.c) 忽略初始化结果仍注册；[UART2 send_byte](../src/drivers/uart/cvm0146_uart2.c) 等 TDRE 无上界。[stimer sort](../src/lib/sys/sys_timer.c) 还在 BASEPRI 临界区打印，不代表所有中断都屏蔽。 | 注入 UART 初始化失败，产品控制不能被可选日志卡住；调试命令临界区时长另测。不要把 `help` 实测 108.8 ms 当作 `stimer sort` 或量产无 Shell 的结果。 |
+
+**使用约束，不当作已复现故障**：L09 已记录 ADC/DMA 单点新鲜度不等于多通道同轮快照；只有业务要求同轮才补接口。CVM0146 CAN 接收 ISR 取到空才退出，已有双路压力数据不等于中断时长上界；同时核对队列峰值和主循环间隔。[SPI1](../src/drivers/spi/spi1_cvm0146.c) 发送超时后需重新初始化；[PWM2](../src/drivers/pwm/pwm2_cvm0146.c) 的通道别名共享定时器，重复初始化会重置其他通道比较值。分别在有重试或多所有者需求时验收，现阶段不因此增加通用设备层。
+
+### 2026-12-22 独立验证补录
+
+见[底层验证记录](low-level-verification-2026-12-22.md)：台架只读观察、Host 替身已复现项及各自验收边界。本文原有整改状态不变。
+
+### 首批修复：存储、IO 和复位原因（2026-12-22，专项 Host 已验）
+
+对照点为 `0ad5af0` 及其后的本地改动。上节记录的是**修复前**的观察，不能用来给新固件签字。本批的目标只有三个：读坏了不能当作有效数据，写失败不能当作已经执行，复位原因不明不能报成上电。沿用 [coding.md](coding.md)：在持有数据的模块检查结果，成功后才发布；不加通用管理器或命令缓存，不改 DBC 线上布局。
+
+| 路径与改动 | 专项证据 | 仍未作出的承诺 |
+|---|---|---|
+| **NVM/Fee**：[记录载入](../src/mid/nvm/nvm_block.c)先校验介质原记录，再更新 RAM；失配走 `NVM_REQ_INTEGRITY_FAILED`，不把坏记录当作有效值。未启用 CRC 的块和既有存储格式不变。[首次格式化](../src/mid/nvm/fee/fee_sector.h)每个标记先写尾部备份、再写主副本；任一写失败立即保留首错、拒绝转入 ACTIVE，显式重新初始化后才重新判定。复核发现，只查主标记，会漏掉备份写失败；因此只调整首次格式化，不改变 GC 迁移协议。 | [NVM Host](../scripts/tests/test_nvm_storage.py) 14 例，含四个标记主/备共八处写失败及重新初始化恢复、正常记录、数据与 CRC 失配、即时写读回、无 CRC 格式、主副本读取失败后从备份恢复。 | GC 重入、已有损坏扇区头、真实 DFlash 掉电窗口与磨损未验；不据此修改历史介质或宣称掉电安全。 |
+| **GPIO、PCA 与灯控**：[检查式读取](../src/include/ulp/gpio.h) 返回 0/1 或原始负错误码，旧布尔接口保留兼容性，CVM0146 EVB/Bench/TurnLamp 的相关调用改用新接口。PCA 实际总线访问不放在断言中，OUT/DIR 只在写成功后更新影子；先预置电平，再开输出方向，中途失败即停。保留原文件作者信息。[模拟 HSD](../project/turn_lamp/hsd_sim.c) 不把失败写入算成功；需关的通道逐路尝试，未确认应关通道的关命令已下发时不发新开命令，下一轮重试。无效按键要经过稳定、有效释放才重新接收操作。 | [IO Host](../scripts/tests/test_gpio_outputs.py) 六个针对性组合；TurnLamp 两个 Host 程序；EVB 相关三项均通过。这里的“确认”指写操作返回成功，不等于灯电流实测。 | 没有实物 PCA9555、HSD 或带载测试；旧的布尔接口仍不适用于故障敏感输入。 |
+| **EVB S3**：复核发现，仅阻止错误电平成为“按下”还不够，旧的本地模式或非零占空比也不能继续被当作有效。[EVB IO](../src/tasks/cvm0146_evb/evb_io.c) 在 S3 读失败时请求 PWM 0、上报 `RgbMode=Invalid`；一位的按键信号保留最后有效值，不伪造松开。恢复需连续稳定有效 20 ms。 | 已纳入上行 EVB 专项范围；检查失败当轮、稳定恢复边界和未改动的线上信号布局。 | PWM 0 是软件请求，不代表已量到输出为零。 |
+| **ResetReason**：[EVB 启动](../src/tasks/cvm0146_evb/cvm0146_evb_cfg.c) 从 `RST_FLAG` 采样一次，不清标志、不用累计历史位。初始值和不能可靠解释的组合均报 15（Invalid）。现场见过的 `0x0808` 应报 15；手册定义的 POR 组合 `0x3008` 应报 0。 | [复位原因 Host](../tools/can_dbc_tools/tests/test_evb_reset_reason.py) 用实际 CAN 编解码验证 14 组标志；此前 EVB 专项四项、生成一致性及三个目标编译单元已验。 | 尚未在新固件上重新捕获 0x18FF0030；不把本次 Host 结果写成电源或复位台架结论。 |
+
+**最终集成验证（含 Fee 备份头及 S3 的最后修订）**：独立、隔离的全量回归通过。脚本 25/25、DBC/通信 32/32，共 57 项 unittest，无跳过；上述 NVM/Fee 14 个子例已含在内，不重复计数。TurnLamp 的 `test_button`、`test_bus` 两个 Host 程序通过；Bench 和 EVB 两套生成物与输入一致。
+
+| Keil 目标 | 编译源文件 | 错误 / 警告 | Code | RO-data | RW-data | ZI-data |
+|---|---:|---:|---:|---:|---:|---:|
+| CVM0146 EVB | 114 | 0 / 0 | 216988 | 13192 | 2616 | 23032 |
+| TurnLamp | 77 | 0 / 0 | 85648 | 2516 | 472 | 9500 |
+
+表中数值为本次链接器报告的字节数，不是节省量或运行峰值。原 `build/` 40 个文件 / 833927 字节，前后目录摘要相同（SHA-256 `a09514da1f09119311a459ea0579d466d9ce26b94549602fc5ebcbd3113b2fe0`）。此结论覆盖当前 Host 和目标构建，**未将新固件上板，未提交或推送**。物理负载、掉电与新镜像上的复位上报仍待专项验证；不改变路线图阶段编号。
+
+### 首批修复：CVM0146 EVB 正常路径台架验收（2026-12-22）
+
+**本次验收通过，板上已恢复原 TurnLamp 并确认在运行。** 上一节的“未上板”是当时 Host/构建验收的状态。台架预检发现用户已切换到另一个产品；经用户明确允许临时切换后才烧录 EVB。对照本轮 [完整记录](../outputs/evb-live-20261222-integrity-batch1/RESULT.md) 和原始日志，两名独立审查者重算结论一致。输出目录为本机台架证据，不随源码发布。
+
+| 项目 | 本次证据 |
+|---|---|
+| 镜像与复位原因 | 冻结 EVB HEX SHA-256 `658b2406…1cb80c3e`，230524 个定义字节逐字节回读一致。运行中 `RST_FLAG=0x000A`（历史粘滞值 `0x380A`）；此组合不能作单一原因解释。实际 CAN1 扩展帧 `0x18FF0030` 连续 9 帧均报 `Invalid=15`，不再误报 PowerOn。未人为触发 POR/WDG。 |
+| 通信与板载输出 | CAN0 的 `0x180/0x181` 周期均值 20.024/50.060 ms；CAN1 的 `0x210/0x18FF0030` 为 100.122/500.625 ms。CAN0 正常读取 UDS F189（1 FF、4 CF）。三路板载 LED 分别开、关，GPIO 与 CAN 状态一致；红色 PWM 命令 25%/75%，MFT 内部采样 24.7%/74.7%，最后均关闭。不是外部示波器或真实负载电流测量。 |
+| 模拟输入与外设 | CAN 上报 POT1/POT2 为 0/1000‰，串口 ADC 为 0.000000/4.998779 V；VBAT 为 11.846 V，与 ADC 换算一致。I²C 只读板载 AT24 末 8 字节均为 FF；SPI LIS 的 WHO_AM_I=0x33。未操作电位器和实体按键，不作外部精度/消抖验收。 |
+| 复原与数据 | 写 EVB 与恢复都仅涉及 PFlash 前 113 个 2 KiB 扇区，未发 DFlash/EEPROM 写擦命令。恢复后及重新运行后，整片 1 MiB PFlash、128 KiB DFlash 与测前备份逐字节一致；未据此推断 Flash 故障或掉电恢复能力。恢复的原 TurnLamp 报文 `0x182/0x183` 周期均值 100.105/50.053 ms，双路报告 OFF。 |
+
+物理 PCA9555、HSD/LSD 功率级、NVM 损坏记录/首次格式化/GC/断电恢复仍不在本次实物证据内。原 TurnLamp 的恢复不等于新 TurnLamp 修复版实物验收。完整回归脚本与原始文件清单见上面的独立输出目录；不要将 Flash 备份提交到仓库。下一步为原始 tick 与旧 deadline 语义分离，不混合修改看门狗或验收无关代码。
+
+### 原始时基：L04 回卷子项（2026-12-22，Host 与目标构建）
+
+**修正的错误：** 旧时钟把真实的 `0xFFFFFFFF → 0 → 1` 报作 `0xFFFFFFFF → 1 → 1`，两次前台步长变成 2 ms、0 ms。在回卷零点入队且等待 200 ms 的 RX 帧曾被算作 199 ms，过期帧因此可再生效一次。复现使用实际 CM4、CanIf 和 DbcComm C 源码，不依赖板子运行到约 49.7 天。
+
+**最小变更：** CVM0146 的 `time_now_ms()` 直接读取现有的 32 位计数；真实零也是时间戳。CanIf 的到达时间和发送 BUSY 时长、EVB 启动故障和前台、TurnLamp 前台以及 CVM 的 CAN Shell 打印改用原始值。旧 `time_get(offset)` 保留 deadline 的非零约定；旧 `time_left`、定时器、喂狗和任务调度顺序不变。CanIf 菜单在本库只对 CVM0146 开放，未给其他平台增加假接口或改写历史产品。移植时须提供一个确实保留零的 tick 源。见[运行时契约](runtime.md#时间边界)。
+
+**验证：** [时基与 TurnLamp 前台](../scripts/tests/test_raw_tick.py)、[EVB 启动与前台](../tools/can_dbc_tools/tests/test_evb_startup.py)、[CanIf RX/BUSY](../tools/can_dbc_tools/tests/canif_faults.c) 覆盖启动零、回卷、相同毫秒不重复控制、队列年龄 199/200/201 ms，以及回卷时记录的 4 ms 忙等待。分别将 10 个控制/通信/故障记录调用点单独换回旧接口，10 次均被运行时断言检出。共享 `time_cm4.c` 的非 CVM 配置以模拟 RCC/SysTick 在 Host 编译链接，未暴露新接口。普通脚本 27/27、通信/DBC 32/32，另有 TurnLamp 两个独立测试及 Bench/EVB 生成一致性检查通过。一次并行测试在 Windows 清理临时 EXE 时被拒绝；最终串行全套无跳过、无失败。
+
+| 最终隔离 Keil 全量构建 | 源单元 | Error/Warning | Code | RO | RW | ZI |
+|---|---:|---:|---:|---:|---:|---:|
+| EVB | 114 | 0/0 | 216988 | 13192 | 2616 | 23032 |
+| TurnLamp | 77 | 0/0 | 85656 | 2516 | 472 | 9500 |
+
+[本地冻结证据](../outputs/evb-20261222-raw-tick/RESULT.md) 保留构建、回归、负控及哈希。原 `build/` 仍为 40 文件、833927 字节，目录指纹与前批相同。本轮不烧板、未做物理回卷或故障注入，不扩大为实时预算、启动或看门狗验收；板上原 TurnLamp 未动。

@@ -55,7 +55,7 @@ class CanIfTest(unittest.TestCase):
 #define CONFIG_CAN_CMD 1
 #define CONFIG_CANIF_RX_QUEUE_SIZE 2
 #define CONFIG_CANIF_TX_QUEUE_SIZE 5
-uint32_t time_get(int offset);
+uint32_t time_now_ms(void);
 """)
             exe = root / "canif.exe"
             subprocess.run([

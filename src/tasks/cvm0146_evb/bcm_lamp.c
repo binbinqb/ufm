@@ -1,7 +1,5 @@
 #include "bcm_lamp.h"
 
-enum { LOCAL_DEBOUNCE_MS = 20u };
-
 bool bcm_lamp_step(bcm_lamp_t *lamp, uint32_t now_ms, bool local_pressed, bool remote_on)
 {
     if (local_pressed != lamp->sampled_pressed)
@@ -11,7 +9,7 @@ bool bcm_lamp_step(bcm_lamp_t *lamp, uint32_t now_ms, bool local_pressed, bool r
     }
 
     if (lamp->stable_pressed != lamp->sampled_pressed &&
-        now_ms - lamp->changed_ms >= LOCAL_DEBOUNCE_MS)
+        now_ms - lamp->changed_ms >= BCM_LOCAL_DEBOUNCE_MS)
     {
         lamp->stable_pressed = lamp->sampled_pressed;
     }

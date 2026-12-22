@@ -110,6 +110,10 @@ void Fee_MainFunction(const FeeType *obj)
                     obj->runtime->mainFunFsm = FEE_MAIN_FUN_FSM_ERROR;
                 }
             }
+            else if(FEE_INITIALIZATION_ERROR == obj->runtime->initializationFsm)
+            {
+                obj->runtime->mainFunFsm = FEE_MAIN_FUN_FSM_ERROR;
+            }
             break;
         }
     case FEE_MAIN_FUN_FSM_RETRIEVAL:
@@ -587,7 +591,7 @@ static bool Fee_GcJob(const FeeType *obj)
     case FEE_GC_START:
         {
             /* Write initialization completion flag bit. */
-            Fee_SectorWriteInitMark(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff);
+            Fee_SectorWriteInitMark(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff, FEE_MARK_GC_TRANSFER);
 
             if(FEE_SECTOR_NOT_ERROR != obj->runtime->gcRuntime->backupSector->info->errors)
             {
@@ -648,7 +652,7 @@ static bool Fee_GcJob(const FeeType *obj)
     case FEE_GC_FINISH:
         {
             /* Write the flag bit of the active sector to the sector info. */
-            Fee_SectorWriteEnableSectorMark(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff);
+            Fee_SectorWriteEnableSectorMark(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff, FEE_MARK_GC_TRANSFER);
             Fee_SectorFillHeadInfo(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff);
 
             if(FEE_SECTOR_NOT_ERROR != obj->runtime->gcRuntime->backupSector->info->errors)
@@ -691,7 +695,7 @@ static bool Fee_GcCopyJob(const FeeType *obj)
     case FEE_GC_COPY_WRITE_MARK:
         {
             /* Write the start transport flag bit to the backup sector. */
-            Fee_SectorWriteStartHandMark(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff);
+            Fee_SectorWriteStartHandMark(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff, FEE_MARK_GC_TRANSFER);
 
             if(FEE_SECTOR_NOT_ERROR != obj->runtime->gcRuntime->backupSector->info->errors)
             {
@@ -737,7 +741,7 @@ static bool Fee_GcCopyJob(const FeeType *obj)
     case FEE_GC_COPY_FINISH:
         {
             /* Write the completion handling flag bit to backup sector info. */
-            Fee_SectorWriteEndHandMark(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff);
+            Fee_SectorWriteEndHandMark(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff, FEE_MARK_GC_TRANSFER);
 
             if(FEE_SECTOR_NOT_ERROR != obj->runtime->gcRuntime->backupSector->info->errors)
             {

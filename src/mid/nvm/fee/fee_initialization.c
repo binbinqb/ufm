@@ -234,6 +234,11 @@ static void Fee_InitializationUnEraseSector(const FeeType *obj)
         /* Initialize the active sector. */
         obj->runtime->activeSector->info->status = FEE_SECTOR_UNUSED;
         Fee_SectorWriteHeadInfo(obj->runtime->activeSector, obj->flsMethod, obj->buff);
+        if(FEE_SECTOR_NOT_ERROR != obj->runtime->activeSector->info->errors)
+        {
+            obj->runtime->initializationFsm = FEE_INITIALIZATION_ERROR;
+            return;
+        }
         obj->runtime->initializationFsm = FEE_INITIALIZATION_FINISH;
     }
 }

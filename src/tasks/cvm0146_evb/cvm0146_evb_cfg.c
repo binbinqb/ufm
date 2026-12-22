@@ -7,6 +7,34 @@
 #include "ulp/pwm.h"
 #include "cvm0146_evb_cfg.h"
 
+#if CONFIG_CANIF == 1 && CONFIG_DBC == 1 && CONFIG_EVB_RTE == 1
+#include "rcm_reg.h"
+#include "dbc_generated_can1.h"
+
+uint32_t evb_reset_reason(void)
+{
+	const uint32_t flags = cvm_mcu.resetDrv.rcmReg->RST_FLAG;
+
+	/* V2.5 section 25.3.3: POR clears on other resets; its reset image includes LVR and PIN.
+	 * External PIN alone can retain older WDG, LVR or flash flags; do not prioritize a bit. */
+	switch (flags) {
+	case RCM_RST_FLAG_POR_RST_MASK:
+	case RCM_RST_FLAG_POR_RST_MASK | RCM_RST_FLAG_LVR_RST_MASK | RCM_RST_FLAG_PIN_RST_MASK:
+		return DBC_GENERATED_CAN1_EVB_UPTIME_RESET_REASON_POWER_ON_CHOICE;
+	case RCM_RST_FLAG_WDG_RST_MASK:
+		return DBC_GENERATED_CAN1_EVB_UPTIME_RESET_REASON_WATCHDOG_CHOICE;
+	case RCM_RST_FLAG_SYS_RST_MASK:
+		return DBC_GENERATED_CAN1_EVB_UPTIME_RESET_REASON_SOFTWARE_CHOICE;
+	case RCM_RST_FLAG_LVR_RST_MASK:
+		return DBC_GENERATED_CAN1_EVB_UPTIME_RESET_REASON_BROWN_OUT_CHOICE;
+	case RCM_RST_FLAG_MDMAP_RST_MASK:
+		return DBC_GENERATED_CAN1_EVB_UPTIME_RESET_REASON_DEBUG_CHOICE;
+	default:
+		return DBC_GENERATED_CAN1_EVB_UPTIME_RESET_REASON_INVALID_CHOICE;
+	}
+}
+#endif
+
 #if CONFIG_DRIVER_I2C0 == 1
 GPIO_DECLARE_AF3(GPIO_AFOD, PA02, I2C0_SDA)
 GPIO_DECLARE_AF3(GPIO_AFOD, PA03, I2C0_SCL)

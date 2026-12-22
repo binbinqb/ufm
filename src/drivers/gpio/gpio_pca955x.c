@@ -1,47 +1,35 @@
-/*
-*
-* miaofng@2018-02-19 initial version for fdiox board
-* note:
-* 1, max support 8 pcs of mcp23s17 in parallel connection!
-* 2, mcp23s17 output doesn't not support OD mode
-*
-*/
+/**
+ * @file gpio_pca955x.c
+ * @brief GPIO adapter for PCA9555 expanders on one board I2C bus.
+ * @author miaofng
+ * @par History
+ * 2018-02-19: Initial version for the fdiox board.
+ */
 
-#include "ulp/sys.h"
-#include "ulp/led.h"
 #include <string.h>
-#include <ctype.h>
-#include "shell/shell.h"
-#include "common/bitops.h"
+#include "ulp/sys.h"
 #include "ulp/gpio.h"
-#include "common/bitops.h"
 #include "ulp/pca955x.h"
-#include <intrinsics.h>
-#include "ulp/i2c.h"
 
-static pca955x_t *gpio_chip_list[32];
+static pca955x_t *gpio_chip_list[PCA9555_CHIPS_MAX];
 static const i2c_bus_t *gpio_chip_bus;
 
-//#if CONFIG_GPIO_PCA955X_IRQ == 1
-static uint16_t gpi_status[32];
+static uint16_t gpi_status[PCA9555_CHIPS_MAX];
+static uint8_t gpi_valid[PCA9555_CHIPS_MAX];
 
 int gpio_pca9555_on_update(void)
 {
-	int ecode = -1;
-	pca955x_t *chip;
-	for(int i = 0; i < 32; i ++) {
-		chip = gpio_chip_list[i];
-		if(chip && chip->dir) {
-			//this chip has one or more gpi pins
-			sys_verify(!pca955x_read(chip, &gpi_status[i]));
+	int rc = 0;
+	for (int i = 0; i < PCA9555_CHIPS_MAX; ++i) {
+		pca955x_t *chip = gpio_chip_list[i];
+		if (chip && chip->dir) {
+			gpi_valid[i] = pca955x_read(chip, &gpi_status[i]) == 0;
+			if (!gpi_valid[i])
+				rc = -1;
 		}
 	}
-
-	ecode = 0;
-error:
-	return ecode;
+	return rc;
 }
-//#endif
 
 pca955x_t *gpio_pca9555_chip_get(int addr)
 {
@@ -56,6 +44,7 @@ error:
 void gpio_pca9555_init(const i2c_bus_t *bus)
 {
 	memset(gpio_chip_list, 0x00, sizeof(gpio_chip_list));
+	memset(gpi_valid, 0, sizeof(gpi_valid));
 	gpio_chip_bus = bus;
 }
 
@@ -74,80 +63,76 @@ error:
 	return ecode;
 }
 
-//bind := "PCA9555#0:Q00" or "PCA9555#1:K10"
+/* The port letter is descriptive; the two digits encode bank and bit. */
 static int gpio_chip_addr(const char *bind)
 {
-	int addr = (bind[8] - '0');
-	return addr;
+	if (!bind || strlen(bind) != 13 || strncmp(bind, "PCA9555#", 8))
+		return -1;
+	if (bind[8] < '0' || bind[8] > '7' || bind[9] != ':')
+		return -1;
+	return bind[8] - '0';
 }
 
-pca955x_t* gpio_chip(const char *bind)
-{
-	int addr = gpio_chip_addr(bind);
-	return gpio_chip_list[addr];
-}
-
-//note: idx@Q10=8, idx@Q11=9 ..
 static int gpio_pin(const char *bind)
 {
-	int idx = atoi(&bind[11]);
-	idx = (idx < 8) ? idx : (idx - 10 + 8);
-	return idx;
+	if (gpio_chip_addr(bind) < 0)
+		return -1;
+	if (bind[11] < '0' || bind[11] > '1')
+		return -1;
+	if (bind[12] < '0' || bind[12] > '7')
+		return -1;
+	return (bind[11] - '0') * 8 + bind[12] - '0';
 }
 
 static int gpio_set_hw(const gpio_t *gpio, int high)
 {
+	int addr = gpio_chip_addr(gpio->bind);
 	int pin = gpio_pin(gpio->bind);
-	pca955x_t *chip = gpio_chip(gpio->bind);
-	return pca955x_set(chip, pin, high);
+	if (pin < 0)
+		return -1;
+	return pca955x_set(gpio_chip_list[addr], pin, high);
 }
 
 static int gpio_get_hw(const gpio_t *gpio)
 {
+	int addr = gpio_chip_addr(gpio->bind);
 	int pin = gpio_pin(gpio->bind);
-	pca955x_t *chip = gpio_chip(gpio->bind);
-	int yes = 0;
-
+	if (pin < 0 || !gpio_chip_list[addr])
+		return -1;
 #if CONFIG_GPIO_PCA955X_IRQ == 1
-	if(IS_GPO(gpio->mode)) sys_assert(!pca955x_get(chip, pin, &yes));
-	else {
-		int idx = gpio_chip_addr(gpio->bind);
-		int msk = 1 << pin;
-		yes = (gpi_status[idx] & msk) ? 1 : 0;
+	if (!IS_GPO(gpio->mode)) {
+		if (!gpi_valid[addr])
+			return -1;
+		return (gpi_status[addr] & (1u << pin)) != 0;
 	}
-#else
-	sys_assert(!pca955x_get(chip, pin, &yes));
 #endif
+	int yes;
+	int rc = pca955x_get(gpio_chip_list[addr], pin, &yes);
+	if (rc != 0)
+		return -1;
 	return yes;
 }
 
 static int gpio_config_hw(const gpio_t *gpio)
 {
+	int addr = gpio_chip_addr(gpio->bind);
 	int pin = gpio_pin(gpio->bind);
-	pca955x_t *chip = gpio_chip(gpio->bind);
-	if(chip == NULL) {
-		int addr = gpio_chip_addr(gpio->bind);
-		sys_assert(!gpio_init_chip(addr));
-		chip = gpio_chip(gpio->bind);
-	}
+	if (pin < 0)
+		return -1;
+	if (gpio_init_chip(addr) != 0)
+		return -1;
+	pca955x_t *chip = gpio_chip_list[addr];
 
-	switch(gpio->mode) {
-	case GPIO_IPU:
-		pca955x_out_enable(chip, pin, 0);
-		break;
-	case GPIO_PP0:
-		pca955x_out_enable(chip, pin, 1);
-		gpio_set_hw(gpio, 0 ^ gpio->invt);
-		break;
-	case GPIO_PP1:
-		pca955x_out_enable(chip, pin, 1);
-		gpio_set_hw(gpio, 1 ^ gpio->invt);
-		break;
-	default:
-		sys_assert(1 == 0); //mode unsupported!
-	}
+	if (gpio->mode == GPIO_IPU)
+		return pca955x_out_enable(chip, pin, 0);
+	if (gpio->mode != GPIO_PP0 && gpio->mode != GPIO_PP1)
+		return -1;
 
-	return 0;
+	/* Input -> preload physical latch -> enable output. */
+	int initial = (gpio->mode == GPIO_PP1) ^ gpio->invt;
+	if (pca955x_set(chip, pin, initial) != 0)
+		return -1;
+	return pca955x_out_enable(chip, pin, 1);
 }
 
 const gpio_drv_t gpio_pca9555 = {

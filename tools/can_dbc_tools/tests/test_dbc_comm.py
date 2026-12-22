@@ -400,7 +400,7 @@ int main(void)
 #define CONFIG_CANIF_RX_QUEUE_SIZE 2
 #define CONFIG_CANIF_TX_QUEUE_SIZE 1
 #define CONFIG_CPU_CVM0146 1
-uint32_t time_get(int ms);
+uint32_t time_now_ms(void);
 """)
             exe = Path(tmp) / "queue.exe"
             subprocess.run(["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
@@ -412,7 +412,7 @@ uint32_t time_get(int ms);
 static uint32_t now;
 static unsigned calls, sent, last_value, dbc_rx, uds_rx, dbc_value;
 static can_rx_handler_t irq;
-uint32_t time_get(int ms) { return now + ms; }
+uint32_t time_now_ms(void) { return now; }
 static int install(int cmd, ...)
 {
     va_list args;

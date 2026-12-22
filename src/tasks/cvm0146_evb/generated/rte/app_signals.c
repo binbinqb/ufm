@@ -20,6 +20,7 @@ void app_signal_init(void)
     rte_store.current_validity_value = (app_current_validity_t)3;
     rte_store.led_rgb_mode_value = (app_led_rgb_mode_t)3;
     rte_store.operating_mode_value = (app_operating_mode_t)3;
+    rte_store.reset_reason_value = (uint32_t)15;
 }
 
 void app_signal_tick(uint32_t now_ms)

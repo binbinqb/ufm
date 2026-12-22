@@ -10,7 +10,8 @@ typedef struct {
   uint32_t on_since;
   uint32_t sampled_at;
   uint16_t mv;
-  bool on;
+  bool on;          /**< Last accepted command, not a physical readback. */
+  bool write_fault; /**< No confirmed command since startup or the last failure. */
   bool valid;
   bool fresh;
   bool interrupted; /* 本轮新样本到达前，旧数据已超时 */

@@ -193,8 +193,7 @@ static inline int gpio_set_hw(gpio_t *gpio, int high)
 static inline int gpio_get_hw(gpio_t *gpio)
 {
 	const gpio_drv_t *driver = gpio_driver_search(gpio->bind);
-	int yes = driver->get(gpio) ? 1 : 0;
-	return yes;
+	return driver->get(gpio);
 }
 
 //////////////////////gpio_xxx_h/////////////////////////////
@@ -236,13 +235,23 @@ int gpio_set_h(int handle, int yes)
 	return ecode;
 }
 
+int gpio_read_checked(gpio_t *gpio)
+{
+	if (!gpio)
+		return -1;
+	int high = gpio_get_hw(gpio);
+	if (high < 0)
+		return high;
+	return (high != 0) ^ gpio->invt;
+}
+
 int gpio_get_h(int handle)
 {
-	//sys_assert(handle != GPIO_NONE);
-	gpio_t *gpio = (gpio_t *) handle;
-	int high = gpio_get_hw(gpio);
-	high = high ^ gpio->invt;
-	return high;
+	if (handle == GPIO_NONE)
+		return -1;
+	gpio_t *gpio = (gpio_t *)handle;
+	/* Preserve the historical boolean contract for unmigrated products. */
+	return (gpio_get_hw(gpio) != 0) ^ gpio->invt;
 }
 
 int gpio_inv_h(int handle)
@@ -252,7 +261,9 @@ int gpio_inv_h(int handle)
 	if (!gpio->on_set && gpio_driver_search(gpio->bind) == &gpio_def)
 		return gpio_def.inv(gpio);
 #endif
-	int yes = gpio_get_h(handle);
+	int yes = gpio_read_checked((gpio_t *)handle);
+	if (yes < 0)
+		return yes;
 	return gpio_set_h(handle, !yes);
 }
 

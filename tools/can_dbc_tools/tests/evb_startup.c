@@ -39,13 +39,19 @@ static int set_pwm(unsigned duty)
 
 static const struct { int (*set)(unsigned); } pwm20 = {set_pwm};
 
-static void gpio_set_fast(unsigned pin, bool value)
+static int failed_read = -1, failed_write = -1;
+static int gpio_set_fast(unsigned pin, bool value)
 {
+    if ((int)pin == failed_write)
+        return -1;
     pins[pin] = value;
+    return 0;
 }
 
-static bool gpio_get_fast(unsigned pin)
+static int gpio_read_fast(unsigned pin)
 {
+    if ((int)pin == failed_read)
+        return -1;
     if (pin == S2) {
         ++s2_reads;
         return s2_pressed();
@@ -104,7 +110,7 @@ static bool rx_handoff_case(void)
 
 static bool running_normally(void)
 {
-    if (rx_handoff_case())
+    if (rx_handoff_case() || strcmp(scenario, "tick_wrap") == 0)
         return true;
     return strcmp(scenario, "normal") == 0 || load_timing_case() || blink_case() || foreground_case();
 }
@@ -201,7 +207,19 @@ static int status(can_status_t *s)
 const can_bus_t can0 = {.ioctl=install0, .send=send_frame, .status=status};
 const can_bus_t can1 = {.ioctl=install1, .send=send_frame, .status=status};
 
-void sys_init(void) {}
+uint32_t evb_reset_reason(void)
+{
+    uint32_t value = 0;
+    assert(!app_signal_read_reset_reason(&value, NULL));
+    assert(value == 15u);
+    return 2u;
+}
+
+void sys_init(void)
+{
+    if (strcmp(scenario, "tick_wrap") == 0)
+        now = UINT32_MAX;
+}
 int evb_adc_init(void)
 {
     if (strcmp(scenario, "driver_failure") == 0)
@@ -215,10 +233,10 @@ int evb_i2c_init(void)
     return 0;
 }
 void evb_peripherals_init(void) {}
-uint32_t time_get(int offset) { return now + offset; }
+uint32_t time_now_ms(void) { return now; }
 static bool s2_pressed(void)
 {
-    if (rx_handoff_case())
+    if (rx_handoff_case() || strcmp(scenario, "tick_wrap") == 0)
         return false;
     if (foreground_case() || blink_case() || (load_timing_case() && (now < 210u || now >= 603u)))
     {
@@ -229,6 +247,8 @@ static bool s2_pressed(void)
 
 int evb_can_init(void)
 {
+    uint32_t reason;
+    assert(app_signal_read_reset_reason(&reason, NULL) && reason == 2u);
     if (strcmp(scenario, "dbc_failure") == 0)
     {
         dbc_can1.node = DBCCOMM_NODE_NUM;
@@ -285,6 +305,21 @@ static void queue_rx_handoff_frames(void)
 
 void sys_update(void)
 {
+    if (strcmp(scenario, "tick_wrap") == 0) {
+        ++foreground_steps;
+        if (foreground_steps == 1) {
+            ++now; /* MAX -> 0: the IRQ and foreground both see a valid zero. */
+            inject_authority(0x10);
+            inject_loads(0x41, 100, 50);
+        } else if (foreground_steps == 2) {
+            ++now;
+        } else if (foreground_steps == 3) {
+            now = 199;
+        } else {
+            now = 200;
+        }
+        return;
+    }
     if (rx_handoff_case())
     {
         queue_rx_handoff_frames();
@@ -484,6 +519,15 @@ void rte_io_run(uint32_t t, bool stable, evb_load_outputs_t loads)
     uint32_t duty;
     assert(app_signal_read_load1_state(&feedback, NULL) && feedback == APP_LOAD1_STATE_OFF);
     assert(app_signal_read_load1_duty_pct(&duty, NULL) && duty == 0);
+    if (strcmp(scenario, "tick_wrap") == 0) {
+        app_load0_request_t request;
+        app_signal_status_t status;
+        bool valid = app_signal_read_load0_request(&request, &status);
+        assert(valid == (now < 200));
+        assert(status.updated_ms == 0 && status.generation == 1);
+        assert(loads.load0 == valid);
+        return;
+    }
     if (rx_handoff_case())
     {
         check_rx_handoff(stable, loads);
@@ -512,6 +556,14 @@ void rte_io_run(uint32_t t, bool stable, evb_load_outputs_t loads)
 
 void sys_feed(void)
 {
+    if (strcmp(scenario, "tick_wrap") == 0) {
+        assert(outputs == foreground_steps);
+        if (foreground_steps <= 2)
+            assert(evb_health.max_interval_ms == 1);
+        if (now == 200)
+            exit(0);
+        return;
+    }
     if (rx_handoff_case())
     {
         if (now == 499)
@@ -568,6 +620,9 @@ void sys_feed(void)
         assert(evb_health.i2c_start.active && evb_health.i2c_start.occurrences == 1);
         assert(evb_health.can_start.active && evb_health.can_start.occurrences == 1);
         assert(!evb_health.comm_start.active && evb_health.comm_start.occurrences == 0);
+        assert(evb_health.adc_start.first_ms == 0 && evb_health.adc_start.last_ms == 0);
+        assert(evb_health.can_start.first_ms == 0 && evb_health.can_start.last_ms == 0);
+        assert(evb_health.i2c_start.first_ms == 0 && evb_health.i2c_start.last_ms == 0);
     }
     else
     {
@@ -577,6 +632,7 @@ void sys_feed(void)
         assert(!evb_health.i2c_start.active);
         assert(evb_health.comm_start.active == !running_normally());
         assert(evb_health.comm_start.occurrences == (unsigned)!running_normally());
+        assert(evb_health.comm_start.first_ms == 0 && evb_health.comm_start.last_ms == 0);
     }
     assert((evb_health.comm_runs > 0) == running_normally());
     if (running_normally())
@@ -656,6 +712,67 @@ static int check_shell_commands(void)
 }
 #endif
 
+/* Keep a real, authorized CAN manual demand present while S3 becomes unreadable. */
+static void check_red_at(uint32_t at_ms, unsigned duty, app_led_rgb_mode_t mode)
+{
+    evb_load_outputs_t loads = {0};
+    app_led_rgb_mode_t actual;
+    now = at_ms;
+    run_board_io(now, false, loads);
+    assert(last_duty == duty);
+    assert(app_signal_read_led_rgb_mode(&actual, NULL) && actual == mode);
+}
+
+static void check_s3_failure(void)
+{
+    can_msg_t rgb = {.id = 0x110, .dlc = 4, .data = {1, 150, 0, 0}};
+    app_button_s3_pressed_t button;
+    app_signal_init();
+    assert(comm_init() == 0);
+    now = 1;
+    inject_authority(0x10);
+    irq0(&can0, &rgb);
+    comm_rx_run(now, 0);
+    assert(red_duty_pct(false, true, 500) == 75);
+
+    s3_pressed = true;
+    check_red_at(10, 75, APP_LED_RGB_MODE_MANUAL);
+    check_red_at(30, 50, APP_LED_RGB_MODE_MANUAL);
+    failed_read = S3;
+    check_red_at(40, 0, APP_LED_RGB_MODE_INVALID);
+    check_red_at(70, 0, APP_LED_RGB_MODE_INVALID);
+    assert(app_signal_read_button_s3_pressed(&button, NULL) && button == APP_BUTTON_S3_PRESSED_PRESSED);
+
+    failed_read = -1;
+    check_red_at(80, 0, APP_LED_RGB_MODE_INVALID);
+    check_red_at(90, 0, APP_LED_RGB_MODE_INVALID);
+    check_red_at(100, 50, APP_LED_RGB_MODE_MANUAL);
+    s3_pressed = false;
+    check_red_at(110, 50, APP_LED_RGB_MODE_MANUAL);
+    check_red_at(130, 75, APP_LED_RGB_MODE_MANUAL);
+
+    /* Even a previously remote owner must requalify. Bounce and a second
+     * read failure both discard the partial recovery interval. */
+    failed_read = S3;
+    check_red_at(140, 0, APP_LED_RGB_MODE_INVALID);
+    failed_read = -1;
+    check_red_at(150, 0, APP_LED_RGB_MODE_INVALID);
+    s3_pressed = true;
+    check_red_at(160, 0, APP_LED_RGB_MODE_INVALID);
+    s3_pressed = false;
+    check_red_at(170, 0, APP_LED_RGB_MODE_INVALID);
+    failed_read = S3;
+    check_red_at(180, 0, APP_LED_RGB_MODE_INVALID);
+    failed_read = -1;
+    check_red_at(190, 0, APP_LED_RGB_MODE_INVALID);
+    check_red_at(200, 0, APP_LED_RGB_MODE_INVALID);
+    now = 201;
+    inject_authority(0x10);
+    irq0(&can0, &rgb);
+    comm_rx_run(now, 200);
+    check_red_at(210, 75, APP_LED_RGB_MODE_MANUAL);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -664,6 +781,31 @@ int main(int argc, char **argv)
     if (strcmp(scenario, "shell_commands") == 0)
         return check_shell_commands();
 #endif
+    if (strcmp(scenario, "s3_selector") == 0) {
+        check_s3_failure();
+        return 0;
+    }
+    if (strcmp(scenario, "gpio_faults") == 0) {
+        evb_load_outputs_t loads = {.load0 = true};
+        app_load0_state_t state;
+        app_signal_init();
+        failed_read = S2;
+        assert(!evb_s2_pressed());
+        failed_read = LED_R;
+        run_board_io(0, false, loads);
+        assert(app_signal_read_load0_state(&state, NULL) && state == APP_LOAD0_STATE_INVALID);
+        failed_read = -1;
+        failed_write = LED_R;
+        loads.load0 = false;
+        run_board_io(1, false, loads);
+        assert(app_signal_read_load0_state(&state, NULL) && state == APP_LOAD0_STATE_FAULT);
+        assert(pins[LED_R]);
+        failed_write = -1;
+        run_board_io(2, false, loads);
+        assert(app_signal_read_load0_state(&state, NULL) && state == APP_LOAD0_STATE_OFF);
+        assert(!pins[LED_R]);
+        return 0;
+    }
     if (strcmp(scenario, "pwm_retry") == 0)
     {
         evb_load_outputs_t loads = {0};

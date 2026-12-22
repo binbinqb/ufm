@@ -39,7 +39,7 @@ class TestEvbStartup(unittest.TestCase):
 void sys_init(void);
 void sys_update(void);
 void sys_feed(void);
-uint32_t time_get(int offset);
+uint32_t time_now_ms(void);
 """, encoding="ascii")
             (Path(tmp) / "version.h").write_text('#define CONFIG_VERSION "test-version"\n')
             # Host 没有 DWT 计数器和真实时钟驱动，只验证测量记录接入，不验证计时精度。
@@ -70,7 +70,7 @@ static inline uint32_t cvm_profile_stack(void) { return 0; }
             ]
             subprocess.run([*build, "-o", exe], check=True)
             for case in ("normal", "driver_failure", "dbc_failure", "irq_failure",
-                         "load_timing", "blink", "pwm_retry", "foreground", "rx_handoff"):
+                         "load_timing", "blink", "pwm_retry", "gpio_faults", "s3_selector", "foreground", "rx_handoff", "tick_wrap"):
                 with self.subTest(case=case):
                     subprocess.run([exe, case], check=True, timeout=5)
 
@@ -103,8 +103,9 @@ typedef const struct { char *name; int (*func)(int, char **); char *help; } cmd_
             (headers / "led.h").write_text("typedef int led_t, led_status_t; enum {LED_R, LED_G, LED_B};")
             (headers / "gpio.h").write_text("""
 typedef int gpio_t;
-#define gpio_get_fast(pin) gpio_##pin
-#define gpio_set_fast(pin, value) ((void)(value))
+#define gpio_read_fast(pin) gpio_##pin
+#define gpio_set_fast(pin, value) host_write(value)
+static inline int host_write(int value) { (void)value; return 0; }
 """)
             (headers / "adc.h").write_text("extern struct { float (*read)(const char *); } adc0, adc1;")
             (headers / "pwm.h").write_text("extern struct { int (*set)(unsigned); } pwm20;")
@@ -132,7 +133,7 @@ typedef int gpio_t;
 #define CONFIG_CANIF_TX_QUEUE_SIZE 2
 #define CONFIG_DBC 1
 #define sys_error(...)
-uint32_t time_get(int offset);
+uint32_t time_now_ms(void);
 """)
             exe = root / "sparse.exe"
             subprocess.run([

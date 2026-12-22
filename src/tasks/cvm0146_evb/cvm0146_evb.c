@@ -1,3 +1,7 @@
+/**
+ * @file cvm0146_evb.c
+ * @brief Initialize the EVB and run communication and local control in the foreground.
+ */
 #include "ulp/sys.h"
 #include "ulp/sys_monitor.h"
 #include "profile_cvm0146.h"
@@ -102,23 +106,24 @@ int main(void)
 	evb_health.adc_init = evb_adc_init();
 	if (evb_health.adc_init)
 	{
-		sys_fault_sample(&evb_health.adc_start, true, time_get(0));
+		sys_fault_sample(&evb_health.adc_start, true, time_now_ms());
 		sys_error("ADC initialization failed\n");
 	}
 #if EVB_RTE_ACTIVE
 	/* 通信启动失败时，远程输入仍须无效，本地 S2 可以独立工作。 */
 	app_signal_init();
+	app_signal_write_reset_reason(evb_reset_reason());
 #endif
 	const int canStatus = evb_can_init();
 	evb_health.can_init = canStatus;
 	if (canStatus != 0)
 	{
-		sys_fault_sample(&evb_health.can_start, true, time_get(0));
+		sys_fault_sample(&evb_health.can_start, true, time_now_ms());
 		sys_error("CAN initialization failed\n");
 	}
 #if CONFIG_CANIF == 1
 	bool communicationReady = false;
-	uint32_t lastMs = time_get(0);
+	uint32_t last_ms = time_now_ms();
 	if (canStatus == 0)
 	{
 		evb_health.comm_attempted = true;
@@ -126,7 +131,7 @@ int main(void)
 		communicationReady = evb_health.comm_init == 0;
 		if (!communicationReady)
 		{
-			sys_fault_sample(&evb_health.comm_start, true, time_get(0));
+			sys_fault_sample(&evb_health.comm_start, true, time_now_ms());
 			sys_error("CanIf initialization failed\n");
 		}
 	}
@@ -134,7 +139,7 @@ int main(void)
 	evb_health.i2c_init = evb_i2c_init();
 	if (evb_health.i2c_init)
 	{
-		sys_fault_sample(&evb_health.i2c_start, true, time_get(0));
+		sys_fault_sample(&evb_health.i2c_start, true, time_now_ms());
 		sys_error("I2C initialization failed\n");
 	}
 	evb_peripherals_init();
@@ -152,9 +157,9 @@ int main(void)
 		profile_finish(&evb_health.background, start);
 #if CONFIG_CANIF == 1
 		/* 通信和本地控制共用本轮的时间，CAN 故障不影响按键计时。 */
-		const uint32_t nowMs = time_get(0);
-		const uint32_t elapsed = nowMs - lastMs;
-		lastMs = nowMs;
+		const uint32_t now_ms = time_now_ms();
+		const uint32_t elapsed = now_ms - last_ms;
+		last_ms = now_ms;
 		/* 首次间隔也包含通信及外设初始化，以便观察首次调度积压。 */
 		if (elapsed > evb_health.max_interval_ms)
 		{
@@ -163,16 +168,16 @@ int main(void)
 		if (communicationReady)
 		{
 			start = profile_mark();
-			comm_rx_run(nowMs, elapsed);
+			comm_rx_run(now_ms, elapsed);
 			profile_finish(&evb_health.rx, start);
 			if (elapsed > 0)
-				comm_observe_status(nowMs);
+				comm_observe_status(now_ms);
 		}
 #if EVB_RTE_ACTIVE
 		if (elapsed > 0)
 		{
 			start = profile_mark();
-			run_load_control(&lamp, nowMs);
+			run_load_control(&lamp, now_ms);
 			profile_finish(&evb_health.control, start);
 			++evb_health.control_runs;
 		}

@@ -733,10 +733,19 @@ static void Nvm_StateMachine_Immediate_Read(const NvmType *obj)
             /* Waiting for lower level request status to respond successfully, response not successful, response error. */
             if(NVM_JOB_RESULT_OK == obj->method->getJobResult())
             {
-                /* Wait for the lower level request status to respond successfully, then mark the internal management status of the block as FINISH. */
-                Nvm_Block_WriteDataToBuff(obj->blockTable, obj->method, obj->runtime->immediateReadJob->blockIdx, obj->runtime->immediateReadJob->datasetIdx, obj->runtime->immediateReadJob->blockDatabuff);
-                Nvm_Block_SetInternalState(obj->blockTable, obj->runtime->immediateReadJob->blockIdx, obj->runtime->immediateReadJob->datasetIdx, NVM_REQ_OK);
-                obj->runtime->immediateReadJob->job = NVM_IMMEDIATEREADFSM_FINISH;
+                Nvm_ImmediateReadJobType *readJob = obj->runtime->immediateReadJob;
+                if(!Nvm_Block_LoadRecord(obj->blockTable, obj->method, readJob->blockIdx,
+                                        readJob->datasetIdx, readJob->blockDatabuff))
+                {
+                    Nvm_Block_SetInternalState(obj->blockTable, readJob->blockIdx,
+                                               readJob->datasetIdx, NVM_REQ_INTEGRITY_FAILED);
+                    /* Readback must report bad media, not fall back to a RAM-only write. */
+                    readJob->job = NVM_IMMEDIATEREADFSM_ERROR;
+                    break;
+                }
+                Nvm_Block_SetInternalState(obj->blockTable, readJob->blockIdx,
+                                           readJob->datasetIdx, NVM_REQ_OK);
+                readJob->job = NVM_IMMEDIATEREADFSM_FINISH;
             }
             else if(NVM_JOB_RESULT_NOT_OK == obj->method->getJobResult())
             {

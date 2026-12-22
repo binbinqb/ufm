@@ -1,3 +1,7 @@
+/**
+ * @file canif.c
+ * @brief Queue received frames with their arrival times and submit pending transmissions.
+ */
 #include "canif.h"
 
 static canif_channel_t *ports;
@@ -70,7 +74,7 @@ static void receive(const can_bus_t *bus, can_msg_t *msg)
 		++port->rx_drop;
 		return;
 	}
-	port->rx_ms[head] = time_get(0);
+	port->rx_ms[head] = time_now_ms();
 	port->rx[head] = *msg;
 	++port->received;
 	unsigned depth = (next + CONFIG_CANIF_RX_QUEUE_SIZE + 1u - tail) % (CONFIG_CANIF_RX_QUEUE_SIZE + 1u);
@@ -285,10 +289,10 @@ static void observe_busy(canif_channel_t *port, bool busy)
 {
 	if (!port->tx_busy && !busy)
 		return;
-	uint32_t now = time_get(0);
+	const uint32_t now_ms = time_now_ms();
 	if (!port->tx_busy)
-		port->busy_start_ms = now;
-	uint32_t elapsed = now - port->busy_start_ms;
+		port->busy_start_ms = now_ms;
+	uint32_t elapsed = now_ms - port->busy_start_ms;
 	if (elapsed > port->busy_max_ms)
 		port->busy_max_ms = elapsed;
 	port->tx_busy = busy;

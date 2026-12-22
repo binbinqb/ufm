@@ -26,15 +26,17 @@ void led_hwSetStatus(led_t led, led_status_t status) {
 }
 
 void hsd_init(void) {
-  gpio_set_fast(LED_R, 0);
-  gpio_set_fast(LED_G, 0);
   channels[HSD_CH1] = (channel_t){.rank = -1};
   channels[HSD_CH2] = (channel_t){.rank = -1};
+  channels[HSD_CH1].output.write_fault = true;
+  channels[HSD_CH2].output.write_fault = true;
+  ready = true;
+  (void)hsd_set(HSD_CH1, false, 0);
+  (void)hsd_set(HSD_CH2, false, 0);
   if (board_adc0_init() == 0)
     channels[HSD_CH1].rank = adc0.rank("AN_POT_1");
   if (board_adc1_init() == 0)
     channels[HSD_CH2].rank = adc1.rank("AN_POT_2");
-  ready = true;
 }
 
 const hsd_channel_t *hsd_channel(unsigned channel) {
@@ -43,20 +45,35 @@ const hsd_channel_t *hsd_channel(unsigned channel) {
   return &channels[channel].output;
 }
 
-bool hsd_set(unsigned channel, bool on, uint32_t now) {
-  if (!ready || channel >= HSD_COUNT)
-    return false;
+static bool write_output(unsigned channel, bool on, uint32_t now) {
   hsd_channel_t *out = &channels[channel].output;
-  if (out->on == on)
-    return true;
+  int rc;
   if (channel == HSD_CH1)
-    gpio_set_fast(LED_R, on);
+    rc = gpio_set_fast(LED_R, on);
   else
-    gpio_set_fast(LED_G, on);
+    rc = gpio_set_fast(LED_G, on);
+
+  out->write_fault = rc != 0;
+  if (out->write_fault)
+    return false;
   out->on = on;
   if (on)
     out->on_since = now;
   return true;
+}
+
+bool hsd_set(unsigned channel, bool on, uint32_t now) {
+  if (!ready || channel >= HSD_COUNT)
+    return false;
+  hsd_channel_t *out = &channels[channel].output;
+  if (out->write_fault && on) {
+    /* Unknown latch -> a confirmed OFF before a new ON. */
+    if (!write_output(channel, false, now))
+      return false;
+  }
+  if (!out->write_fault && out->on == on)
+    return true;
+  return write_output(channel, on, now);
 }
 
 static void sample(channel_t *ch, const adc_t *adc, uint32_t now) {

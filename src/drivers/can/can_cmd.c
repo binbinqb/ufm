@@ -1,5 +1,8 @@
-/*
- *	miaofng@2021-07-02 'can' cmd initial version
+/**
+ * @file can_cmd.c
+ * @brief Inspect and exercise configured CAN controllers from the shell.
+ * @author miaofng
+ * @date 2021-07-02
  */
 
 #include "ulp/sys.h"
@@ -36,7 +39,12 @@ void can_msg_print(char *dst, const can_msg_t *msg)
 
 	sprintf(line + ofs, "%s", asc);
 	if(dst == NULL) {
-		printf("%08.3f: %s\n", time_get(0)/1000.0, line);
+#if CONFIG_CPU_CVM0146 == 1
+		const uint32_t printed_ms = time_now_ms();
+#else
+		const time_t printed_ms = time_get(0);
+#endif
+		printf("%08.3f: %s\n", printed_ms / 1000.0, line);
 		sys_free(line);
 	}
 }

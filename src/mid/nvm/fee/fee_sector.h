@@ -631,7 +631,39 @@ __attribute__((always_inline)) static inline bool Fee_SectorWriteHeadMark(const 
     return ret;
 }
 
-__attribute__((always_inline)) static inline void Fee_SectorWriteInitMark(const Fee_SectorConfigType *obj, const Fee_MethodType *method, uint8_t *cache)
+typedef enum
+{
+    FEE_MARK_FIRST_FORMAT,
+    FEE_MARK_GC_TRANSFER
+} Fee_MarkPurpose;
+
+/** @brief Write one sector marker using the commit order for the operation. */
+static inline bool Fee_SectorWriteMarkPair(const Fee_SectorConfigType *obj, const Fee_MethodType *method,
+                                           uint32_t offset, uint8_t *cache, Fee_MarkPurpose purpose)
+{
+    Fee_AddressType primary = obj->startAddr + offset;
+    Fee_AddressType backup = FEE_SECTOR_BACKUP_HEAD_ADDR(obj) + offset;
+
+    if(purpose == FEE_MARK_FIRST_FORMAT)
+    {
+        /* A recoverable primary END must not precede its backup on new media. */
+        if(!Fee_SectorWriteHeadMark(method, backup, cache))
+        {
+            return false;
+        }
+        return Fee_SectorWriteHeadMark(method, primary, cache);
+    }
+
+    /* GC recovery follows the existing primary-first transfer protocol. */
+    if(!Fee_SectorWriteHeadMark(method, primary, cache))
+    {
+        return false;
+    }
+    (void)Fee_SectorWriteHeadMark(method, backup, cache);
+    return true;
+}
+
+__attribute__((always_inline)) static inline void Fee_SectorWriteInitMark(const Fee_SectorConfigType *obj, const Fee_MethodType *method, uint8_t *cache, Fee_MarkPurpose purpose)
 {
     int idx;
 
@@ -652,9 +684,8 @@ __attribute__((always_inline)) static inline void Fee_SectorWriteInitMark(const 
             cache[FEE_SECTOR_HEAD_INFO_BACKUP_AREA_LEN + idx] = cache[idx];
         }
 
-        if(Fee_SectorWriteHeadMark(method, obj->startAddr + FEE_SECTOR_INIT_IDX, cache))
+        if(Fee_SectorWriteMarkPair(obj, method, FEE_SECTOR_INIT_IDX, cache, purpose))
         {
-            Fee_SectorWriteHeadMark(method, FEE_SECTOR_BACKUP_HEAD_ADDR(obj) + FEE_SECTOR_INIT_IDX, cache);
             obj->info->status = FEE_SECTOR_INIT_FINISH;
         }
         else
@@ -668,7 +699,7 @@ __attribute__((always_inline)) static inline void Fee_SectorWriteInitMark(const 
     }
 }
 
-__attribute__((always_inline)) static inline void Fee_SectorWriteStartHandMark(const Fee_SectorConfigType *obj, const Fee_MethodType *method, uint8_t *cache)
+__attribute__((always_inline)) static inline void Fee_SectorWriteStartHandMark(const Fee_SectorConfigType *obj, const Fee_MethodType *method, uint8_t *cache, Fee_MarkPurpose purpose)
 {
     int idx;
 
@@ -690,9 +721,8 @@ __attribute__((always_inline)) static inline void Fee_SectorWriteStartHandMark(c
             cache[FEE_SECTOR_HEAD_INFO_BACKUP_AREA_LEN + idx] = cache[idx];
         }
 
-        if(Fee_SectorWriteHeadMark(method, obj->startAddr + FEE_SECTOR_START_HAND_IDX, cache))
+        if(Fee_SectorWriteMarkPair(obj, method, FEE_SECTOR_START_HAND_IDX, cache, purpose))
         {
-            Fee_SectorWriteHeadMark(method, FEE_SECTOR_BACKUP_HEAD_ADDR(obj) + FEE_SECTOR_START_HAND_IDX, cache);
             obj->info->status = FEE_SECTOR_START_HAND_FINISH;
         }
         else
@@ -706,7 +736,7 @@ __attribute__((always_inline)) static inline void Fee_SectorWriteStartHandMark(c
     }
 }
 
-__attribute__((always_inline)) static inline void Fee_SectorWriteEndHandMark(const Fee_SectorConfigType *obj, const Fee_MethodType *method, uint8_t *cache)
+__attribute__((always_inline)) static inline void Fee_SectorWriteEndHandMark(const Fee_SectorConfigType *obj, const Fee_MethodType *method, uint8_t *cache, Fee_MarkPurpose purpose)
 {
     int idx;
 
@@ -728,9 +758,8 @@ __attribute__((always_inline)) static inline void Fee_SectorWriteEndHandMark(con
             cache[FEE_SECTOR_HEAD_INFO_BACKUP_AREA_LEN + idx] = cache[idx];
         }
 
-        if(Fee_SectorWriteHeadMark(method, obj->startAddr + FEE_SECTOR_END_HAND_IDX, cache))
+        if(Fee_SectorWriteMarkPair(obj, method, FEE_SECTOR_END_HAND_IDX, cache, purpose))
         {
-            Fee_SectorWriteHeadMark(method, FEE_SECTOR_BACKUP_HEAD_ADDR(obj) + FEE_SECTOR_END_HAND_IDX, cache);
             obj->info->status = FEE_SECTOR_END_HAND_FINISH;
         }
         else
@@ -744,7 +773,7 @@ __attribute__((always_inline)) static inline void Fee_SectorWriteEndHandMark(con
     }
 }
 
-__attribute__((always_inline)) static inline void Fee_SectorWriteEnableSectorMark(const Fee_SectorConfigType *obj, const Fee_MethodType *method, uint8_t *cache)
+__attribute__((always_inline)) static inline void Fee_SectorWriteEnableSectorMark(const Fee_SectorConfigType *obj, const Fee_MethodType *method, uint8_t *cache, Fee_MarkPurpose purpose)
 {
     int idx;
 
@@ -766,9 +795,8 @@ __attribute__((always_inline)) static inline void Fee_SectorWriteEnableSectorMar
             cache[FEE_SECTOR_HEAD_INFO_BACKUP_AREA_LEN + idx] = cache[idx];
         }
 
-        if(Fee_SectorWriteHeadMark(method, obj->startAddr + FEE_SECTOR_EN_SECTOR_IDX, cache))
+        if(Fee_SectorWriteMarkPair(obj, method, FEE_SECTOR_EN_SECTOR_IDX, cache, purpose))
         {
-            Fee_SectorWriteHeadMark(method, FEE_SECTOR_BACKUP_HEAD_ADDR(obj) + FEE_SECTOR_EN_SECTOR_IDX, cache);
             obj->info->status = FEE_SECTOR_EN_FINISH;
         }
         else
@@ -832,10 +860,26 @@ __attribute__((always_inline)) static inline void Fee_SectorWriteHeadInfo(const 
 {
     if(FEE_SECTOR_UNUSED == obj->info->status)
     {
-        Fee_SectorWriteInitMark(obj, method, cache);
-        Fee_SectorWriteStartHandMark(obj, method, cache);
-        Fee_SectorWriteEndHandMark(obj, method, cache);
-        Fee_SectorWriteEnableSectorMark(obj, method, cache);
+        Fee_SectorWriteInitMark(obj, method, cache, FEE_MARK_FIRST_FORMAT);
+        if(FEE_SECTOR_NOT_ERROR != obj->info->errors)
+        {
+            return;
+        }
+        Fee_SectorWriteStartHandMark(obj, method, cache, FEE_MARK_FIRST_FORMAT);
+        if(FEE_SECTOR_NOT_ERROR != obj->info->errors)
+        {
+            return;
+        }
+        Fee_SectorWriteEndHandMark(obj, method, cache, FEE_MARK_FIRST_FORMAT);
+        if(FEE_SECTOR_NOT_ERROR != obj->info->errors)
+        {
+            return;
+        }
+        Fee_SectorWriteEnableSectorMark(obj, method, cache, FEE_MARK_FIRST_FORMAT);
+        if(FEE_SECTOR_NOT_ERROR != obj->info->errors)
+        {
+            return;
+        }
         Fee_SectorFillHeadInfo(obj, method, cache);
     }
 }

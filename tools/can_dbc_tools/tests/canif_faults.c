@@ -12,9 +12,8 @@ static int send_result;
 static unsigned now, sent, failures, diagnostics, ordinary, observed;
 static can_msg_t submitted[8];
 
-uint32_t time_get(int offset)
+uint32_t time_now_ms(void)
 {
-    assert(offset == 0);
     return now;
 }
 
@@ -220,6 +219,9 @@ static void test_tx(void)
     canif_tx_run();
     assert(!sent && p->pending == 5 && q->submitted == 1);
     assert(p->tx_peak == 5 && p->tx_busy && !q->tx_busy);
+    now = 0;
+    canif_tx_run();
+    assert(p->busy_start_ms == UINT32_MAX - 3u && p->busy_max_ms == 4u);
     now = 5;
     canif_tx_run();
     assert(p->busy_max_ms == 9 && p->pending == 5);

@@ -5,6 +5,7 @@
 #ifndef __GPIO_H_
 #define __GPIO_H_
 
+#include <stdint.h>
 #include "ulp/config.h"
 
 /*gpio mode list*/
@@ -190,6 +191,7 @@ int gpio_inv(const char *name);
 //name must not be dynamic string
 #define gpio_cfg_fast(name) gpio_cfg_h(GPIO_HANDLE(name))
 #define gpio_set_fast(name, high) gpio_set_h(GPIO_HANDLE(name), high)
+#define gpio_read_fast(name) gpio_read_checked(&gpio_##name)
 #define gpio_get_fast(name) gpio_get_h(GPIO_HANDLE(name))
 #define gpio_inv_fast(name) gpio_inv_h(GPIO_HANDLE(name))
 
@@ -205,6 +207,9 @@ int gpio_rbits(void *img, const void *msk, int nbits);
 int gpio_handle(const char *fmt, ...); //return hgpio or GPIO_NONE
 int gpio_cfg_h(int gpio);
 int gpio_set_h(int gpio, int high);
+/** @brief Return the logical level (0/1), or a negative driver error. */
+int gpio_read_checked(gpio_t *gpio);
+/* Legacy boolean read: not suitable for fault-sensitive inputs. */
 int gpio_get_h(int gpio);
 int gpio_inv_h(int gpio);
 typedef struct gpio_drv_s {

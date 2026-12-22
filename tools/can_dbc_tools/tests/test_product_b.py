@@ -42,7 +42,7 @@ class TestProductB(unittest.TestCase):
 #define CONFIG_CANIF_RX_QUEUE_SIZE 4
 #define CONFIG_CANIF_TX_QUEUE_SIZE 4
 #define sys_error(...)
-uint32_t time_get(int offset);
+uint32_t time_now_ms(void);
 """, encoding="ascii")
             (root / "version.h").write_text('#define CONFIG_VERSION "product-b-host"\n',
                                              encoding="ascii")

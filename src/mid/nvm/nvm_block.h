@@ -168,6 +168,12 @@ uint32_t Nvm_Block_CalcUseSize(const Nvm_BlockType *obj, uint16_t blockIdx);
 void     Nvm_Block_GetRomData(const Nvm_BlockType *obj, uint16_t blockIdx, uint8_t datasetIdx, uint8_t *data);
 bool     Nvm_Block_GetWriteData(const Nvm_BlockType *obj, uint16_t blockIdx, uint8_t datasetIdx, const Nvm_MethodType *method, uint8_t *data);
 void     Nvm_Block_WriteDataToBuff(const Nvm_BlockType *obj, const Nvm_MethodType *method, uint16_t blockIdx, uint16_t datasetIdx, uint8_t *data);
+/** @brief Verify a stored record and publish it to RAM only on success.
+ *  @param[in] record Raw data followed by the stored CRC, if configured.
+ *  @return False on a CRC mismatch; the RAM mirror is not changed.
+ */
+bool Nvm_Block_LoadRecord(const Nvm_BlockType *obj, const Nvm_MethodType *method,
+                          uint16_t blockIdx, uint16_t datasetIdx, uint8_t *record);
 void     Nvm_Block_IntegrityCheck(const Nvm_BlockType *obj, uint16_t blockIdx, uint8_t ecu, const Nvm_MethodType *method);
 void     Nvm_Block_WriteDataToRamBlock(const Nvm_BlockType *obj, const Nvm_MethodType *method, uint16_t blockIdx, uint16_t datasetIdx, uint8_t *data);
 uint16_t Nvm_Block_Search(const Nvm_BlockType *obj, uint16_t blockNumber);

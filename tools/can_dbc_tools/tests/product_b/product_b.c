@@ -79,9 +79,8 @@ const canif_route_t comm_routes[] = {
 };
 const unsigned comm_route_count = sizeof(comm_routes) / sizeof(comm_routes[0]);
 
-uint32_t time_get(int offset)
+uint32_t time_now_ms(void)
 {
-    assert(offset == 0);
     return now_ms;
 }
 

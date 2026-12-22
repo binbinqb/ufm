@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+enum { BCM_LOCAL_DEBOUNCE_MS = 20u };
+
 /** Debounce state for one momentary local request. Zero-initialize at startup. */
 typedef struct {
     uint32_t changed_ms;

@@ -287,6 +287,23 @@ bool Nvm_Block_GetWriteData(const Nvm_BlockType *obj, uint16_t blockIdx, uint8_t
     return ret;
 }
 
+bool Nvm_Block_LoadRecord(const Nvm_BlockType *obj, const Nvm_MethodType *method,
+                          uint16_t blockIdx, uint16_t datasetIdx, uint8_t *record)
+{
+    if(NVM_BLOCK_IS_CRC(obj, blockIdx))
+    {
+        const uint32_t crcLen = NVM_BLOCK_GET_CRC_LEN(obj, blockIdx);
+        if(method->crc8(record, crcLen) != record[crcLen])
+        {
+            return false;
+        }
+    }
+
+    memcpy(NVM_BLOCK_GET_RAM_BUFF_PTR(obj, blockIdx, datasetIdx), record,
+           Nvm_Block_CalcUseSize(obj, blockIdx));
+    return true;
+}
+
 void Nvm_Block_IntegrityCheck(const Nvm_BlockType *obj, uint16_t blockIdx, uint8_t datasetIdx, const Nvm_MethodType *method)
 {
     uint8_t  crc;

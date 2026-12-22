@@ -1,11 +1,8 @@
 /**
- *  \file time_stm32l.c
- *  \brief
- *  2020-10-08 initial version by miaofng
- *  warning:
- *  - do not enable other irq except RTC when halt
- *  todo:
- *  - use LPtimer could solve that limitation
+ * @file time_cm4.c
+ * @brief Maintain the Cortex-M4 millisecond counter and legacy deadlines.
+ * @author miaofng
+ * @date 2020-10-08
  */
 
 #include "ulp/sys.h"
@@ -66,15 +63,19 @@ void time_on_sync(int32_t ms_elapsed)
 	jiffies += ms_elapsed;
 }
 
+#if CONFIG_CPU_CVM0146 == 1
+uint32_t time_now_ms(void)
+{
+	return jiffies;
+}
+#endif
+
 time_t time_get(int32_t ms)
 {
-	//do not exceed 10s, or dangerous
-	//sys_assert(ms < 30000);
-	time_t time = (time_t)(jiffies + ms);
-
-	//to help caller timer running check
-	time += (time == 0) ? 1 : 0;
-	return time;
+	const time_t deadline = (time_t)(jiffies + ms);
+	if (deadline == 0)
+		return 1;
+	return deadline;
 }
 
 int32_t time_left(time_t deadline)

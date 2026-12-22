@@ -47,9 +47,8 @@ const canif_route_t comm_routes[] = {
 };
 const unsigned comm_route_count = 1;
 
-uint32_t time_get(int offset)
+uint32_t time_now_ms(void)
 {
-    assert(offset == 0);
     return UINT32_MAX;
 }
 
