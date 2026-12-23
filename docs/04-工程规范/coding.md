@@ -1,6 +1,6 @@
 # UFM 嵌入式 C 编码与注释规范
 
-**V0.3 · 正式采用 · 2026-12-22**。本规范用于 UFM 自有代码的编写和审查。目标是让第一次接触项目的人能从函数入口读到结果，能在调试器中停在每个重要判断上。本文代码片段用于说明接口契约与写法，不是新增的固件接口。
+**V0.5 · 正式采用 · 2026-12-23**。本规范用于 UFM 自有代码的编写和审查。目标是让第一次接触项目的人能从函数入口读到结果，能在调试器中停在每个重要判断上。本文代码片段用于说明接口契约与写法，不是新增的固件接口。
 
 **适用范围**：UFM 自有手写 C、头文件和自有生成模板。优先级是功能和失败语义正确 → 运行资源和时序可说明 → 能读懂、能单步验证 → 统一格式。这里的“轻量”不是代码行数少，而是不为尚不存在的复用需求付出接口、常驻 RAM 和每轮运行成本。
 
@@ -93,6 +93,40 @@
 ```
 
 文件类型也可用 Private interface、Board configuration、Generated binding。生命周期与“工作区是否修改”不同；后者查 Git。新文件从第一天记录真实作者、日期；只有模块确实独立发版才填版本和简短修改记录。普通实现的变更留给 Git；历史资料不明时不补猜测值，不写空 `@brief`，不为每次保存升级版本。只有确有边界才用 `@note`、`@warning`，不要给每个文件套一段泛泛的警告。
+
+### 复杂实现文件：在文件头后画出主要调用路径
+
+接手者打开一个实现文件，应能回答三个问题：**从哪里进入？数据或状态交给谁？出了错，沿哪条路径查？** 跨 ISR 与前台、以状态机推进异步作业、或在多个入口之间共享队列和提交状态的自有 `.c`，紧接 Doxygen 文件头、在第一个 `#include` 前，用一个普通 `/* ... */` 回答这些问题。保留许可证和标准文件头；不要用第二个 `/**`，也不要将内部调用图放进公开头文件。单纯换算、薄封装、静态配置表不强制画图。自有生成物从模板改；第三方代码不补图。
+
+- **先写边界。** 用一句话说模块负责什么、不解释什么；按需指出队列、索引或状态由谁写、谁读。
+- **再写路径。** 用真实符号串起产品/调度入口、公开 API 和少数关键内部函数。标出初始化、ISR、前台周期、回调等上下文；写清“注册回调”和“执行回调”是两件事。用 `A -> B` 表示 A 直接调用 B；队列交接、状态转换、间接回调分别写明，不用箭头把先后执行误画成互调。
+- **只留会影响判断的细节。** 例如：何时发布队列、何时允许更新索引、什么情况下保留旧值或上报失败。实现内部仍可在提交点旁解释时序或给出位图；函数头保留用途、输入、输出和结果，不再复制整张图。默认英文，遇到难点可用中文或中英混写，不做逐句翻译。
+
+以 [CanIf 实现](../../src/mid/canif/canif.c) 和 [EVB 通信调度](../../src/tasks/cvm0146_evb/comm.c) 为例，下面只选收发主线；省略的旁路不表示不存在。
+
+```c
+/*
+ * CanIf queues and routes raw CAN frames; it does not decode signals.
+ *
+ * Setup and product entry points
+ *   [init] comm_init -> canif_init: registers receive for CAN_IOCTL_ISR_RX0.
+ *   [main] comm_rx_run -> canif_status_run (only when elapsed_ms > 0).
+ *          comm_rx_run -> canif_rx_run (every foreground pass).
+ *          comm_tx_run -> canif_tx_run.
+ *
+ * RX: interrupt hands a frame to the foreground through the RX queue.
+ *   [ISR callback] receive: stores frame and timestamp, then publishes head.
+ *   [main] canif_rx_run -> dispatch: copies frame and timestamp, releases tail.
+ *          dispatch -> select_route; on match, dispatch calls match->receive.
+ *
+ * TX: queue acceptance is not driver submission or proof of delivery.
+ *   canif_send / canif_send_latest -> queue_tx.
+ *   Latest only: queue_tx -> replace_periodic before the queue-full check.
+ *   [main] canif_tx_run calls port->bus->send; CAN_SEND_BUSY keeps the head.
+ */
+```
+
+评审时从图上任选一条正常路径和一条失败或交接路径，顺着符号对照实际代码；确认上下文、先后顺序、条件及结果没有说反。入口、队列发布点、回调归属或提交语义改变时，同次更新图。不列全部静态函数、源文件行号或随产品变化的参数表。
 
 ### 类型、常量和接口分别交代什么
 
@@ -209,5 +243,5 @@ uint16_t upper = (uint16_t)(payload[1] & 0x0FU);
 ### 采用范围与评审门槛
 
 1. 新写/修改的自有 C 和公开头文件按本规范走。沿用模块现有前缀和一致的缩进；同一改动不混多套风格。先修错文件名、错误单位、丢弃的失败返回和误导性注释，再改善排版。不要把全库重排混进功能提交。
-2. 自有生成文件从输入或模板改，头部标明生成器及可追溯版本、输入来源、不要手改。固定输入应可重建；不加每次运行都变的时间戳。SDK 和原生 cantools 输出不手改、不批量格式化；保留原版权。
+2. 自有生成文件从输入或模板改，头部标明生成器及可追溯版本、输入来源、不要手改。固定输入应可重建；不加每次运行都变的时间戳。不手改原生 cantools 输出，不批量格式化第三方代码，保留原版权。CVM0146 SDK 及 reg 默认保持原厂版本；仅限缺陷明确且上层无法解决。先向用户说明缺陷、上层限制、改动文件与范围、风险、独立验证及回退方案，获明确同意才改（含用于测试的隔离副本）。一般任务或设计批准不适用；新增或扩大范围须重新同意。按[厂商补丁台账](../../src/cpu/cvm0146/SDK_PATCHES.md)登记授权日期、范围及依据，保留基线与验证证据。获准提交时每个厂商补丁单独提交，不混 UFM 适配或业务改动。
 3. 对影响行为的改动，用 Host 覆盖上下界、空指针、失败后输出和恢复；影响寄存器/时序/保护的再做目标构建或隔离台架核对。文档改动至少对照代码名、单位、返回路径和图中状态。声称节约 Flash、RAM 或时延时，出示同配置 MAP 或测量；不能为了“变轻”移除队列发布、整帧校验或必要的临界区。
