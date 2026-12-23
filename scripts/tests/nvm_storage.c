@@ -845,8 +845,79 @@ static void observe_cold_media(const char *fault, const char *input, const char 
     save_media(output);
 }
 
+/** @brief Move a real NVM redundant pair or two independent datasets through a normal FEE GC. */
+static void test_gc_nvm_pair(const char *mode, const char *operation, const char *image)
+{
+    const bool redundant = strcmp(mode, "redundant") == 0;
+    const bool restore = strcmp(operation, "cold") == 0;
+    uint8_t second_ram[BUFFER_BYTES] = {0};
+    uint8_t value[CVM_NVM_SIZE];
+    Nvm_BlockInfoType pair_state[2] = {0};
+    const Nvm_BlockBuffType buffers[] = {{defaults, ram}, {defaults, second_ram}};
+    Nvm_BlockItemType descriptor = {
+        CVM_NVM_BLOCK, CVM_NVM_SIZE, NVM_BLOCK_DATASET, 2U, true, NVM_CRC8, 1U,
+        buffers, pair_state, temp
+    };
+    if (redundant) {
+        descriptor.type = NVM_BLOCK_REDUNDANT;
+    }
+    const Nvm_BlockType table = {1U, &descriptor};
+    const Nvm_MethodType methods = {pair_write, pair_read, crc8, result, status};
+    const NvmType nvm = {&table, states, &methods, &runtime};
+
+    if (restore) {
+        load_media(image);
+    } else {
+        memset(media, 0xff, sizeof(media));
+    }
+    Fee_Configure(&pair_fee);
+    Nvm_Configure(&nvm);
+    drain_pair(&nvm);
+    if (!restore) {
+        memset(value, 'X', sizeof(value));
+        if (!redundant) {
+            assert(Nvm_Write(&nvm, CVM_NVM_BLOCK + 1U, value) == NVM_RETURN_OK);
+            drain_pair(&nvm);
+            assert(Nvm_GetBlockStatus(&nvm, CVM_NVM_BLOCK + 1U) == NVM_REQ_OK);
+        }
+        const unsigned before = erase_calls;
+        /* Repeatedly supersede key 0 without writing through the FEE test API. */
+        for (unsigned revision = 0; revision < 60U && erase_calls == before; ++revision) {
+            memset(value, 'A' + revision % 12U, sizeof(value));
+            assert(Nvm_Write(&nvm, CVM_NVM_BLOCK, value) == NVM_RETURN_OK);
+            drain_pair(&nvm);
+            assert(Nvm_GetBlockStatus(&nvm, CVM_NVM_BLOCK) == NVM_REQ_OK);
+        }
+        assert(erase_calls == before + 1U);
+        memset(value, 'Z', sizeof(value));
+        assert(Nvm_Write(&nvm, CVM_NVM_BLOCK, value) == NVM_RETURN_OK);
+        drain_pair(&nvm);
+        assert(Nvm_GetBlockStatus(&nvm, CVM_NVM_BLOCK) == NVM_REQ_OK);
+        save_media(image);
+    } else {
+        assert(Nvm_ReadAll(&nvm) == NVM_RETURN_OK);
+        drain_pair(&nvm);
+        assert(program_calls == 0U && erase_calls == 0U);
+    }
+
+    for (unsigned dataset = 0; dataset < 2U; ++dataset) {
+        uint8_t expected = 'Z';
+        if (!redundant && dataset == 1U) {
+            expected = 'X';
+        }
+        assert(Nvm_GetBlockStatus(&nvm, CVM_NVM_BLOCK + dataset) == NVM_REQ_OK);
+        for (unsigned i = 0; i < CVM_NVM_SIZE; ++i) {
+            assert(buffers[dataset].ramBuffPtr[i] == expected);
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 5 && strcmp(argv[1], "gc-nvm-pair") == 0) {
+        test_gc_nvm_pair(argv[2], argv[3], argv[4]);
+        return 0;
+    }
     if (argc == 5 && strcmp(argv[1], "cold-observe") == 0) {
         observe_cold_media(argv[2], argv[3], argv[4]);
         return 0;

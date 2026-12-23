@@ -14,6 +14,11 @@
  * OR CONSEQUENTIAL DAMAGES, FOR ANY REASON WHATSOEVER.
  */
 
+/**
+ * @file    fee_types.h
+ * @brief   Define FEE jobs, foreground states and single-owner runtime data.
+ * @author  binbina <qingbinjia@qq.com> (UFM changes)
+ */
 #ifndef _FEE_TYPES_H_
 #define _FEE_TYPES_H_
 
@@ -73,6 +78,7 @@ typedef enum
     FEE_JOB_RESULT_BL_INCONSISTENT = 0x03,
     FEE_JOB_RESULT_BL_INVALID      = 0x04,
     FEE_JOB_RESULT_RECOVERED       = 0x05, /**< Read-only V1 recovery; require payload integrity. */
+    FEE_JOB_RESULT_FULL            = 0x06, /**< A compacted spare cannot fit the requested append. */
 } Fee_JobResultType;
 
 /*! \brief Internal main state type of the fee module.
@@ -122,18 +128,10 @@ typedef enum
     FEE_GC_ERASE_ACTIVESECTOR = 0x05,
     FEE_GC_FINISH             = 0x06,
     FEE_GC_ERROR              = 0x07,
+    FEE_GC_VERIFY_INDEX       = 0x08,
+    FEE_GC_VERIFY_DATA        = 0x09,
+    FEE_GC_REMOUNT            = 0x0a, /**< Cold-style rebuild still belongs to the GC that triggered it. */
 } Fee_GcFsmType;
-
-/*! \brief The sub state type of the copy sub state of the feed's main page fee module state.
- */
-typedef enum
-{
-    FEE_GC_COPY_WRITE_MARK = 0x01,
-    FEE_GC_COPY_INIT       = 0x02,
-    FEE_GC_COPY_WRITEBLOCK = 0x04,
-    FEE_GC_COPY_FINISH     = 0x05,
-    FEE_GC_COPY_ERROR      = 0x06,
-} Fee_GcCopyFsmType;
 
 /*! \brief Define the type of copy sub state execution results for the feed's main page fee module state.
  */
@@ -156,12 +154,10 @@ typedef enum
 typedef struct _Fee_GcRuntimeType_
 {
     Fee_GcFsmType                        gcFsm;
-    Fee_GcCopyFsmType                    copyFsm;
     const struct _Fee_SectorConfigType_* backupSector;
     uint32_t                             blockCnt;
     const struct _Fee_BlockType_*        currentBlock;
-    Fee_AddressType                      searchAddr;
-    Fee_AddressType                      copySrcDataAddr;
+    uint32_t                             verifiedBytes; /**< Logical bytes compared for the current key. */
     Fee_GcCopyStateType                  state;
 } Fee_GcRuntimeType;
 

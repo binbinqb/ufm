@@ -14,6 +14,11 @@
  * OR CONSEQUENTIAL DAMAGES, FOR ANY REASON WHATSOEVER.
  */
 
+/**
+ * @file    fee_initialization.h
+ * @brief   Declare V1 mount and GC marker evidence checks.
+ * @author  binbina <qingbinjia@qq.com> (UFM changes)
+ */
 #ifndef _FEE_INITIALIZATION_H_
 #define _FEE_INITIALIZATION_H_
 
@@ -64,6 +69,9 @@ extern void Fee_EntryInitialization(const FeeType *obj);
  * \param[in] obj : pointer to FEE driver instance
  */
 extern bool Fee_InitializationJob(const FeeType *obj);
+
+/** @brief True only when both V1 copies independently decode to exact END; reads media. */
+bool Fee_ConfirmGcEnd(const FeeType *obj, const Fee_SectorConfigType *sector);
 
 #ifdef __cplusplus
 }

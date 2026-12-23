@@ -107,7 +107,7 @@ static const Fee_SectorConfigType sectors[] = {
 static const Fee_SectorType layout = {2, sectors, 1, &block};
 static Fee_JobControlBlockType user_job, sys_job, job;
 static Fee_JobsType jobs = {false, &user_job, &sys_job};
-static Fee_GcRuntimeType gc = {.gcFsm = FEE_GC_INIT, .copyFsm = FEE_GC_COPY_WRITE_MARK};
+static Fee_GcRuntimeType gc; /* Fee_Configure initializes the foreground GC state. */
 static Fee_RunTimeType fee_runtime = {.jobs = &jobs, .job = &job, .gcRuntime = &gc};
 static uint8_t cache[ALIGN64BYTE(BUFFER_BYTES)];
 static const FeeType fee = {&layout, &flash_ops, &fee_runtime, cache};

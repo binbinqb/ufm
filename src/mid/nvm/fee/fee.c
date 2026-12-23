@@ -29,6 +29,9 @@
  *   Publish jobs only after replay; an unobservable or impossible index closes the mount.
  * Fee_Read / Fee_Write enqueue a caller-owned buffer. Fee_ReadJob checks both sources
  *   on a contested mount; Fee_WriteJob commits data before the fixed index, then notifies.
+ * GC across foreground calls: capacity -> copy using source map -> both END headers ->
+ *   strict target replay + compare each payload -> erase/probe source -> enable -> cold mount.
+ * Before source erase, failure retains source reads. Afterwards, only mount evidence decides.
  */
 #include <stddef.h>
 #include "fee.h"
@@ -75,13 +78,8 @@ static void                        Fee_ConfirmAppendSpace(const FeeType *obj);
 static bool                        Fee_RetrievalActiveSector(const FeeType *obj);
 static bool                        Fee_ReadJob(const FeeType *obj);
 static bool                        Fee_WriteJob(const FeeType *obj);
-static void                        FEE_OnEntryGcJob(const FeeType *obj);
-static bool                        Fee_GcJob(const FeeType *obj);
-static void                        Fee_OnEntryGcCopyJob(const FeeType *obj);
-static bool                        Fee_GcCopyJob(const FeeType *obj);
-static bool                        Fee_GcInitBlockInfo(const FeeType *obj, const Fee_BlockType *block);
-static bool                        Fee_GcWriteBlockToNewSector(const FeeType *obj);
-static const Fee_SectorConfigType *Fee_FoundBackupSector(const FeeType *obj);
+static bool Fee_GcJob(const FeeType *obj);
+static bool Fee_GcCanFit(const FeeType *obj, const Fee_BlockType *pending);
 static uint16_t                    Fee_SearchBlock(const Fee_SectorType *obj, uint16_t blockNumber);
 
 /*******************************************************************************
@@ -90,6 +88,7 @@ static uint16_t                    Fee_SearchBlock(const Fee_SectorType *obj, ui
 
 void Fee_Configure(const FeeType *obj)
 {
+    obj->runtime->gcRuntime->gcFsm = FEE_GC_INIT;
     /* Initialize system job request. */
     Fee_InitJob(obj->runtime->jobs->sysJob);
 
@@ -144,7 +143,9 @@ void Fee_MainFunction(const FeeType *obj)
             {
                 if(obj->runtime->job->op == FEE_JOB_OP_GC)
                 {
-                    FEE_OnEntryGcJob(obj);
+                    obj->runtime->gcRuntime->state = FEE_GC_STATE_NO_ERROR;
+                    obj->runtime->gcRuntime->gcFsm = FEE_GC_INIT;
+                    obj->runtime->mainFunFsm = FEE_MAIN_FUN_FSM_GC;
                 }
             }
             else if(Fee_GetUserJob(obj->runtime->jobs, obj->runtime->job))
@@ -201,14 +202,20 @@ void Fee_MainFunction(const FeeType *obj)
                 /* Clear current request job. */
                 Fee_InitJob(obj->runtime->jobs->sysJob);
 
-                if(FEE_GC_ERROR == obj->runtime->gcRuntime->gcFsm)
-                {
+                if (obj->runtime->gcRuntime->gcFsm == FEE_GC_ERROR) {
+                    obj->runtime->jobResult = FEE_JOB_RESULT_NOT_OK;
+                }
+                if (obj->runtime->gcRuntime->gcFsm == FEE_GC_ERROR &&
+                    obj->runtime->activeSector->info->status == FEE_SECTOR_ACTIVE) {
+                    /* This process still knows the untouched source; no writes or automatic GC retries. */
+                    obj->runtime->activeSector->info->headInfoAddr = NULL;
+                    Fee_EnableJobs(obj->runtime->jobs);
+                    obj->runtime->mainFunFsm = FEE_MAIN_FUN_FSM_IDLE;
+                } else {
+                    /* Source erase may have started. Never publish the old RAM map as authoritative. */
+                    obj->runtime->gcRuntime->gcFsm = FEE_GC_REMOUNT;
                     Fee_EntryInitialization(obj);
                     obj->runtime->mainFunFsm = FEE_MAIN_FUN_FSM_INITIALIZATION;
-                }
-                else if(FEE_GC_FINISH == obj->runtime->gcRuntime->gcFsm)
-                {
-                    obj->runtime->mainFunFsm = FEE_MAIN_FUN_FSM_IDLE;
                 }
             }
             break;
@@ -307,14 +314,15 @@ Fee_ReturnType Fee_Write(const FeeType *obj, uint16_t blockNumber, uint8_t *data
         }
         else
         {
-            /* Configure Request Recycling. */
+            if (!Fee_GcCanFit(obj, Fee_GetBlock(obj->sector, blockIdx))) {
+                obj->runtime->jobResult = FEE_JOB_RESULT_FULL;
+                return FEE_RETURN_NOT_OK;
+            }
+            Fee_InitJob(&config);
             config.op = FEE_JOB_OP_GC;
-
-            /* Check if there are already system requests. */
-            if(false == Fee_QuerySysJobIsLock(obj->runtime->jobs))
-            {
-                /* Configuration System Request. */
-                Fee_SetSysJob(obj->runtime->jobs, &config);
+            if (Fee_SetSysJob(obj->runtime->jobs, &config)) {
+                /* From queueing to remount, GC exclusively owns the single RAM index. */
+                Fee_DisableJobs(obj->runtime->jobs);
             }
         }
     }
@@ -350,18 +358,21 @@ Fee_StatusType Fee_GetStatus(const FeeType *obj)
     else if(FEE_MAIN_FUN_FSM_IDLE == obj->runtime->mainFunFsm)
     {
         ret = FEE_STATUS_IDLE;
+        const Fee_JobControlBlockType *queued = obj->runtime->jobs->sysJob;
+        if (queued->lock == FEE_JOB_LOCK && queued->op == FEE_JOB_OP_GC) {
+            ret = FEE_STATUS_GC; /* GC owns the gate before its first foreground tick. */
+        }
     }
     else if(FEE_MAIN_FUN_FSM_ERROR == obj->runtime->mainFunFsm)
     {
         ret = FEE_STATUS_ERROR;
     }
-    else if(FEE_MAIN_FUN_FSM_INITIALIZATION == obj->runtime->mainFunFsm)
-	{
-    	ret = FEE_STATUS_UNINIT;
-	}
-    else if(FEE_MAIN_FUN_FSM_RETRIEVAL == obj->runtime->mainFunFsm)
-    {
-    	ret = FEE_STATUS_UNINIT;
+    else if (FEE_MAIN_FUN_FSM_INITIALIZATION == obj->runtime->mainFunFsm ||
+             FEE_MAIN_FUN_FSM_RETRIEVAL == obj->runtime->mainFunFsm) {
+        ret = FEE_STATUS_UNINIT;
+        if (obj->runtime->gcRuntime->gcFsm == FEE_GC_REMOUNT) {
+            ret = FEE_STATUS_GC; /* A waiting NVM write may retry only after index replay. */
+        }
     }
     else
     {
@@ -641,7 +652,7 @@ static bool Fee_WriteJob(const FeeType *obj)
     bool                 ret             = true;
     Fee_NotificationType notificationRet = FEE_JOBERRORNOTIFICATION;
     const Fee_BlockType *block;
-    uint16_t             blocksize;
+    uint32_t             blocksize; /* UINT16_MAX logical bytes occupy 65536 aligned bytes. */
     Fee_AddressType      tempPhyAddr;
 
     /* Reset job processing status. */
@@ -658,7 +669,7 @@ static bool Fee_WriteJob(const FeeType *obj)
         {
             tempPhyAddr          = block->info->phyAddr;
             Fee_BlockSetPhyAddr(block->info, obj->runtime->activeSector->info->remAddr);
-            Fee_WriteBlockHeadInfo(block, obj->flsMethod->crc8, (uint8_t *)obj->buff);
+            Fee_WriteBlockHeadInfo(block, block->info->phyAddr, obj->flsMethod->crc8, (uint8_t *)obj->buff);
             if(FLS_STATE_OK == obj->flsMethod->write(obj->runtime->activeSector->info->headInfoAddr, obj->buff, FEE_BLOCK_HEAD_INFO_SIZE))
             {
                 obj->runtime->activeSector->info->headInfoAddr -= FEE_BLOCK_HEAD_INFO_SIZE;
@@ -693,328 +704,220 @@ static bool Fee_WriteJob(const FeeType *obj)
     return ret;
 }
 
-static void FEE_OnEntryGcJob(const FeeType *obj)
+/** @brief Return the nonactive region of the validated two-region V1 layout. */
+static const Fee_SectorConfigType *Fee_GcTarget(const FeeType *obj)
 {
-    obj->runtime->gcRuntime->state = FEE_GC_STATE_NO_ERROR;
-    obj->runtime->gcRuntime->gcFsm = FEE_GC_INIT;
-    obj->runtime->mainFunFsm       = FEE_MAIN_FUN_FSM_GC;
+    const Fee_SectorConfigType *first = obj->sector->sectors;
+    if (obj->runtime->activeSector == first) {
+        return first + 1;
+    }
+    return first;
 }
 
+/** @brief Test exact V1 append geometry after preserving all live records, including the replaced key. */
+static bool Fee_GcCanFit(const FeeType *obj, const Fee_BlockType *pending)
+{
+    const Fee_SectorConfigType *target = Fee_GcTarget(obj);
+    uintptr_t budget = (uintptr_t)target->endAddr - (uintptr_t)target->startAddr;
+    const unsigned reserve = 2U * FEE_SECTOR_HEAD_SIZE + FEE_BLOCK_HEAD_INFO_SIZE + Fee_BLOCK_WRITE_ALIGNED_SIZE;
+    if (budget <= reserve) {
+        return false;
+    }
+    budget -= reserve;
+    for (unsigned i = 0U; i < obj->sector->blockSize; ++i) {
+        const Fee_BlockType *key = &obj->sector->blocks[i];
+        if (key->info->phyAddr == NULL) {
+            continue;
+        }
+        const uint32_t bytes = FEE_BLOCKSIZE(key->cfg) + FEE_BLOCK_HEAD_INFO_SIZE;
+        if (bytes >= budget) {
+            return false;
+        }
+        budget -= bytes;
+    }
+    return budget > FEE_BLOCKSIZE(pending->cfg) + FEE_BLOCK_HEAD_INFO_SIZE;
+}
+
+/** @brief Set the terminal reason without erasing or publishing a partially copied map. */
+static void Fee_GcFail(Fee_GcRuntimeType *gc, Fee_GcCopyStateType why)
+{
+    gc->state = why;
+    gc->gcFsm = FEE_GC_ERROR;
+}
+
+/** @brief Copy one live key from its immutable source. The index encodes a local destination. */
+static bool Fee_GcCopyRecord(const FeeType *obj, const Fee_BlockType *key)
+{
+    Fee_SectorInfoType *dst = obj->runtime->gcRuntime->backupSector->info;
+    const uint32_t bytes = FEE_BLOCKSIZE(key->cfg);
+    if (obj->flsMethod->read(key->info->phyAddr, obj->buff, bytes) != FLS_STATE_OK) {
+        return false;
+    }
+    if (obj->flsMethod->write(dst->remAddr, obj->buff, bytes) != FLS_STATE_OK) {
+        return false;
+    }
+    Fee_WriteBlockHeadInfo(key, dst->remAddr, obj->flsMethod->crc8, obj->buff);
+    if (obj->flsMethod->write(dst->headInfoAddr, obj->buff, FEE_BLOCK_HEAD_INFO_SIZE) != FLS_STATE_OK) {
+        return false;
+    }
+    dst->remAddr += bytes;
+    dst->headInfoAddr -= FEE_BLOCK_HEAD_INFO_SIZE;
+    return true;
+}
+
+/** @brief Verify one target index (or its terminal blank gap) against the exact expected key set. */
+static void Fee_GcVerifyIndex(const FeeType *obj)
+{
+    Fee_GcRuntimeType *gc = obj->runtime->gcRuntime;
+    const Fee_SectorConfigType *target = gc->backupSector;
+    if (gc->blockCnt < obj->sector->blockSize) {
+        const Fee_BlockType *key = &obj->sector->blocks[gc->blockCnt++];
+        if (key->info->phyAddr == NULL) {
+            return;
+        }
+        obj->runtime->compareRecord = NULL;
+        const Fee_ScanStep step = Fee_ScanRecoverySlot(obj, target, key);
+        if (step != FEE_SCAN_MORE || obj->runtime->compareRecord == NULL) {
+            Fee_GcFail(gc, FEE_GC_STATE_COPY_ERROR);
+            return;
+        }
+        gc->currentBlock = key;
+        gc->verifiedBytes = 0U;
+        gc->gcFsm = FEE_GC_VERIFY_DATA;
+        return;
+    }
+
+    /* A non-null filter never publishes a live index. An extra slot or a hidden
+     * nonblank byte is not an exact set, even when every expected key matched. */
+    if (Fee_ScanRecoverySlot(obj, target, obj->sector->blocks) != FEE_SCAN_COMPLETE) {
+        Fee_GcFail(gc, FEE_GC_STATE_COPY_ERROR);
+        return;
+    }
+    Fee_InitEraseSector(obj->runtime->activeSector);
+    obj->runtime->activeSector->info->status = FEE_SECTOR_UNUSED;
+    gc->gcFsm = FEE_GC_ERASE_ACTIVESECTOR;
+}
+
+/** @brief Compare one bounded chunk of logical data (including an NVM CRC, excluding padding). */
+static void Fee_GcVerifyData(const FeeType *obj)
+{
+    Fee_GcRuntimeType *gc = obj->runtime->gcRuntime;
+    const Fee_BlockType *key = gc->currentBlock;
+    uint8_t peer[32];
+    const uint32_t offset = gc->verifiedBytes;
+    uint32_t count = key->cfg->dataSize - offset;
+    if (count > sizeof(peer)) {
+        count = sizeof(peer);
+    }
+    if (obj->flsMethod->read(key->info->phyAddr + offset, obj->buff, count) != FLS_STATE_OK) {
+        Fee_GcFail(gc, FEE_GC_STATE_READ_ERROR);
+        return;
+    }
+    if (obj->flsMethod->read(obj->runtime->compareRecord + offset, peer, count) != FLS_STATE_OK) {
+        Fee_GcFail(gc, FEE_GC_STATE_READ_ERROR);
+        return;
+    }
+    if (memcmp(obj->buff, peer, count) != 0) {
+        Fee_GcFail(gc, FEE_GC_STATE_COPY_ERROR);
+        return;
+    }
+    gc->verifiedBytes += count;
+    if (gc->verifiedBytes == key->cfg->dataSize) {
+        gc->gcFsm = FEE_GC_VERIFY_INDEX;
+    }
+}
+
+/** @brief Advance one foreground GC step. Return true only when ready to remount or stop. */
 static bool Fee_GcJob(const FeeType *obj)
 {
-    bool ret = false;
-
-    switch(obj->runtime->gcRuntime->gcFsm)
-    {
+    Fee_GcRuntimeType *gc = obj->runtime->gcRuntime;
+    const Fee_SectorConfigType *target = gc->backupSector;
+    switch (gc->gcFsm) {
     case FEE_GC_INIT:
-        {
-            /* Find backup sector. */
-            obj->runtime->gcRuntime->backupSector = Fee_FoundBackupSector(obj);
-
-            if(obj->runtime->gcRuntime->backupSector != NULL)
-            {
-                /* Information about initializing the backup sector. */
-                Fee_SectorInitInfo(obj->runtime->gcRuntime->backupSector);
-
-                /* Check whether all sectors have been erased. */
-                const Fls_StateType blank = Fee_ProbeSectorBlank(obj->runtime->gcRuntime->backupSector, obj->flsMethod);
-                if (blank != FLS_STATE_OK && blank != FLS_STATE_NOT_WRITABLE) {
-                    /* A failed probe is not authorization to erase the spare. */
-                    obj->runtime->gcRuntime->state = FEE_GC_STATE_ERASE_BACKUP_SECTOR_ERROR;
-                    obj->runtime->gcRuntime->gcFsm = FEE_GC_ERROR;
-                    break;
-                }
-                if (blank == FLS_STATE_NOT_WRITABLE)
-                {
-                    /* Execute the sector erase action. */
-                    obj->runtime->gcRuntime->gcFsm = FEE_GC_ERASE_BACKUPSECTOR;
-                    Fee_InitEraseSector(obj->runtime->gcRuntime->backupSector);
-                }
-                else
-                {
-                    obj->runtime->gcRuntime->backupSector->info->status = FEE_SECTOR_UNUSED;
-                    obj->runtime->gcRuntime->gcFsm                      = FEE_GC_START;
-                }
-            }
-            else
-            {
-                /* If the backup sector is not found, it is considered a major configuration defect. */
-                obj->runtime->gcRuntime->state = FEE_GC_STATE_NOT_FOUND_BACKUPSECTOR;
-                obj->runtime->gcRuntime->gcFsm = FEE_GC_ERROR;
-            }
+        target = Fee_GcTarget(obj);
+        gc->backupSector = target;
+        /* A changed/uncertain spare is not garbage that this job may erase. */
+        if (target->info->status != FEE_SECTOR_ERASE) {
+            Fee_GcFail(gc, FEE_GC_STATE_ERASE_BACKUP_SECTOR_ERROR);
             break;
         }
-    case FEE_GC_ERASE_BACKUPSECTOR:
-        {
-            /* Erase the backed up sector. */
-            Fee_EraseSector(obj->runtime->gcRuntime->backupSector, obj->flsMethod);
-            if((FEE_SECTOR_NOT_ERROR == obj->runtime->gcRuntime->backupSector->info->errors) && (FEE_SECTOR_ERASE == obj->runtime->gcRuntime->backupSector->info->status))
-            {
-                obj->runtime->gcRuntime->gcFsm = FEE_GC_START;
-            }
-            else if(FEE_SECTOR_NOT_ERROR != obj->runtime->gcRuntime->backupSector->info->errors)
-            {
-                obj->runtime->gcRuntime->state = FEE_GC_STATE_ERASE_BACKUP_SECTOR_ERROR;
-                obj->runtime->gcRuntime->gcFsm = FEE_GC_ERROR;
-            }
+        if (Fee_ProbeSectorBlank(target, obj->flsMethod) != FLS_STATE_OK) {
+            Fee_GcFail(gc, FEE_GC_STATE_ERASE_BACKUP_SECTOR_ERROR);
             break;
         }
+        Fee_SectorInitInfo(target);
+        target->info->status = FEE_SECTOR_UNUSED;
+        Fee_SectorWriteInitMark(target, obj->flsMethod, obj->buff, FEE_MARK_GC_TRANSFER);
+        gc->gcFsm = FEE_GC_START;
+        break;
     case FEE_GC_START:
-        {
-            /* Write initialization completion flag bit. */
-            Fee_SectorWriteInitMark(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff, FEE_MARK_GC_TRANSFER);
-
-            if(FEE_SECTOR_NOT_ERROR != obj->runtime->gcRuntime->backupSector->info->errors)
-            {
-                obj->runtime->gcRuntime->state = FEE_GC_STATE_WRITE_INIT_MARK_ERROR;
-                obj->runtime->gcRuntime->gcFsm = FEE_GC_ERROR;
-                FEE_DBG_GC_WRITE_INIT_MARK_ERROR_ENTRY();
-            }
-            else
-            {
-                Fee_OnEntryGcCopyJob(obj);
-                obj->runtime->gcRuntime->gcFsm = FEE_GC_COPY;
-            }
-            break;
-        }
+        Fee_SectorWriteStartHandMark(target, obj->flsMethod, obj->buff, FEE_MARK_GC_TRANSFER);
+        gc->blockCnt = 0U;
+        gc->gcFsm = FEE_GC_COPY;
+        break;
     case FEE_GC_COPY:
-        {
-            /* Handling data job. */
-            if(Fee_GcCopyJob(obj))
-            {
-                /* Erase the active sector after data GC is completed. */
-                Fee_InitEraseSector(obj->runtime->activeSector);
-                obj->runtime->activeSector->info->status = FEE_SECTOR_UNUSED;
-                obj->runtime->gcRuntime->gcFsm           = FEE_GC_ERASE_ACTIVESECTOR;
+        if (gc->blockCnt < obj->sector->blockSize) {
+            const Fee_BlockType *key = &obj->sector->blocks[gc->blockCnt++];
+            if (key->info->phyAddr == NULL) {
+                break;
             }
-            if(FEE_GC_COPY_ERROR == obj->runtime->gcRuntime->copyFsm)
-            {
-                obj->runtime->gcRuntime->state = FEE_GC_STATE_COPY_ERROR;
-                obj->runtime->gcRuntime->gcFsm = FEE_GC_ERROR;
-            }
-            else if(FEE_SECTOR_NOT_ERROR != obj->runtime->gcRuntime->backupSector->info->errors)
-            {
-                obj->runtime->gcRuntime->state = FEE_GC_STATE_COPY_ERROR;
-                obj->runtime->gcRuntime->gcFsm = FEE_GC_ERROR;
-            }
-            else if(FEE_GC_STATE_NO_ERROR != obj->runtime->gcRuntime->state)
-            {
-                obj->runtime->gcRuntime->gcFsm = FEE_GC_ERROR;
+            if (!Fee_GcCopyRecord(obj, key)) {
+                Fee_GcFail(gc, FEE_GC_STATE_COPY_ERROR);
             }
             break;
         }
+        Fee_SectorWriteEndHandMark(target, obj->flsMethod, obj->buff, FEE_MARK_GC_TRANSFER);
+        if (target->info->errors != FEE_SECTOR_NOT_ERROR) {
+            Fee_GcFail(gc, FEE_GC_STATE_COPY_ERROR);
+            break;
+        }
+        if (!Fee_ConfirmGcEnd(obj, target)) {
+            Fee_GcFail(gc, FEE_GC_STATE_COPY_ERROR);
+            break;
+        }
+        /* Discard writer cursors. Replay independently from physical V1 boundaries. */
+        target->info->remAddr = target->startAddr + FEE_SECTOR_HEAD_SIZE;
+        target->info->searchAddr = FEE_SECTOR_BACKUP_HEAD_ADDR(target) - FEE_BLOCK_HEAD_INFO_SIZE;
+        gc->blockCnt = 0U;
+        gc->gcFsm = FEE_GC_VERIFY_INDEX;
+        break;
+    case FEE_GC_VERIFY_INDEX:
+        Fee_GcVerifyIndex(obj);
+        break;
+    case FEE_GC_VERIFY_DATA:
+        Fee_GcVerifyData(obj);
+        break;
     case FEE_GC_ERASE_ACTIVESECTOR:
-        {
-            /* Erase the active sector after data transfer is completed. */
-            Fee_EraseSector(obj->runtime->activeSector, obj->flsMethod);
-
-            if((FEE_SECTOR_NOT_ERROR == obj->runtime->activeSector->info->errors) && (FEE_SECTOR_ERASE == obj->runtime->activeSector->info->status))
-            {
-                obj->runtime->gcRuntime->gcFsm = FEE_GC_FINISH;
+        Fee_EraseSector(obj->runtime->activeSector, obj->flsMethod);
+        if (obj->runtime->activeSector->info->errors != FEE_SECTOR_NOT_ERROR) {
+            Fee_GcFail(gc, FEE_GC_STATE_ERASE_ACTIVE_SECTOR_ERROR);
+        } else if (obj->runtime->activeSector->info->status == FEE_SECTOR_ERASE) {
+            if (Fee_ProbeSectorBlank(obj->runtime->activeSector, obj->flsMethod) == FLS_STATE_OK) {
+                gc->gcFsm = FEE_GC_FINISH;
+            } else {
+                Fee_GcFail(gc, FEE_GC_STATE_ERASE_ACTIVE_SECTOR_ERROR);
             }
-            else if(FEE_SECTOR_NOT_ERROR != obj->runtime->activeSector->info->errors)
-            {
-                obj->runtime->gcRuntime->state = FEE_GC_STATE_ERASE_ACTIVE_SECTOR_ERROR;
-                obj->runtime->gcRuntime->gcFsm = FEE_GC_ERROR;
-                FEE_DBG_GC_ERASE_ACTIVE_SECTOR_ERROR_ENTRY();
-            }
-            break;
         }
+        break;
     case FEE_GC_FINISH:
-        {
-            /* Write the flag bit of the active sector to the sector info. */
-            Fee_SectorWriteEnableSectorMark(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff, FEE_MARK_GC_TRANSFER);
-            Fee_SectorFillHeadInfo(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff);
-
-            if(FEE_SECTOR_NOT_ERROR != obj->runtime->gcRuntime->backupSector->info->errors)
-            {
-                obj->runtime->gcRuntime->state = FEE_GC_STATE_WRITE_ENA_MARK_ERROR;
-                obj->runtime->gcRuntime->gcFsm = FEE_GC_ERROR;
-                FEE_DBG_GC_WRITE_ENABLE_MARK_ERROR_ENTRY();
-            }
-            else
-            {
-                obj->runtime->activeSector               = obj->runtime->gcRuntime->backupSector;
-                obj->runtime->gcRuntime->backupSector    = NULL;
-                obj->runtime->activeSector->info->status = FEE_SECTOR_ACTIVE;
-                ret                                      = true;
-            }
-            break;
+        Fee_SectorWriteEnableSectorMark(target, obj->flsMethod, obj->buff, FEE_MARK_GC_TRANSFER);
+        if (target->info->errors == FEE_SECTOR_NOT_ERROR) {
+            Fee_SectorFillHeadInfo(target, obj->flsMethod, obj->buff);
         }
+        if (target->info->errors != FEE_SECTOR_NOT_ERROR) {
+            Fee_GcFail(gc, FEE_GC_STATE_WRITE_ENA_MARK_ERROR);
+        }
+        return true;
+    case FEE_GC_ERROR:
+        return true;
     default:
-        {
-            ret = true;
-            FEE_DBG_GC_FSM_ERROR_ENTRY();
-            break;
-        }
+        Fee_GcFail(gc, FEE_GC_STATE_UNKNOW_ERROR);
+        return true;
     }
-
-    return ret;
-}
-
-static void Fee_OnEntryGcCopyJob(const FeeType *obj)
-{
-    obj->runtime->gcRuntime->copyFsm  = FEE_GC_COPY_WRITE_MARK;
-    obj->runtime->gcRuntime->blockCnt = 0;
-}
-
-static bool Fee_GcCopyJob(const FeeType *obj)
-{
-    bool ret = false;
-    switch(obj->runtime->gcRuntime->copyFsm)
-    {
-    case FEE_GC_COPY_WRITE_MARK:
-        {
-            /* Write the start transport flag bit to the backup sector. */
-            Fee_SectorWriteStartHandMark(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff, FEE_MARK_GC_TRANSFER);
-
-            if(FEE_SECTOR_NOT_ERROR != obj->runtime->gcRuntime->backupSector->info->errors)
-            {
-                obj->runtime->gcRuntime->copyFsm = FEE_GC_COPY_ERROR;
-                FEE_DBG_GC_WRITE_START_MARK_ERROR_ENTRY();
-            }
-            else
-            {
-                obj->runtime->gcRuntime->copyFsm = FEE_GC_COPY_INIT;
-            }
-            break;
-        }
-    case FEE_GC_COPY_INIT:
-        {
-            /* Latest data of index block. */
-            if(obj->runtime->gcRuntime->blockCnt < obj->sector->blockSize)
-            {
-                if(Fee_GcInitBlockInfo(obj, &(obj->sector->blocks[obj->runtime->gcRuntime->blockCnt])))
-                {
-                    obj->runtime->gcRuntime->copyFsm = FEE_GC_COPY_WRITEBLOCK;
-                }
-                else if(FEE_GC_STATE_READ_ERROR == obj->runtime->gcRuntime->state)
-                {
-                    obj->runtime->gcRuntime->copyFsm = FEE_GC_COPY_ERROR;
-                }
-                obj->runtime->gcRuntime->blockCnt++;
-            }
-            else
-            {
-                obj->runtime->gcRuntime->copyFsm = FEE_GC_COPY_FINISH;
-            }
-            break;
-        }
-    case FEE_GC_COPY_WRITEBLOCK:
-        {
-            /* Write to backup sector. */
-            if(Fee_GcWriteBlockToNewSector(obj))
-            {
-                obj->runtime->gcRuntime->copyFsm = FEE_GC_COPY_INIT;
-            }
-            break;
-        }
-    case FEE_GC_COPY_FINISH:
-        {
-            /* Write the completion handling flag bit to backup sector info. */
-            Fee_SectorWriteEndHandMark(obj->runtime->gcRuntime->backupSector, obj->flsMethod, obj->buff, FEE_MARK_GC_TRANSFER);
-
-            if(FEE_SECTOR_NOT_ERROR != obj->runtime->gcRuntime->backupSector->info->errors)
-            {
-                obj->runtime->gcRuntime->copyFsm = FEE_GC_COPY_ERROR;
-                FEE_DBG_GC_WRITE_END_MARK_ERROR_ENTRY();
-            }
-            else
-            {
-                ret = true;
-            }
-            break;
-        }
-    default:
-        {
-            FEE_DBG_GC_COPY_FSM_ERROR_ENTRY();
-            break;
-        }
+    if (gc->gcFsm != FEE_GC_ERROR && target->info->errors != FEE_SECTOR_NOT_ERROR) {
+        Fee_GcFail(gc, FEE_GC_STATE_COPY_ERROR);
     }
-
-    return ret;
-}
-
-static bool Fee_GcInitBlockInfo(const FeeType *obj, const Fee_BlockType *block)
-{
-    bool     ret = false;
-    uint16_t blocksize;
-
-    /* Calculate the location and data size of the valid data stored in the block. */
-    if(NULL != block)
-    {
-        obj->runtime->gcRuntime->currentBlock = block;
-        blocksize                             = FEE_BLOCKSIZE(obj->runtime->gcRuntime->currentBlock->cfg);
-
-        if(NULL != Fee_BlockGetPhyAddr(obj->runtime->gcRuntime->currentBlock->info))
-        {
-            if(FLS_STATE_OK != obj->flsMethod->read(obj->runtime->gcRuntime->currentBlock->info->phyAddr, (uint8_t *)obj->buff, blocksize))
-            {
-                obj->runtime->gcRuntime->state = FEE_GC_STATE_READ_ERROR;
-            }
-            else
-            {
-                ret = true;
-            }
-        }
-    }
-    return ret;
-}
-
-static bool Fee_GcWriteBlockToNewSector(const FeeType *obj)
-{
-    bool            ret = false;
-    uint16_t        blocksize;
-    Fee_AddressType tempPhyaddr;
-
-    /* Obtain the assigned address of the block in the backup sector. */
-    blocksize = FEE_BLOCKSIZE(obj->runtime->gcRuntime->currentBlock->cfg);
-
-    /* First write the block data to the flash, ensure safe writing, and then write the block header information. */
-    if(FLS_STATE_OK == obj->flsMethod->write(obj->runtime->gcRuntime->backupSector->info->remAddr, (uint8_t *)obj->buff, blocksize))
-    {
-        tempPhyaddr = Fee_BlockGetPhyAddr(obj->runtime->gcRuntime->currentBlock->info);
-        Fee_BlockSetPhyAddr(obj->runtime->gcRuntime->currentBlock->info, obj->runtime->gcRuntime->backupSector->info->remAddr);
-        Fee_WriteBlockHeadInfo(obj->runtime->gcRuntime->currentBlock, obj->flsMethod->crc8, obj->buff);
-
-        if(FLS_STATE_OK == obj->flsMethod->write(obj->runtime->gcRuntime->backupSector->info->headInfoAddr, (uint8_t *)obj->buff, FEE_BLOCK_HEAD_INFO_SIZE))
-        {
-            obj->runtime->gcRuntime->backupSector->info->headInfoAddr -= FEE_BLOCK_HEAD_INFO_SIZE;
-            ret = true;
-        }
-        else
-        {
-            Fee_BlockSetPhyAddr(obj->runtime->gcRuntime->currentBlock->info, tempPhyaddr);
-            obj->runtime->gcRuntime->state = FEE_GC_STATE_WRITE_ERROR;
-            FEE_DBG_GC_WRITE_BLOCK_HEAD_INFO_ERROR_ENTRY();
-        }
-
-        obj->runtime->gcRuntime->backupSector->info->remAddr += blocksize;
-    }
-    else
-    {
-        obj->runtime->gcRuntime->state = FEE_GC_STATE_WRITE_ERROR;
-        FEE_DBG_GC_WRITE_BLOCK_DATA_ERROR_ENTRY();
-    }
-    return ret;
-}
-
-static const Fee_SectorConfigType *Fee_FoundBackupSector(const FeeType *obj)
-{
-    const Fee_SectorConfigType *backupSector = NULL;
-    int                         sectorIdx;
-
-    /* Find the backup sector by checking the status of the sector. */
-    for(sectorIdx = 0; sectorIdx < obj->sector->sectorSize; sectorIdx++)
-    {
-        if(FEE_SECTOR_ACTIVE != obj->sector->sectors[sectorIdx].info->status)
-        {
-            backupSector = &obj->sector->sectors[sectorIdx];
-            break;
-        }
-    }
-
-    return backupSector;
+    return false;
 }
 
 static uint16_t Fee_SearchBlock(const Fee_SectorType *obj, uint16_t blockNumber)

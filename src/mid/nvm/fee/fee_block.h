@@ -14,6 +14,11 @@
  * OR CONSEQUENTIAL DAMAGES, FOR ANY REASON WHATSOEVER.
  */
 
+/**
+ * @file    fee_block.h
+ * @brief   Describe FEE block geometry and encode V1 record indexes.
+ * @author  binbina <qingbinjia@qq.com> (UFM changes)
+ */
 #ifndef _FEE_BLOCK_H_
 #define _FEE_BLOCK_H_
 
@@ -193,11 +198,13 @@ __attribute__((always_inline)) static inline Fee_AddressType Fee_GetBlockHeadPhy
     return (Fee_AddressType)*phyAddr;
 }
 
-__attribute__((always_inline)) static inline void Fee_WriteBlockHeadInfo(const Fee_BlockType *obj, Fee_calcCrc8Type crc8Method, uint8_t *cache)
+/** @brief Encode a V1 index for the explicit destination; never publish a live address. */
+__attribute__((always_inline)) static inline void Fee_WriteBlockHeadInfo(const Fee_BlockType *obj, Fee_AddressType address,
+                                                                 Fee_calcCrc8Type crc8Method, uint8_t *cache)
 {
     uint32_t        *startInfo;
     uint16_t        *blockNumber;
-    Fee_AddressType *phyAddr;
+    uint32_t        *phyAddr;
     uint8_t         *crc8;
 
     /* Initialize cache. */
@@ -205,12 +212,12 @@ __attribute__((always_inline)) static inline void Fee_WriteBlockHeadInfo(const F
 
     startInfo   = (uint32_t *)&cache[FEE_BLOCK_HEAD_INFO_START_INFO_IDX];
     blockNumber = (uint16_t *)&cache[FEE_BLOCK_HEAD_INFO_BLOCK_NUMBER_IDX];
-    phyAddr     = (Fee_AddressType *)&cache[FEE_BLOCK_HEAD_INFO_PHY_ADDR_IDX];
+    phyAddr     = (uint32_t *)&cache[FEE_BLOCK_HEAD_INFO_PHY_ADDR_IDX];
     crc8        = (uint8_t *)&cache[FEE_BLOCK_HEAD_INFO_CRC8_IDX];
 
     *startInfo   = FEE_BLOCK_HEAD_INFO_START_INFO;
     *blockNumber = obj->cfg->number;
-    *phyAddr     = obj->info->phyAddr;
+    *phyAddr     = (uint32_t)(uintptr_t)address; /* V1 stores a 32-bit address, also on a 64-bit Host. */
     *crc8        = crc8Method((void *)cache, FEE_BLOCK_CALC_HEAD_INFO_CRC8_LEN);
 }
 

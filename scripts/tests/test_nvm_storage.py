@@ -121,6 +121,13 @@ class NvmStorage(unittest.TestCase):
             run("stale-record", stale)
             run("restart", stale, "B")
 
+            for kind in ("redundant", "dataset"):
+                with self.subTest(gc_nvm_configuration=kind):
+                    migrated = tmp / (kind + "-gc.bin")
+                    run("gc-nvm-pair", kind, "write", migrated)
+                    run("gc-nvm-pair", kind, "cold", migrated)
+                    run("gc-nvm-pair", kind, "cold", migrated)
+
             run("fee-events")
             run("redundant-readback")
             pending, flushed = tmp / "before-flush.bin", tmp / "after-flush.bin"

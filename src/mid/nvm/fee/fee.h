@@ -14,6 +14,11 @@
  * OR CONSEQUENTIAL DAMAGES, FOR ANY REASON WHATSOEVER.
  */
 
+/**
+ * @file    fee.h
+ * @brief   Queue foreground FEE reads and writes and observe their status.
+ * @author  binbina <qingbinjia@qq.com> (UFM changes)
+ */
 #ifndef _FEE_H_
 #define _FEE_H_
 
@@ -89,6 +94,10 @@ extern Fee_ReturnType Fee_Read(const FeeType *obj, uint16_t blockNumber, uint16_
  * An index error closes appends. Reconfiguration only reopens a proven erased gap;
  * otherwise reads use the confirmed prefix and writes remain refused, even if idle.
  * FEE_RETURN_OK means queued, not durable. A rejected request has no callback.
+ * Insufficient room may start GC, but the request itself is not queued. Retry after
+ * GC returns idle. Status is GC as soon as its system job owns the gate, before
+ * the next foreground tick. If even a compacted spare cannot fit, no GC runs and
+ * Fee_GetJobResult reports FEE_JOB_RESULT_FULL. Other smaller keys may still fit.
  *
  * \param[in] obj : pointer to FEE driver instance
  * \param[in] blockNumber : block number to write

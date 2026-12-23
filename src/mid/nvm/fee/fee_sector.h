@@ -14,6 +14,11 @@
  * OR CONSEQUENTIAL DAMAGES, FOR ANY REASON WHATSOEVER.
  */
 
+/**
+ * @file    fee_sector.h
+ * @brief   Describe V1 sectors and perform bounded marker and erase operations.
+ * @author  binbina <qingbinjia@qq.com> (UFM changes)
+ */
 #ifndef _FEE_SECTOR_H_
 #define _FEE_SECTOR_H_
 
@@ -308,24 +313,14 @@ __attribute__((always_inline)) static inline void Fee_SectorsInit(const Fee_Sect
 
 __attribute__((always_inline)) static inline bool Fee_CheckRemSpace(const Fee_SectorConfigType *obj, const Fee_BlockType *block)
 {
-    bool     ret = false;
-    uint16_t freeSize;
-    int      preFreeSize;
-
-    /* Calculation of sector free space size: */
-    /* Total space - Space occupied by block info - Space occupied by block data - 64Byte sector header information - 8-byte placeholder. */
-    /* In order to prevent the area of block info and block data from crossing each other's boundaries, */
-    /* at least one flash phrase size placeholder should be reserved. */
-
-    freeSize    = obj->info->headInfoAddr - obj->info->remAddr;
-    preFreeSize = freeSize - FEE_BLOCKSIZE(block->cfg) - FEE_BLOCK_HEAD_INFO_SIZE - Fee_BLOCK_WRITE_ALIGNED_SIZE;
-
-    if(preFreeSize > 0)
-    {
-        ret = true;
+    const uintptr_t head = (uintptr_t)obj->info->headInfoAddr;
+    const uintptr_t data = (uintptr_t)obj->info->remAddr;
+    const uint32_t cost = FEE_BLOCKSIZE(block->cfg) + FEE_BLOCK_HEAD_INFO_SIZE;
+    if (head < data) {
+        return false;
     }
-
-    return ret;
+    /* Preserve the V1 next-index and spare-phrase margin, without 16-bit truncation. */
+    return head - data > cost + Fee_BLOCK_WRITE_ALIGNED_SIZE;
 }
 
 __attribute__((always_inline)) static inline const Fee_SectorConfigType *Fee_GetFirstSector(const Fee_SectorType *obj)
@@ -418,8 +413,7 @@ static inline bool Fee_SectorWriteMarkPair(const Fee_SectorConfigType *obj, cons
     {
         return false;
     }
-    (void)Fee_SectorWriteHeadMark(method, backup, cache);
-    return true;
+    return Fee_SectorWriteHeadMark(method, backup, cache);
 }
 
 __attribute__((always_inline)) static inline void Fee_SectorWriteInitMark(const Fee_SectorConfigType *obj, const Fee_MethodType *method, uint8_t *cache, Fee_MarkPurpose purpose)

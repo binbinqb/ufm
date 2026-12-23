@@ -201,6 +201,19 @@ static int Fee_ReadPrefix(const FeeType *obj, Fee_AddressType address, bool *pri
     return depth;
 }
 
+/** @brief Check both complete, pristine INIT/START/END headers with the cold-mount decoder. */
+bool Fee_ConfirmGcEnd(const FeeType *obj, const Fee_SectorConfigType *sector)
+{
+    bool pristine;
+    bool sealed;
+    int depth = Fee_ReadPrefix(obj, sector->startAddr, &pristine, &sealed);
+    if (depth != 3 || !pristine) {
+        return false;
+    }
+    depth = Fee_ReadPrefix(obj, FEE_SECTOR_BACKUP_HEAD_ADDR(sector), &pristine, &sealed);
+    return depth == 3 && pristine;
+}
+
 /** @brief Only first-format writes the tail marker first, before any user data exists. */
 static bool Fee_IsFirstFormatPrefix(const FeeType *obj, const Fee_SectorConfigType *sector,
                                     int head, int tail)
