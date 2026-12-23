@@ -186,6 +186,12 @@ typedef struct _FtfcRegType_
  * the function prototypes
  ******************************************************************************/
 
+/* UFM: capture all completion/AXBS error bits in one volatile read. */
+static inline uint32_t FtfcReg_ReadFstat(const FtfcRegType *obj)
+{
+    return obj->FSTAT;
+}
+
 /*! \brief Sets the flash command complete interrupt clear
  *
  * This function sets the flash command complete interrupt clear.
