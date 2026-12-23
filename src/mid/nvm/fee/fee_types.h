@@ -72,6 +72,7 @@ typedef enum
     FEE_JOB_RESULT_PENDING         = 0x02,
     FEE_JOB_RESULT_BL_INCONSISTENT = 0x03,
     FEE_JOB_RESULT_BL_INVALID      = 0x04,
+    FEE_JOB_RESULT_RECOVERED       = 0x05, /**< Read-only V1 recovery; require payload integrity. */
 } Fee_JobResultType;
 
 /*! \brief Internal main state type of the fee module.
@@ -175,6 +176,9 @@ typedef struct _Fee_RunTimeType_
     struct _Fee_JobControlBlockType_* const job;
     struct _Fee_GcRuntimeType_* const       gcRuntime;
     Fee_JobResultType                       jobResult;
+    const Fee_SectorConfigType              *compareSector; /**< Second possible source; never writable. */
+    Fee_AddressType                         compareRecord; /**< Last matching key while scanning that source. */
+    bool                                    strictIndex;   /**< No torn slots or orphan data for a recovery read. */
 } Fee_RunTimeType;
 
 /*! \brief Define the type of the fee object.

@@ -18,6 +18,17 @@
  * the includes
  ******************************************************************************/
 
+/**
+ * @file    nvm_statemachine.c
+ * @brief   Resolve queued NVM work and publish block results to the product.
+ * @author  binbina <qingbinjia@qq.com> (UFM changes)
+ */
+/*
+ * [foreground, state-table dispatch] Nvm_MainFunction selects Nvm_StateMachine_Idle to claim the front job.
+ * Nvm_StateMachine_ReadAll -> Nvm_StateMachine_Immediate_Read validates each stored record;
+ *   an explicit FEE error terminates the request without publishing an unproved RAM value.
+ * Nvm_StateMachine_Write checks the immediate readback; deferred writes update RAM only.
+ */
 #include <string.h>
 #include "nvm_statemachine.h"
 #include "nvm_queue.h"
@@ -68,27 +79,38 @@ static void Nvm_StateMachine_Immediate_Write(const NvmType *obj);
  ******************************************************************************/
 void Nvm_StateMachine_Idle(const NvmType *obj)
 {
-    /* Check if the lower level module status is idle. */
-    if(NVM_STATUS_IDLE == obj->method->getStatus())
-    {
-        /* Check if the job queue is empty. */
-        if(NVM_RETURN_NOT_OK == Nvm_Queue_CheckEmpty(obj->runtime->queue))
-        {
-            /* Check if the header members of the queue are valid. */
-            if(NVM_QUEUE_FISTMEMBER_VALID(obj->runtime->queue))
-            {
-                /* Lock the header member of the queue */
-                NVM_QUEUE_LOCK_FIRST_JOB(obj->runtime->queue);
-                /* Responding to job requests. */
-                obj->runtime->nextState = NVM_QUEUE_FISTMEMBER_OP(obj->runtime->queue);
-            }
-            else
-            {
-                /* When the header member of the queue is an invalid request, the member will be removed. */
-                Nvm_Queue_RemoveFirstItem(obj->runtime->queue);
+    Nvm_QueueType *queue = obj->runtime->queue;
+    if (Nvm_Queue_CheckEmpty(queue) == NVM_RETURN_OK) {
+        return;
+    }
+    if (!NVM_QUEUE_FISTMEMBER_VALID(queue)) {
+        Nvm_Queue_RemoveFirstItem(queue);
+        return;
+    }
+    const Nvm_StatusType status = obj->method->getStatus();
+    const Nvm_QueueMemberType *first = &NVM_QUEUE_FIRST_JOB(queue);
+    if (status == NVM_STATUS_ERROR && first->op != NVM_STATE_READALL) {
+        if (first->blockIdx < obj->blockTable->itemsNum) {
+            Nvm_Block_SetState(obj->blockTable, first->blockIdx, first->datasetIdx, NVM_REQ_NOT_OK);
+        } else {
+            /* Aggregate jobs have no single block number; preserve their per-block result. */
+            for (uint16_t i = 0U; i < obj->blockTable->itemsNum; ++i) {
+                if (first->op == NVM_STATE_WRITEALL && !NVM_BLOCK_IS_NORMAL(obj->blockTable, i)) {
+                    continue;
+                }
+                for (uint16_t j = 0U; j < NVM_BLOCK_GET_DATASETNUM(obj->blockTable, i); ++j) {
+                    Nvm_Block_SetState(obj->blockTable, i, j, NVM_REQ_NOT_OK);
+                }
             }
         }
+        Nvm_Queue_RemoveFirstItem(queue);
+        return;
     }
+    if (status != NVM_STATUS_IDLE && status != NVM_STATUS_ERROR) {
+        return; /* Startup/GC is transient. Only an explicit terminal ERROR drains the queue. */
+    }
+    NVM_QUEUE_LOCK_FIRST_JOB(queue);
+    obj->runtime->nextState = first->op;
 }
 
 void Nvm_StateMachine_Read_Entry(const NvmType *obj)
@@ -110,6 +132,14 @@ void Nvm_StateMachine_Read_Entry(const NvmType *obj)
 
 void Nvm_StateMachine_Read(const NvmType *obj)
 {
+    const uint16_t blockIdx = obj->runtime->readJob->blockIdx;
+    const uint16_t datasetIdx = obj->runtime->readJob->datasetIdx;
+    if (obj->blockTable->items[blockIdx].info[datasetIdx].restoreFailed) {
+        Nvm_Block_SetState(obj->blockTable, blockIdx, datasetIdx, NVM_REQ_NOT_OK);
+        Nvm_Queue_RemoveFirstItem(obj->runtime->queue);
+        obj->runtime->nextState = NVM_STATE_IDLE;
+        return; /* A RAM default is not evidence that this read recovered a value. */
+    }
     /* Verify the data validity of the block. */
     Nvm_Block_DataRepair(obj->blockTable, obj->method, obj->runtime->readJob->blockIdx, obj->runtime->readJob->datasetIdx);
 
@@ -257,7 +287,8 @@ void Nvm_StateMachine_Write(const NvmType *obj)
         }
     case NVM_WRITEFSM_NORMAL:
         {
-            /* Write data to the ram area of the block. */
+            /* Explicit deferred RAM update supplies a new value, not a persistence proof. */
+            obj->blockTable->items[obj->runtime->writeJob->blockIdx].info[obj->runtime->writeJob->datasetIdx].restoreFailed = false;
             Nvm_Block_WriteDataToRamBlock(obj->blockTable, obj->method, obj->runtime->writeJob->blockIdx, obj->runtime->writeJob->datasetIdx, obj->runtime->writeJob->userBuff);
             Nvm_Block_SetState(obj->blockTable, obj->runtime->writeJob->blockIdx, obj->runtime->writeJob->datasetIdx, NVM_REQ_OK);
             if(NVM_BLOCK_IS_REDUNDANT(obj->blockTable, obj->runtime->writeJob->blockIdx))
@@ -327,7 +358,10 @@ void Nvm_StateMachine_ReadAll(const NvmType *obj)
             /* Execute the preparation program before immediate reading. */
             if(obj->runtime->readAllJob->datasetIdx < NVM_BLOCK_GET_DATASETNUM(obj->blockTable, obj->runtime->readAllJob->blockIdx))
             {
-                Nvm_Block_SetState(obj->blockTable, obj->runtime->readAllJob->blockIdx, obj->runtime->readAllJob->datasetIdx, NVM_REQ_PENDING);
+                const uint16_t blockIdx = obj->runtime->readAllJob->blockIdx;
+                const uint16_t datasetIdx = obj->runtime->readAllJob->datasetIdx;
+                obj->blockTable->items[blockIdx].info[datasetIdx].restoreFailed = false;
+                Nvm_Block_SetState(obj->blockTable, blockIdx, datasetIdx, NVM_REQ_PENDING);
                 Nvm_StateMachine_Immediate_Read_Entry(obj, obj->runtime->readAllJob->blockIdx, obj->runtime->readAllJob->datasetIdx, NVM_BLOCK_RETRY_NUM, NULL);
                 obj->runtime->readAllJob->job = NVM_READALLFSM_READ;
             }
@@ -350,9 +384,17 @@ void Nvm_StateMachine_ReadAll(const NvmType *obj)
         }
     case NVM_READALLFSM_CHECK:
         {
-            /* Check the validity of data within the block. */
-            Nvm_Block_DataRepair(obj->blockTable, obj->method, obj->runtime->readAllJob->blockIdx, obj->runtime->readAllJob->datasetIdx);
-            Nvm_Block_SetState(obj->blockTable, obj->runtime->readAllJob->blockIdx, obj->runtime->readAllJob->datasetIdx, NVM_BLOCK_GET_INT_STATE(obj->blockTable, obj->runtime->readAllJob->blockIdx, obj->runtime->readAllJob->datasetIdx));
+            const uint16_t blockIdx = obj->runtime->readAllJob->blockIdx;
+            const uint16_t datasetIdx = obj->runtime->readAllJob->datasetIdx;
+            const Nvm_BlockState result = NVM_BLOCK_GET_INT_STATE(obj->blockTable, blockIdx, datasetIdx);
+            Nvm_BlockInfoType *info = &obj->blockTable->items[blockIdx].info[datasetIdx];
+            if (result != NVM_REQ_INTEGRITY_FAILED) {
+                info->restoreFailed = result == NVM_REQ_NOT_OK;
+            }
+            if (!info->restoreFailed) {
+                Nvm_Block_DataRepair(obj->blockTable, obj->method, blockIdx, datasetIdx);
+            }
+            Nvm_Block_SetState(obj->blockTable, blockIdx, datasetIdx, result);
             obj->runtime->readAllJob->datasetIdx++;
             obj->runtime->readAllJob->job = NVM_READALLFSM_READENTRY;
             break;
@@ -775,17 +817,26 @@ static void Nvm_StateMachine_Immediate_Read(const NvmType *obj, const uint8_t *e
     case NVM_IMMEDIATEREADFSM_WMF:
         {
             const NVM_JobResultType result = Nvm_SubmittedJobResult(obj);
-            if(NVM_JOB_RESULT_OK == result)
+            if (result == NVM_JOB_RESULT_OK || result == NVM_JOB_RESULT_RECOVERED)
             {
                 Nvm_ImmediateReadJobType *readJob = obj->runtime->immediateReadJob;
+                if (result == NVM_JOB_RESULT_RECOVERED && !NVM_BLOCK_IS_CRC(obj->blockTable, readJob->blockIdx)) {
+                    Nvm_Block_SetInternalState(obj->blockTable, readJob->blockIdx, readJob->datasetIdx, NVM_REQ_NOT_OK);
+                    readJob->job = NVM_IMMEDIATEREADFSM_ERROR;
+                    break; /* A legacy index does not prove a NOCRC payload survived recovery. */
+                }
                 if (!Nvm_AcceptReadRecord(obj, expectedPayload))
                 {
                     Nvm_Block_SetInternalState(obj->blockTable, readJob->blockIdx,
                                                readJob->datasetIdx, NVM_REQ_INTEGRITY_FAILED);
+                    if (result == NVM_JOB_RESULT_RECOVERED) {
+                        obj->blockTable->items[readJob->blockIdx].info[readJob->datasetIdx].restoreFailed = true;
+                    }
                     /* Readback must report bad media, not fall back to a RAM-only write. */
                     readJob->job = NVM_IMMEDIATEREADFSM_ERROR;
                     break;
                 }
+                obj->blockTable->items[readJob->blockIdx].info[readJob->datasetIdx].restoreFailed = false;
                 Nvm_Block_SetInternalState(obj->blockTable, readJob->blockIdx,
                                            readJob->datasetIdx, NVM_REQ_OK);
                 readJob->job = NVM_IMMEDIATEREADFSM_FINISH;

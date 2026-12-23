@@ -30,6 +30,13 @@ static bool unreadable_record;
 static unsigned unreadable_records;
 static unsigned record_reads;
 static bool unreadable_primary;
+static bool unreadable_headers;
+static bool unreadable_peer;
+static bool fail_sector_probe;
+static unsigned observed_reads;
+static bool blank_read_of_programmed_slot;
+static uintptr_t fail_slot_probe; /**< One fixed V1 index cannot be classified. */
+static uintptr_t fail_slot_read;  /**< Probe says programmed; bytes cannot be read. */
 static unsigned backup_header_reads;
 static unsigned damaged_reads;
 static const uint8_t payload[CVM_NVM_SIZE] = "0123456789:;<=>?";
@@ -44,7 +51,14 @@ static size_t offset_of(const void *address, size_t bytes)
 
 int flash_is_blank(const void *address, size_t bytes)
 {
+    ++observed_reads;
     size_t offset = offset_of(address, bytes);
+    if ((uintptr_t)address == fail_slot_probe && bytes == FEE_BLOCK_HEAD_INFO_SIZE) {
+        return -1;
+    }
+    if (fail_sector_probe && bytes == FLASH_PAGE_SZ) {
+        return -1;
+    }
     if (fail_gap_check && address == (void *)(FEE_BASE + 88U) && bytes > FEE_SECTOR_HEAD_SIZE) {
         ++gap_check_errors;
         return -1;
@@ -76,7 +90,7 @@ int flash_Write(const void *address, const void *data, size_t bytes)
         }
         return -1;
     }
-    if (!flash_is_blank(address, bytes))
+    if (flash_is_blank(address, bytes) != 1)
         return -1;
 
     memcpy(media + offset, data, bytes);
@@ -85,7 +99,19 @@ int flash_Write(const void *address, const void *data, size_t bytes)
 
 int flash_Read(void *data, const void *address, size_t bytes)
 {
+    ++observed_reads;
+    if (blank_read_of_programmed_slot && (uintptr_t)address == FEE_BASE + 928U &&
+        bytes == FEE_BLOCK_HEAD_INFO_SIZE) {
+        memset(data, 0xff, bytes);
+        return (int)bytes;
+    }
+    if ((uintptr_t)address == fail_slot_read && bytes == FEE_BLOCK_HEAD_INFO_SIZE) {
+        return -1;
+    }
     if (bytes == FEE_SECTOR_HEAD_SIZE) {
+        if (unreadable_headers || (unreadable_peer && (uintptr_t)address >= FEE_BASE + FLASH_PAGE_SZ)) {
+            return -1;
+        }
         if (unreadable_primary && (uintptr_t)address == FEE_BASE)
             return -1;
         if ((uintptr_t)address == FEE_BASE + FLASH_PAGE_SZ - FEE_SECTOR_HEAD_SIZE)
@@ -108,6 +134,62 @@ int flash_Read(void *data, const void *address, size_t bytes)
         ++damaged_reads;
     }
     return (int)bytes;
+}
+
+/* Checked Host back end: real production signatures, retained byte image, injected I/O. */
+static void check_region(const flash_region_t *region)
+{
+    assert(region && region->start == FEE_BASE && region->bytes == sizeof media);
+}
+
+flash_result_t flash_probe(const flash_region_t *region, uintptr_t addr, size_t bytes, flash_blank_t *out)
+{
+    check_region(region);
+    assert(out && addr % 8U == 0U && bytes > 0U && bytes % 8U == 0U);
+    const int result = flash_is_blank((void *)addr, bytes);
+    if (result < 0) {
+        return FLASH_IO;
+    }
+    *out = FLASH_NONBLANK;
+    if (result == 1) {
+        *out = FLASH_BLANK;
+    }
+    return FLASH_OK;
+}
+
+flash_result_t flash_program(const flash_region_t *region, uintptr_t addr, const void *src, size_t bytes)
+{
+    flash_blank_t state;
+    const flash_result_t probed = flash_probe(region, addr, bytes, &state);
+    if (probed != FLASH_OK) {
+        return probed;
+    }
+    if (state != FLASH_BLANK) {
+        return FLASH_NOT_ERASED;
+    }
+    if (flash_Write((void *)addr, src, bytes) != (int)bytes) {
+        return FLASH_IO;
+    }
+    return FLASH_OK;
+}
+
+flash_result_t flash_read_checked(const flash_region_t *region, uintptr_t addr, void *dst, size_t bytes)
+{
+    check_region(region);
+    if (flash_Read(dst, (void *)addr, bytes) != (int)bytes) {
+        return FLASH_IO;
+    }
+    return FLASH_OK;
+}
+
+flash_result_t flash_erase_sector(const flash_region_t *region, uintptr_t addr)
+{
+    check_region(region);
+    assert(addr % FLASH_PAGE_SZ == 0U);
+    if (flash_Erase((void *)addr, 1U) != 0) {
+        return FLASH_IO;
+    }
+    return FLASH_OK;
 }
 
 static void run_jobs(void)
@@ -707,8 +789,68 @@ static void test_stale_readback(const char *image)
     assert(Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) == NVM_REQ_INTEGRITY_FAILED);
 }
 
+/** @brief Cold-start a file-backed medium and report the real FEE/NVM result and side effects. */
+static void observe_cold_media(const char *fault, const char *input, const char *output)
+{
+    load_media(input);
+    blank_read_of_programmed_slot = strcmp(fault, "read-ff-second") == 0;
+    if (strcmp(fault, "probe-first") == 0)
+        fail_slot_probe = FEE_BASE + 944U;
+    if (strcmp(fault, "probe-second") == 0)
+        fail_slot_probe = FEE_BASE + 928U;
+    if (strcmp(fault, "read-first") == 0)
+        fail_slot_read = FEE_BASE + 944U;
+    if (strcmp(fault, "read-second") == 0)
+        fail_slot_read = FEE_BASE + 928U;
+    unreadable_peer = strcmp(fault, "peer-headers") == 0;
+    unreadable_headers = strcmp(fault, "headers") == 0;
+    fail_sector_probe = strcmp(fault, "blank-check") == 0;
+    cvm_nvm_init();
+    run_jobs();
+    const int status = Fee_GetStatus(&fee);
+    const char *name = "OTHER";
+    if (status == FEE_STATUS_IDLE) {
+        name = "IDLE";
+    } else if (status == FEE_STATUS_ERROR) {
+        name = "ERROR";
+    }
+    const unsigned restore_result = Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK);
+    const uint8_t sample = ram[0];
+    const unsigned uniform = memcmp(ram, ram + 1, CVM_NVM_SIZE - 1U) == 0;
+    const unsigned pending = queue.index;
+    uint8_t readback[CVM_NVM_SIZE];
+    memset(readback, 0x7e, sizeof readback);
+    assert(Nvm_Read(&cvm_nvm, CVM_NVM_BLOCK, readback) == NVM_RETURN_OK);
+    run_jobs();
+    const unsigned read_result = Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK);
+    const unsigned write_gate = jobs.accept && fee_runtime.activeSector &&
+        fee_runtime.activeSector->info->headInfoAddr != NULL;
+    if (!write_gate) {
+        uint8_t value[BUFFER_BYTES] = {0};
+        assert(Fee_Write(&fee, CVM_NVM_BLOCK, value, NULL) == FEE_RETURN_NOT_OK);
+        assert(!Fee_QuerySysJobIsLock(&jobs));
+    }
+    uint8_t guard[BUFFER_BYTES];
+    memset(guard, 0x5c, sizeof guard);
+    const unsigned reads_before = observed_reads;
+    assert(Fee_Read(&fee, CVM_NVM_BLOCK, 1U, guard, NULL) == FEE_RETURN_NOT_OK);
+    assert(Fee_Read(&fee, CVM_NVM_BLOCK, 0U, NULL, NULL) == FEE_RETURN_NOT_OK);
+    run_jobs();
+    assert(observed_reads == reads_before);
+    for (size_t i = 0; i < sizeof guard; ++i)
+        assert(guard[i] == 0x5cU);
+    printf("%s %u %u %u %u %u %u %u %u %u %u %u\n", name, (unsigned)jobs.accept,
+           erase_calls, program_calls, restore_result, sample, uniform, pending, read_result, readback[0],
+           write_gate, (unsigned)queue.index);
+    save_media(output);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 5 && strcmp(argv[1], "cold-observe") == 0) {
+        observe_cold_media(argv[2], argv[3], argv[4]);
+        return 0;
+    }
     if (argc == 4 && strncmp(argv[1], "index-", 6) == 0) {
         test_index_chain(argv[1], argv[2], argv[3]);
         return 0;

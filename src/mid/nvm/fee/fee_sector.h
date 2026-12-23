@@ -268,214 +268,21 @@ typedef struct _Fee_SectorType_
  * the function prototypes
  ******************************************************************************/
 
-__attribute__((always_inline)) static inline bool Fee_SectorIsErase(const Fee_SectorConfigType *obj, const Fee_MethodType *method)
+/** @brief Probe all physical pages; only explicit OK proves an erased sector. */
+static inline Fls_StateType Fee_ProbeSectorBlank(const Fee_SectorConfigType *sector,
+                                                const Fee_MethodType *method)
 {
-    bool     ret = true;
-    uint32_t sectionIdx;
-
-    /* Check whether all the flash space of the sector is writable. */
-
-    for(sectionIdx = 0; sectionIdx < obj->eraseSectionNum; sectionIdx++)
-    {
-        if(FLS_STATE_NOT_WRITABLE == method->isWriteable((Fee_AddressType)(obj->startAddr + sectionIdx * FEE_SECTION_LENGTH), FEE_SECTION_LENGTH))
-        {
-            ret = false;
-            break;
+    Fls_StateType result = FLS_STATE_OK;
+    for (uint32_t page = 0; page < sector->eraseSectionNum; ++page) {
+        Fee_AddressType address = sector->startAddr + page * FEE_SECTION_LENGTH;
+        Fls_StateType state = method->isWriteable(address, FEE_SECTION_LENGTH);
+        if (state == FLS_STATE_NOT_WRITABLE) {
+            result = state;
+        } else if (state != FLS_STATE_OK) {
+            return state;
         }
     }
-
-    return ret;
-}
-
-__attribute__((always_inline)) static inline void Fee_SectorCheckErase(const Fee_SectorConfigType *obj, const Fee_MethodType *method)
-{
-    if (Fee_SectorIsErase(obj, method))
-    {
-        obj->info->status = FEE_SECTOR_ERASE;    
-    }
-}
-
-__attribute__((always_inline)) static inline bool Fee_CheckSectorIsInitFinished(const Fee_calcCrc8Type method, uint8_t *cache)
-{
-    bool    ret = false;
-    uint8_t crc;
-
-    /* The flag bits of the sector header information are composed of a start flag, */
-    /* a status flag, an idle bit fill, and a crc8 check code to check the integrity of the flag bit data. */
-
-    crc = method(cache, FEE_SECTOR_HEAD_CRC_LEN);
-
-    if(cache[FEE_SECTOR_HEAD_CRC_IDX] == crc)
-    {
-        if(FEE_SECTOR_VALID_WORD == cache[FEE_SECTOR_HEAD_MARK_IDX])
-        {
-            if(FEE_SECTOR_INIT_FLAG_WORD == cache[FEE_SECTOR_HEAD_FLAG_IDX])
-            {
-                if(FEE_SECTOR_FILL_WORD == cache[FEE_SECTOR_HEAD_FILL_IDX])
-                {
-                    ret = true;
-                }
-            }
-        }
-    }
-
-    return ret;
-}
-
-__attribute__((always_inline)) static inline bool Fee_CheckSectorIsStartHand(const Fee_calcCrc8Type method, uint8_t *cache)
-{
-    bool    ret = false;
-    uint8_t crc;
-
-    /* The flag bits of the sector header information are composed of a start flag, */
-    /* a status flag, an idle bit fill, and a crc8 check code to check the integrity of the flag bit data. */
-
-    crc = method(cache, FEE_SECTOR_HEAD_CRC_LEN);
-
-    if(cache[FEE_SECTOR_HEAD_CRC_IDX] == crc)
-    {
-        if(FEE_SECTOR_VALID_WORD == cache[FEE_SECTOR_HEAD_MARK_IDX])
-        {
-            if(FEE_SECTOR_INIT_START_FLAG_WORD == cache[FEE_SECTOR_HEAD_FLAG_IDX])
-            {
-                if(FEE_SECTOR_FILL_WORD == cache[FEE_SECTOR_HEAD_FILL_IDX])
-                {
-                    ret = true;
-                }
-            }
-        }
-    }
-
-    return ret;
-}
-
-__attribute__((always_inline)) static inline bool Fee_CheckSectorIsEndHand(const Fee_calcCrc8Type method, uint8_t *cache)
-{
-    bool    ret = false;
-    uint8_t crc;
-
-    /* The flag bits of the sector header information are composed of a start flag, */
-    /* a status flag, an idle bit fill, and a crc8 check code to check the integrity of the flag bit data. */
-
-    crc = method(cache, FEE_SECTOR_HEAD_CRC_LEN);
-
-    if(cache[FEE_SECTOR_HEAD_CRC_IDX] == crc)
-    {
-        if(FEE_SECTOR_VALID_WORD == cache[FEE_SECTOR_HEAD_MARK_IDX])
-        {
-            if(FEE_SECTOR_INIT_WRITE_END_FLAG_WORD == cache[FEE_SECTOR_HEAD_FLAG_IDX])
-            {
-                if(FEE_SECTOR_FILL_WORD == cache[FEE_SECTOR_HEAD_FILL_IDX])
-                {
-                    ret = true;
-                }
-            }
-        }
-    }
-
-    return ret;
-}
-
-__attribute__((always_inline)) static inline bool Fee_CheckSectorIsEnSector(const Fee_calcCrc8Type method, uint8_t *cache)
-{
-    bool    ret = false;
-    uint8_t crc;
-
-    /* The flag bits of the sector header information are composed of a start flag, */
-    /* a status flag, an idle bit fill, and a crc8 check code to check the integrity of the flag bit data. */
-
-    crc = method(cache, FEE_SECTOR_HEAD_CRC_LEN);
-
-    if(cache[FEE_SECTOR_HEAD_CRC_IDX] == crc)
-    {
-        if(FEE_SECTOR_VALID_WORD == cache[FEE_SECTOR_HEAD_MARK_IDX])
-        {
-            if(FEE_SECTOR_INIT_ENABLE_FLAG_WORD == cache[FEE_SECTOR_HEAD_FLAG_IDX])
-            {
-                if(FEE_SECTOR_FILL_WORD == cache[FEE_SECTOR_HEAD_FILL_IDX])
-                {
-                    ret = true;
-                }
-            }
-        }
-    }
-
-    return ret;
-}
-
-__attribute__((always_inline)) static inline void Fee_UpdateSectorStatus(const Fee_SectorConfigType *obj, const Fee_calcCrc8Type method, uint8_t *data)
-{
-    if(Fee_CheckSectorIsInitFinished(method, &data[FEE_SECTOR_INIT_IDX]) || Fee_CheckSectorIsInitFinished(method, &data[FEE_SECTOR_INIT_IDX + FEE_SECTOR_HEAD_INFO_BACKUP_AREA_LEN]))
-    {
-        obj->info->status = FEE_SECTOR_INIT_FINISH;
-    }
-    else
-    {
-        return;
-    }
-    if(Fee_CheckSectorIsStartHand(method, &data[FEE_SECTOR_START_HAND_IDX]) || Fee_CheckSectorIsStartHand(method, &data[FEE_SECTOR_START_HAND_IDX + FEE_SECTOR_HEAD_INFO_BACKUP_AREA_LEN]))
-    {
-        obj->info->status = FEE_SECTOR_START_HAND_FINISH;
-    }
-    else
-    {
-        return;
-    }
-    if(Fee_CheckSectorIsEndHand(method, &data[FEE_SECTOR_END_HAND_IDX]) || Fee_CheckSectorIsEndHand(method, &data[FEE_SECTOR_END_HAND_IDX + FEE_SECTOR_HEAD_INFO_BACKUP_AREA_LEN]))
-    {
-        obj->info->status = FEE_SECTOR_END_HAND_FINISH;
-    }
-    else
-    {
-        return;
-    }
-    if(Fee_CheckSectorIsEnSector(method, &data[FEE_SECTOR_EN_SECTOR_IDX]) || Fee_CheckSectorIsEnSector(method, &data[FEE_SECTOR_EN_SECTOR_IDX + FEE_SECTOR_HEAD_INFO_BACKUP_AREA_LEN]))
-    {
-        obj->info->status = FEE_SECTOR_EN_FINISH;
-    }
-    else
-    {
-        return;
-    }
-}
-
-__attribute__((always_inline)) static inline void Fee_CheckSectorIsValid(const Fee_SectorConfigType *obj, const Fee_MethodType *method, uint8_t *cache)
-{
-    /* When it is detected that the header information of a sector is not writable, */
-    /* it will be checked to see if the sector is in an active state. */
-    /* The sector initialization flag, the start of transport flag, the transport completion flag, */
-    /* and the enable sector flag should be checked respectively. */
-    /* Only when all flag bits are checked to be valid can they be considered active sectors.*/
-    Fls_StateType flsState;
-
-    flsState = method->read(obj->startAddr, cache, FEE_SECTOR_HEAD_SIZE);
-    
-    if(FLS_STATE_OK == flsState)
-    {
-        Fee_UpdateSectorStatus(obj, method->crc8, cache);
-    }
-    else if ((FLS_STATE_ECC_ERROR == flsState) || (FLS_STATE_READ_BACK_FAIL == flsState))
-    {
-        flsState = method->read(FEE_SECTOR_BACKUP_HEAD_ADDR(obj), cache, FEE_SECTOR_HEAD_SIZE);
-        
-        if(FLS_STATE_OK == flsState)
-        {
-            Fee_UpdateSectorStatus(obj, method->crc8, cache);
-        }
-        else
-        {
-            obj->info->errors = FEE_SECTOR_READ_ERROR;
-        }
-    }
-    else if (FLS_STATE_NOT_WRITTEN == flsState)
-    {
-        obj->info->status = FEE_SECTOR_UNDEFINE;
-    }
-    else
-    {
-        obj->info->errors = FEE_SECTOR_READ_ERROR;
-    }
-       
+    return result;
 }
 
 __attribute__((always_inline)) static inline void Fee_SectorInitInfo(const Fee_SectorConfigType *obj)
@@ -487,11 +294,11 @@ __attribute__((always_inline)) static inline void Fee_SectorInitInfo(const Fee_S
     obj->info->status       = FEE_SECTOR_UNDEFINE;
 }
 
-__attribute__((always_inline)) static inline void Fee_SectorsInit(const Fee_SectorType *obj, const Fee_MethodType *method, void *cache)
+__attribute__((always_inline)) static inline void Fee_SectorsInit(const Fee_SectorType *obj)
 {
     int sectorIdx;
 
-    /* Reset the information of the sector runtime and check the status of the sector based on its header information. */
+    /* Reset RAM cursors only. Fee_ClassifySector separately reads the physical headers. */
 
     for(sectorIdx = 0; sectorIdx < obj->sectorSize; sectorIdx++)
     {
@@ -530,54 +337,6 @@ __attribute__((always_inline)) static inline const Fee_SectorConfigType *Fee_Get
         ret = &obj->sectors[0];
     }
 
-    return ret;
-}
-
-__attribute__((always_inline)) static inline const Fee_SectorConfigType *Fee_SearchValidSector(const Fee_SectorType *obj)
-{
-    const Fee_SectorConfigType *ret              = NULL;
-    int                         sectorEnFinshCnt = 0;
-    int                         sectorIdx;
-
-    for(sectorIdx = 0; sectorIdx < obj->sectorSize; sectorIdx++)
-    {
-        if((FEE_SECTOR_EN_FINISH == obj->sectors[sectorIdx].info->status) && (FEE_SECTOR_NOT_ERROR == obj->sectors[sectorIdx].info->errors))
-        {
-            sectorEnFinshCnt++;
-            ret = &obj->sectors[sectorIdx];
-        }
-    }
-    if(sectorEnFinshCnt != 1)
-    {
-        FEE_DBG_SEARCH_MULTIPLE_VALID_SECTOR_ERROR_ENTRY();
-        ret = NULL;
-    }
-    return ret;
-}
-
-__attribute__((always_inline)) static inline const Fee_SectorConfigType *Fee_SearchGcSector(const Fee_SectorType *obj)
-{
-    const Fee_SectorConfigType *ret         = NULL;
-    bool                        gcSectorCnt = 0;
-    int                         sectorIdx;
-
-    /* When switching from one sector to another, */
-    /* first look for sectors with a status of either unint or not active. */
-
-    for(sectorIdx = 0; sectorIdx < obj->sectorSize; sectorIdx++)
-    {
-        if((obj->sectors[sectorIdx].info->status < FEE_SECTOR_EN_FINISH) && (FEE_SECTOR_NOT_ERROR == obj->sectors[sectorIdx].info->errors))
-        {
-            gcSectorCnt++;
-            ret = &obj->sectors[sectorIdx];
-        }
-    }
-
-    if(gcSectorCnt != 1)
-    {
-        FEE_DBG_SEARCH_MULTIPLE_GC_SECTOR_ERROR_ENTRY();
-        ret = NULL;
-    }
     return ret;
 }
 

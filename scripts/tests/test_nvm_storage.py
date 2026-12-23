@@ -7,20 +7,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 NVM = ROOT / "src/mid/nvm"
-FLASH_HEADER = """\
-#ifndef HOST_NVM_FLASH_H
-#define HOST_NVM_FLASH_H
-#include <stdint.h>
-#include <stddef.h>
-#define CVM_DFLASH_BASE 0x10000000U
-#define FLASH_PAGE_SZ 1024
-#define FLASH_BYTES (128U * 1024U)
-int flash_is_blank(const void *, size_t);
-int flash_Erase(const void *, size_t);
-int flash_Write(const void *, const void *, size_t);
-int flash_Read(void *, const void *, size_t);
-#endif
-"""
+def prepare_host_flash(tmp):
+    """Use the production checked API, replacing only platform setup and physical effects."""
+    (tmp / "ulp").mkdir(exist_ok=True)
+    (tmp / "ulp/sys.h").write_text("#pragma once\n#define CONFIG_CPU_CVM0146 1\n", encoding="ascii")
 
 
 def legacy_gap_image():
@@ -40,15 +30,14 @@ class NvmStorage(unittest.TestCase):
     def test_storage(self):
         with tempfile.TemporaryDirectory() as folder:
             tmp = Path(folder)
-            (tmp / "ulp").mkdir()
-            (tmp / "ulp/flash.h").write_text(FLASH_HEADER, encoding="ascii")
+            prepare_host_flash(tmp)
             exe = tmp / "nvm-test.exe"
             sources = ["nvm.c", "nvm_block.c", "nvm_queue.c", "nvm_statemachine.c",
                        "fee/fee.c", "fee/fee_initialization.c"]
             subprocess.run([
                 "gcc", "-std=gnu11", "-O0", "-Werror=implicit-function-declaration",
                 "-Wno-pointer-to-int-cast", "-Wno-int-to-pointer-cast",
-                "-I", str(tmp), "-I", str(NVM), str(ROOT / "scripts/tests/nvm_storage.c"),
+                "-I", str(tmp), "-I", str(ROOT / "src/include"), "-I", str(NVM), str(ROOT / "scripts/tests/nvm_storage.c"),
                 *(str(NVM / source) for source in sources), "-o", str(exe),
             ], cwd=tmp, check=True)
 

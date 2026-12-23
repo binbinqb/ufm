@@ -83,6 +83,7 @@ typedef enum
     NVM_JOB_RESULT_PENDING         = 0x02,
     NVM_JOB_RESULT_BL_INCONSISTENT = 0x03,
     NVM_JOB_RESULT_BL_INVALID      = 0x04,
+    NVM_JOB_RESULT_RECOVERED       = 0x05, /**< Read-only V1 recovery; require payload integrity. */
 } NVM_JobResultType;
 
 /*! \brief Define the type of return value for lower level module status.

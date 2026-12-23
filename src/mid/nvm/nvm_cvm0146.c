@@ -1,3 +1,15 @@
+/**
+ * @file    nvm_cvm0146.c
+ * @brief   Bind the product's NVM block and FEE sectors to checked CVM0146 DFlash.
+ * @details Single foreground owner. A successful byte read does not establish record existence.
+ * @author  binbina <qingbinjia@qq.com>
+ */
+/*
+ * cvm_nvm_init   -> configure FEE and NVM, then queue ReadAll.
+ * cvm_nvm_update -> advance FEE, then NVM. Both layers retain their own job result.
+ * FEE -> writable / fetch -> physical blank probe / raw bytes, respectively.
+ * FEE -> program / erase_sector -> checked DFlash; no retry on uncertain completion.
+ */
 #include "ulp/flash.h"
 #include "nvm_cvm0146.h"
 #include "nvm_statemachine.h"
@@ -13,38 +25,63 @@
 #error Invalid FEE layout
 #endif
 
-static int in_partition(uint8_t *addr, uint32_t n)
+static const flash_region_t fee_region = { FEE_BASE, FEE_END - FEE_BASE };
+
+/** @brief Map a checked result to FEE without converting uncertainty into a media observation. */
+static Fls_StateType checked_state(flash_result_t status, Fls_StateType failure)
 {
-	uintptr_t a = (uintptr_t)addr;
-	return a >= FEE_BASE && a < FEE_END && n && n <= FEE_END - a;
+	switch (status) {
+	case FLASH_OK:
+		return FLS_STATE_OK;
+	case FLASH_OUTCOME_UNKNOWN:
+	case FLASH_QUARANTINED:
+		return FLS_STATE_UNKNOW;
+	case FLASH_ECC_CORRECTED:
+	case FLASH_ECC_UNCORRECTABLE:
+	case FLASH_PRIOR_ECC_CORRECTED:
+	case FLASH_PRIOR_ECC_UNCORRECTABLE:
+		return FLS_STATE_ECC_ERROR;
+	default:
+		return failure;
+	}
 }
 
-static Fls_StateType writable(uint8_t *addr, uint32_t n)
+/** @brief Probe whole phrases. Only a confirmed nonblank range is NOT_WRITABLE. */
+static Fls_StateType writable(uint8_t *addr, uint32_t bytes)
 {
-	return in_partition(addr, n) && flash_is_blank(addr, n) == 1 ?
-		FLS_STATE_OK : FLS_STATE_NOT_WRITABLE;
+	flash_blank_t blank;
+	flash_result_t status = flash_probe(&fee_region, (uintptr_t)addr, bytes, &blank);
+	if (status != FLASH_OK) {
+		return checked_state(status, FLS_STATE_READ_BACK_FAIL);
+	}
+	if (blank == FLASH_BLANK) {
+		return FLS_STATE_OK;
+	}
+	return FLS_STATE_NOT_WRITABLE;
 }
 
-static Fls_StateType program(uint8_t *addr, uint8_t *data, uint32_t n)
+/** @brief Program whole phrases; OK means every phrase passed the driver's readback check. */
+static Fls_StateType program(uint8_t *addr, uint8_t *data, uint32_t bytes)
 {
-	if (writable(addr, n) != FLS_STATE_OK)
+	flash_result_t status = flash_program(&fee_region, (uintptr_t)addr, data, bytes);
+	if (status == FLASH_NOT_ERASED) {
 		return FLS_STATE_NOT_WRITABLE;
-	return flash_Write(addr, data, n) == (int)n ? FLS_STATE_OK : FLS_STATE_PROGRAM_FAIL;
+	}
+	return checked_state(status, FLS_STATE_PROGRAM_FAIL);
 }
 
-static Fls_StateType fetch(uint8_t *addr, uint8_t *data, uint32_t n)
+/** @brief Read raw bytes, including all FF. Discard the entire destination on failure. */
+static Fls_StateType fetch(uint8_t *addr, uint8_t *data, uint32_t bytes)
 {
-	if (!in_partition(addr, n))
-		return FLS_STATE_READ_BACK_FAIL;
-	if (flash_is_blank(addr, n) == 1)
-		return FLS_STATE_NOT_WRITTEN;
-	return flash_Read(data, addr, n) == (int)n ? FLS_STATE_OK : FLS_STATE_ECC_ERROR;
+	flash_result_t status = flash_read_checked(&fee_region, (uintptr_t)addr, data, bytes);
+	return checked_state(status, FLS_STATE_READ_BACK_FAIL);
 }
 
+/** @brief Erase a FEE-authorized sector. OK means the entire sector was verified blank. */
 static Fls_StateType erase_sector(uint8_t *addr)
 {
-	return in_partition(addr, FLASH_PAGE_SZ) && !flash_Erase(addr, 1) ?
-		FLS_STATE_OK : FLS_STATE_ERASE_FAIL;
+	flash_result_t status = flash_erase_sector(&fee_region, (uintptr_t)addr);
+	return checked_state(status, FLS_STATE_ERASE_FAIL);
 }
 
 static uint8_t crc8(void *data, uint32_t n)

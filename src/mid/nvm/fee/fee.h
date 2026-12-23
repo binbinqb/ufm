@@ -72,15 +72,15 @@ extern void Fee_Configure(const FeeType *obj);
  */
 extern void Fee_MainFunction(const FeeType *obj);
 
-/*! \brief Read the data from FEE
- *
- * This function reads the data from FEE with given parameters
- *
- * \param[in] obj : pointer to FEE driver instance
- * \param[in] blockNumber : block number to read
- * \param[in] blockOffset : offset of dataset defined by user in block
- * \param[out] dataBuffer : pointer to the result data buffer
- * \param[in] notificationPtr : pointer to the notification callback function
+/**
+ * @brief Queue a full-record read on a mounted FEE instance; partial reads are not supported.
+ * @param[in] obj Foreground-owned instance.
+ * @param[in] blockNumber Configured physical block.
+ * @param[in] blockOffset Must be zero for every mount mode.
+ * @param[out] dataBuffer Non-null buffer for the entire 8-byte-aligned record size;
+ *             keep it valid until completion; its contents are not usable on job failure.
+ * @param[in] notificationPtr Optional completion callback.
+ * @return FEE_RETURN_OK means queued. A rejected call does not read media or change the buffer.
  */
 extern Fee_ReturnType Fee_Read(const FeeType *obj, uint16_t blockNumber, uint16_t blockOffset, uint8_t *dataBuffer, NotificationPtrType notificationPtr);
 

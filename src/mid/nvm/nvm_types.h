@@ -200,6 +200,7 @@ typedef struct _Nvm_BlockInfoType_
     Nvm_BlockState state;
     Nvm_BlockState internalState;
     uint8_t        integrity;
+    bool           restoreFailed; /**< Last restore lacked a usable value; do not publish the RAM fallback. */
 } Nvm_BlockInfoType;
 
 /*! \brief Define the type of block buff.
