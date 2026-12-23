@@ -17,6 +17,12 @@
 
 static uint8_t media[FEE_END - FEE_BASE];
 static size_t fail_program_at = sizeof media;
+static size_t failed_header_bytes;
+static unsigned erase_calls;
+static bool fail_gap_check;
+static unsigned gap_check_errors;
+static const void *stale_record;
+static unsigned stale_reads;
 static unsigned program_failures;
 static unsigned program_calls;
 static bool damage_readback;
@@ -39,6 +45,10 @@ static size_t offset_of(const void *address, size_t bytes)
 int flash_is_blank(const void *address, size_t bytes)
 {
     size_t offset = offset_of(address, bytes);
+    if (fail_gap_check && address == (void *)(FEE_BASE + 88U) && bytes > FEE_SECTOR_HEAD_SIZE) {
+        ++gap_check_errors;
+        return -1;
+    }
     for (size_t i = 0; i < bytes; ++i) {
         if (media[offset + i] != 0xffU)
             return 0;
@@ -48,6 +58,7 @@ int flash_is_blank(const void *address, size_t bytes)
 
 int flash_Erase(const void *address, size_t pages)
 {
+    ++erase_calls;
     const size_t bytes = pages * FLASH_PAGE_SZ;
     memset(media + offset_of(address, bytes), 0xff, bytes);
     return 0;
@@ -59,6 +70,10 @@ int flash_Write(const void *address, const void *data, size_t bytes)
     ++program_calls;
     if (offset == fail_program_at) {
         ++program_failures;
+        if (failed_header_bytes != 0U) {
+            assert(bytes == FEE_BLOCK_HEAD_INFO_SIZE && failed_header_bytes <= bytes);
+            memcpy(media + offset, data, failed_header_bytes);
+        }
         return -1;
     }
     if (!flash_is_blank(address, bytes))
@@ -82,6 +97,10 @@ int flash_Read(void *data, const void *address, size_t bytes)
     if (unreadable_record && address == block_info.phyAddr && bytes == BUFFER_BYTES) {
         ++unreadable_records;
         return -1;
+    }
+    if (stale_record != NULL && address == block_info.phyAddr && bytes == BUFFER_BYTES) {
+        ++stale_reads;
+        address = stale_record;
     }
     memcpy(data, media + offset_of(address, bytes), bytes);
     if (damage_readback && address == block_info.phyAddr && bytes == BUFFER_BYTES) {
@@ -248,15 +267,22 @@ static void save_media(const char *path)
     assert(fclose(file) == 0);
 }
 
-static void restore_media(const char *path, uint8_t expected)
+static void load_media(const char *path)
 {
-    uint8_t expected_value[CVM_NVM_SIZE];
     FILE *file = fopen(path, "rb");
     assert(file != NULL && fread(media, 1, sizeof media, file) == sizeof media);
     assert(fgetc(file) == EOF && fclose(file) == 0);
+}
+
+/** @brief Rebuild indexes from a saved medium with fresh globals; never format it. */
+static void restore_media(const char *path, uint8_t expected)
+{
+    uint8_t expected_value[CVM_NVM_SIZE];
+    load_media(path);
     assert(block_info.phyAddr == NULL); /* Fresh process, not the live RAM index. */
     cvm_nvm_init();
     run_jobs();
+    assert(erase_calls == 0U && program_calls == 0U);
     memset(expected_value, expected, sizeof expected_value);
     assert(Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) == NVM_REQ_OK);
     assert(memcmp(ram, expected_value, sizeof expected_value) == 0);
@@ -372,16 +398,21 @@ static void test_immediate_result(const char *mode, const char *image)
         assert(program_calls == before);
     }
 
-    /* The failed job must not poison the next job. This in-boot check is not a GC/recovery proof. */
+    /* Retry transient failures; a genuinely dirty index gap remains read-only. */
     fail_program_at = sizeof media;
     damage_readback = false;
     unreadable_record = false;
     jobs.accept = true;
-    if (force_recovery) {
+    if (force_recovery || strcmp(mode, "write-index") == 0) {
         cvm_nvm_init(); /* Recover the unavailable FEE before any subsequent user request. */
         run_jobs();
     }
     write_payload(c);
+    if (strcmp(mode, "write-index") == 0) {
+        assert(Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) == NVM_REQ_NOT_OK);
+        assert(queue.index == 0U && memcmp(ram, a, sizeof a) == 0);
+        return;
+    }
     assert(queue.index == 0U && Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) == NVM_REQ_OK);
     assert(memcmp(ram, c, sizeof c) == 0);
 }
@@ -530,8 +561,216 @@ static void test_fee_notifications(void)
     assert(memcmp(record, value, sizeof value) == 0);
 }
 
+/** @brief Advance only the real two-block FEE; this fixture has no NVM dataset mapping. */
+static void step_pair_fee(void)
+{
+    for (unsigned step = 0; step < 160U; ++step) {
+        Fee_MainFunction(&pair_fee);
+    }
+    assert(Fee_GetStatus(&pair_fee) == FEE_STATUS_IDLE);
+}
+
+static void pair_value(uint16_t id, uint8_t byte, bool write)
+{
+    uint8_t value[BUFFER_BYTES];
+    uint8_t expected[BUFFER_BYTES];
+    memset(expected, byte, sizeof expected);
+    if (write) {
+        memcpy(value, expected, sizeof value);
+        assert(Fee_Write(&pair_fee, id, value, NULL) == FEE_RETURN_OK);
+    } else {
+        memset(value, 0, sizeof value);
+        assert(Fee_Read(&pair_fee, id, 0, value, NULL) == FEE_RETURN_OK);
+    }
+    step_pair_fee();
+    assert(Fee_GetJobResult(&pair_fee) == FEE_JOB_RESULT_OK);
+    assert(memcmp(value, expected, sizeof value) == 0);
+}
+
+static void test_interleaved(const char *mode, const char *image)
+{
+    const uint16_t first = CVM_NVM_BLOCK;
+    const uint16_t second = backup_config.number;
+    if (strcmp(mode, "pair-restart") == 0) {
+        load_media(image);
+        Fee_Configure(&pair_fee);
+        step_pair_fee();
+        pair_value(first, 'A', false);
+        pair_value(second, 'X', false);
+        return;
+    }
+
+    memset(media, 0xff, sizeof media);
+    Fee_Configure(&pair_fee);
+    step_pair_fee();
+    pair_value(first, 'A', true);
+    pair_value(second, 'X', true);
+
+    uint8_t value[BUFFER_BYTES];
+    memset(value, 'B', sizeof value);
+    fail_program_at = offset_of(info[0].headInfoAddr, FEE_BLOCK_HEAD_INFO_SIZE);
+    assert(Fee_Write(&pair_fee, first, value, NULL) == FEE_RETURN_OK);
+    step_pair_fee();
+    assert(Fee_GetJobResult(&pair_fee) == FEE_JOB_RESULT_NOT_OK && program_failures == 1U);
+    fail_program_at = sizeof media;
+    const unsigned before = program_calls;
+    assert(Fee_Write(&pair_fee, second, value, NULL) == FEE_RETURN_NOT_OK);
+    pair_value(second, 'X', false);
+    pair_value(first, 'A', false);
+    assert(before == program_calls && !Fee_QuerySysJobIsLock(&jobs));
+    save_media(image);
+}
+
+/** @brief Save separate B and C media images across an index commit fault. */
+static void test_index_chain(const char *mode, const char *after_b, const char *after_c)
+{
+    uint8_t value[CVM_NVM_SIZE];
+    const bool normal = strcmp(mode, "index-ok") == 0;
+    const bool tail = strcmp(mode, "index-tail") == 0;
+    start();
+    memset(value, 'A', sizeof value);
+    write_payload(value);
+    if (tail) {
+        /* Leave room for B but not two more records before GC. */
+        const size_t slot = BUFFER_BYTES + FEE_BLOCK_HEAD_INFO_SIZE;
+        while ((size_t)(info[0].headInfoAddr - info[0].remAddr) > 2U * slot + Fee_BLOCK_WRITE_ALIGNED_SIZE) {
+            write_payload(value);
+            assert(info[0].status == FEE_SECTOR_ACTIVE);
+        }
+        assert(Fee_CheckRemSpace(&sectors[0], &block));
+    }
+    assert(memcmp(ram, value, sizeof value) == 0);
+    const size_t header = offset_of(info[0].headInfoAddr, FEE_BLOCK_HEAD_INFO_SIZE);
+    const size_t body = offset_of(info[0].remAddr, BUFFER_BYTES);
+    if (!normal) {
+        fail_program_at = header;
+        if (strcmp(mode, "index-torn") == 0) {
+            failed_header_bytes = 1U;
+        } else if (strcmp(mode, "index-late") == 0) {
+            failed_header_bytes = FEE_BLOCK_HEAD_INFO_SIZE;
+        }
+    }
+    memset(value, 'B', sizeof value);
+    if (strcmp(mode, "index-sparse") == 0) {
+        memset(value, 0xff, Fee_BLOCK_WRITE_ALIGNED_SIZE);
+    }
+    write_payload(value);
+    assert(memcmp(media + body, value, sizeof value) == 0);
+    if (normal) {
+        assert(Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) == NVM_REQ_OK);
+    } else {
+        assert(Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) == NVM_REQ_NOT_OK);
+        assert(program_failures == 1U);
+        if (failed_header_bytes == 1U) {
+            assert(media[header] != 0xffU && media[header + 1U] == 0xffU);
+        } else if (failed_header_bytes == FEE_BLOCK_HEAD_INFO_SIZE) {
+            assert(memcmp(media + header, cache, FEE_BLOCK_HEAD_INFO_SIZE) == 0);
+        } else {
+            assert(flash_is_blank((void *)(FEE_BASE + header), FEE_BLOCK_HEAD_INFO_SIZE));
+        }
+    }
+    save_media(after_b);
+
+    fail_program_at = sizeof media;
+    const unsigned attempts = program_calls;
+    memset(value, 'C', sizeof value);
+    write_payload(value);
+    save_media(after_c);
+    const Nvm_BlockState result_c = Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK);
+    printf("%s: after C result=%u mirror=%c programs=%u\n", mode, (unsigned)result_c, ram[0], program_calls - attempts);
+    fflush(stdout);
+    if (normal) {
+        assert(result_c == NVM_REQ_OK && memcmp(ram, value, sizeof value) == 0);
+    } else {
+        assert(result_c == NVM_REQ_NOT_OK);
+        assert(program_calls == attempts && ram[0] == 'A');
+        assert(queue.index == 0U && Nvm_GetStatus(&cvm_nvm) == NVM_STATE_IDLE);
+    }
+}
+
+/** @brief A CRC-valid older payload is not proof that the just-requested B was read back. */
+static void test_stale_readback(const char *image)
+{
+    uint8_t value[CVM_NVM_SIZE];
+    start();
+    memset(value, 'A', sizeof value);
+    write_payload(value);
+    stale_record = block_info.phyAddr;
+    memset(value, 'B', sizeof value);
+    write_payload(value);
+    save_media(image);
+    assert(stale_reads == 1U);
+    assert(memcmp(media + offset_of(block_info.phyAddr, BUFFER_BYTES), value, sizeof value) == 0);
+    printf("stale readback: result=%u physical=%c mirror=%u\n",
+           (unsigned)Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK), value[0], ram[0]);
+    fflush(stdout);
+    assert(Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) == NVM_REQ_INTEGRITY_FAILED);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 4 && strncmp(argv[1], "index-", 6) == 0) {
+        test_index_chain(argv[1], argv[2], argv[3]);
+        return 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "clean-gc") == 0) {
+        uint8_t value[CVM_NVM_SIZE];
+        start();
+        const unsigned before = erase_calls;
+        unsigned i;
+        for (i = 0; i < 80U && before == erase_calls; ++i) {
+            memset(value, (uint8_t)('A' + i % 26U), sizeof value);
+            write_payload(value);
+            assert(Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) == NVM_REQ_OK);
+        }
+        assert(erase_calls > before);
+        memset(value, 'G', sizeof value);
+        write_payload(value);
+        assert(Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) == NVM_REQ_OK);
+        save_media(argv[2]);
+        return 0;
+    }
+    if (argc == 5 && (strcmp(argv[1], "locked") == 0 || strcmp(argv[1], "probe-error") == 0)) {
+        uint8_t before[sizeof media];
+        uint8_t value[CVM_NVM_SIZE];
+        fail_gap_check = strcmp(argv[1], "probe-error") == 0;
+        restore_media(argv[2], (uint8_t)argv[3][0]);
+        assert(gap_check_errors == (unsigned)fail_gap_check);
+        memcpy(before, media, sizeof before);
+        memset(value, 'D', sizeof value);
+        write_payload(value);
+        assert(Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) == NVM_REQ_NOT_OK);
+        assert(erase_calls == 0U && program_calls == 0U && memcmp(before, media, sizeof before) == 0);
+        assert(ram[0] == (uint8_t)argv[3][0] && queue.index == 0U && !Fee_QuerySysJobIsLock(&jobs));
+        save_media(argv[4]);
+        return 0;
+    }
+    if (argc == 5 && strcmp(argv[1], "reopen") == 0) {
+        uint8_t value[CVM_NVM_SIZE];
+        restore_media(argv[2], (uint8_t)argv[3][0]);
+        memset(value, 'D', sizeof value);
+        uint8_t before[sizeof media];
+        memcpy(before, media, sizeof before);
+        write_payload(value);
+        assert(Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) == NVM_REQ_OK);
+        if (erase_calls == 0U) {
+            for (size_t i = 0; i < sizeof media; ++i) {
+                if (before[i] != 0xffU) {
+                    assert(media[i] == before[i]); /* Includes the unreachable B payload. */
+                }
+            }
+        }
+        save_media(argv[4]);
+        return 0;
+    }
+    if (argc == 3 && strncmp(argv[1], "pair-", 5) == 0) {
+        test_interleaved(argv[1], argv[2]);
+        return 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "stale-record") == 0) {
+        test_stale_readback(argv[2]);
+        return 0;
+    }
     if (argc == 4 && strcmp(argv[1], "restart") == 0) {
         restore_media(argv[2], (uint8_t)argv[3][0]);
         return 0;

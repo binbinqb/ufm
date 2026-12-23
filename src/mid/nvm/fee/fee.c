@@ -59,7 +59,7 @@
  * the static
  ******************************************************************************/
 static bool                        Fee_OnEntryRetrievalJob(const FeeType *obj);
-static void                        Fee_ExitRetrievalJob(const FeeType *obj);
+static void                        Fee_ConfirmAppendSpace(const FeeType *obj);
 static bool                        Fee_RetrievalActiveSector(const FeeType *obj);
 static bool                        Fee_ReadJob(const FeeType *obj);
 static bool                        Fee_WriteJob(const FeeType *obj);
@@ -120,7 +120,7 @@ void Fee_MainFunction(const FeeType *obj)
         {
             if(Fee_RetrievalActiveSector(obj))
             {
-                Fee_ExitRetrievalJob(obj);
+                Fee_ConfirmAppendSpace(obj);
                 Fee_EnableJobs(obj->runtime->jobs);
                 obj->runtime->mainFunFsm = FEE_MAIN_FUN_FSM_IDLE;
             }
@@ -255,6 +255,18 @@ Fee_ReturnType Fee_Write(const FeeType *obj, uint16_t blockNumber, uint8_t *data
     /* Check whether the index is invalid. */
     if(0xFFFF != blockIdx)
     {
+        const Fee_SectorConfigType *active = obj->runtime->activeSector;
+        if (!obj->runtime->jobs->accept || active == NULL || active->info->headInfoAddr == NULL)
+        {
+            /* A busy rebuild or unproven frontier cannot accept a write or queue GC. */
+            return FEE_RETURN_NOT_OK;
+        }
+        if (Fee_QueryUserJobIsLock(obj->runtime->jobs))
+        {
+            /* Do not queue a GC behind an unfinished header commit. */
+            return FEE_RETURN_NOT_OK;
+        }
+
         /* Check whether the remaining space is sufficient for storage. */
         if(Fee_CheckRemSpace(obj->runtime->activeSector, Fee_GetBlock(obj->sector, blockIdx)))
         {
@@ -265,16 +277,10 @@ Fee_ReturnType Fee_Write(const FeeType *obj, uint16_t blockNumber, uint8_t *data
             config.op              = FEE_JOB_OP_WRITE;
             config.lock            = FEE_JOB_LOCK;
 
-            /* Check if there is already a request. */
-            if(false == Fee_QueryUserJobIsLock(obj->runtime->jobs))
+            if (Fee_SetUserJob(obj->runtime->jobs, &config))
             {
-                /* Configuration User Request. */
-                if(Fee_SetUserJob(obj->runtime->jobs, &config))
-                {
-                    /* Configure job Status. */
-                    obj->runtime->jobResult = FEE_JOB_RESULT_PENDING;
-                    ret                     = FEE_RETURN_OK;
-                }
+                obj->runtime->jobResult = FEE_JOB_RESULT_PENDING;
+                ret = FEE_RETURN_OK;
             }
         }
         else
@@ -368,6 +374,8 @@ static bool Fee_OnEntryRetrievalJob(const FeeType *obj)
                 Fee_BlockSetPhyAddr(obj->sector->blocks[blockIdx].info, NULL);
             }
             
+            /* Candidate frontier while jobs are disabled; NULL latches a dirty chain. */
+            obj->runtime->activeSector->info->headInfoAddr = FEE_BLOCK_INFO_START_ADDR;
             /* The variable search points to the bottom of the sector. */
             obj->runtime->activeSector->info->searchAddr = FEE_BLOCK_INFO_START_ADDR;
             /* Prepare to find the starting address of the remaining space. */
@@ -379,56 +387,88 @@ static bool Fee_OnEntryRetrievalJob(const FeeType *obj)
     return ret;
 }
 
-static void Fee_ExitRetrievalJob(const FeeType *obj)
+/** @brief Allow appends only if the complete free interval is proven erased. */
+static void Fee_ConfirmAppendSpace(const FeeType *obj)
 {
-    /* Find the starting address of the remaining space. */
-    for(; FLS_STATE_NOT_WRITABLE == obj->flsMethod->isWriteable(obj->runtime->activeSector->info->remAddr, Fee_BLOCK_WRITE_ALIGNED_SIZE); obj->runtime->activeSector->info->remAddr += Fee_BLOCK_WRITE_ALIGNED_SIZE)
-    {
+    Fee_SectorInfoType *info = obj->runtime->activeSector->info;
+    const uintptr_t first = (uintptr_t)info->remAddr;
+    const uintptr_t head = (uintptr_t)info->headInfoAddr;
+
+    /* data grows -> [first, head + header size) <- indexes grow
+     * Never decode the gap: it may contain orphan data or a hidden legacy index. */
+    if (head == 0U) {
+        return;
+    }
+    if (first < (uintptr_t)FEE_BLOCK_DATA_START_ADDR || first > head ||
+        head > (uintptr_t)FEE_BLOCK_INFO_START_ADDR) {
+        info->headInfoAddr = NULL;
+        return;
+    }
+    const uint32_t bytes = (uint32_t)(head - first) + FEE_BLOCK_HEAD_INFO_SIZE;
+    if (obj->flsMethod->isWriteable(info->remAddr, bytes) != FLS_STATE_OK) {
+        info->headInfoAddr = NULL;
     }
 }
 
+/** @brief Return true only when the sampled index slot contains a programmed byte. */
+static bool Fee_HasIndexBytes(const uint8_t *slot)
+{
+    for (uint32_t i = 0U; i < FEE_BLOCK_HEAD_INFO_SIZE; ++i) {
+        if (slot[i] != 0xffU) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** @brief Read one fixed index slot per call, never search beyond a blank slot. */
 static bool Fee_RetrievalActiveSector(const FeeType *obj)
 {
-    bool                 ret   = false;
-    const Fee_BlockType *block = NULL;
-
-    /* Check the range of index addresses. */
-    if(obj->runtime->activeSector->info->searchAddr > FEE_BLOCK_INFO_END_ADDR)
-    {
-        /* Check whether the flash space is not writable. */
-        if(FLS_STATE_NOT_WRITABLE == obj->flsMethod->isWriteable(obj->runtime->activeSector->info->searchAddr, FEE_BLOCK_HEAD_INFO_SIZE))
-        {
-            /* Read flash data. */
-            if(FLS_STATE_OK == obj->flsMethod->read(obj->runtime->activeSector->info->searchAddr, (uint8_t *)obj->buff, FEE_BLOCK_HEAD_INFO_SIZE))
-            {
-                /* Analyze the data and find the described block configuration. */
-                block = Fee_MatchBlock(obj->sector, obj->flsMethod, (uint8_t *)obj->buff);
-
-                /* If the block points to a null pointer, no matching block was found. */
-                if(NULL != block)
-                {
-                    /* Create a block index table. */
-                    Fee_BlockSetPhyAddr(block->info, Fee_GetBlockHeadPhyAddr((uint8_t *)obj->buff));
-                    obj->runtime->activeSector->info->remAddr = block->info->phyAddr + FEE_BLOCKSIZE(block->cfg);
-                }
-            }
-
-            /* Point to the next block info. */
-            obj->runtime->activeSector->info->searchAddr -= FEE_BLOCK_HEAD_INFO_SIZE;
-        }
-        else
-        {
-            /* If a writable flash address is found, the traversal is considered complete. */
-            obj->runtime->activeSector->info->headInfoAddr = obj->runtime->activeSector->info->searchAddr;
-            ret                                            = true;
-        }
-    }
-    else
-    {
-        FEE_DBG_STORAGE_ERROR_ENTRY();
+    Fee_SectorInfoType *info = obj->runtime->activeSector->info;
+    const uintptr_t head = (uintptr_t)info->searchAddr;
+    if (head < (uintptr_t)info->remAddr || head <= (uintptr_t)FEE_BLOCK_INFO_END_ADDR) {
+        info->headInfoAddr = NULL;
+        return true; /* No proven free slot. Retain reads, not writes or GC. */
     }
 
-    return ret;
+    const Fls_StateType blank = obj->flsMethod->isWriteable(info->searchAddr, FEE_BLOCK_HEAD_INFO_SIZE);
+    if (blank == FLS_STATE_OK) {
+        if (info->headInfoAddr != NULL) {
+            info->headInfoAddr = info->searchAddr;
+        }
+        return true; /* Fee_ConfirmAppendSpace still has to prove the full gap. */
+    }
+    if (blank != FLS_STATE_NOT_WRITABLE) {
+        info->headInfoAddr = NULL;
+        return true;
+    }
+    if (obj->flsMethod->read(info->searchAddr, obj->buff, FEE_BLOCK_HEAD_INFO_SIZE) != FLS_STATE_OK) {
+        info->headInfoAddr = NULL;
+        return true;
+    }
+
+    const Fee_BlockType *block = Fee_MatchBlock(obj->sector, obj->flsMethod, obj->buff);
+    if (block == NULL) {
+        info->headInfoAddr = NULL;
+        if (!Fee_HasIndexBytes(obj->buff)) {
+            return true; /* A blank-check error is not evidence for skipping an empty slot. */
+        }
+        /* Legacy media can contain a confirmed C immediately below a torn B header.
+         * Read the next fixed slot for compatibility, but never append to this chain. */
+        info->searchAddr -= FEE_BLOCK_HEAD_INFO_SIZE;
+        return false;
+    }
+    const uintptr_t data = (uintptr_t)Fee_GetBlockHeadPhyAddr(obj->buff);
+    const uint32_t size = FEE_BLOCKSIZE(block->cfg);
+    if (data < (uintptr_t)info->remAddr || data > head ||
+        data % Fee_BLOCK_WRITE_ALIGNED_SIZE != 0U || size > head - data) {
+        info->headInfoAddr = NULL;
+        return true;
+    }
+    Fee_BlockSetPhyAddr(block->info, (Fee_AddressType)data);
+    info->remAddr = block->info->phyAddr + size;
+    info->searchAddr -= FEE_BLOCK_HEAD_INFO_SIZE;
+    return false;
 }
 
 static bool Fee_ReadJob(const FeeType *obj)
@@ -500,14 +540,17 @@ static bool Fee_WriteJob(const FeeType *obj)
             Fee_WriteBlockHeadInfo(block, obj->flsMethod->crc8, (uint8_t *)obj->buff);
             if(FLS_STATE_OK == obj->flsMethod->write(obj->runtime->activeSector->info->headInfoAddr, obj->buff, FEE_BLOCK_HEAD_INFO_SIZE))
             {
+                obj->runtime->activeSector->info->headInfoAddr -= FEE_BLOCK_HEAD_INFO_SIZE;
                 obj->runtime->jobResult = FEE_JOB_RESULT_OK;
                 notificationRet         = FEE_JOBENDNOTIFICATION;
             }
             else
             {
+                /* Keep reads on the last confirmed record. The failed header may be
+                 * blank or torn: neither skip it nor program the same phrase twice. */
                 block->info->phyAddr = tempPhyAddr;
+                obj->runtime->activeSector->info->headInfoAddr = NULL;
             }
-            obj->runtime->activeSector->info->headInfoAddr -= FEE_BLOCK_HEAD_INFO_SIZE;
         }
         else
         {

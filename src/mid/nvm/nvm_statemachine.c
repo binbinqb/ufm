@@ -59,7 +59,7 @@
  * the globals
  ******************************************************************************/
 static void Nvm_StateMachine_Immediate_Read_Entry(const NvmType *obj, uint16_t blockIdx, uint16_t datasetIdx, uint8_t retry, NvmNotificationPtrType notificationPtr);
-static void Nvm_StateMachine_Immediate_Read(const NvmType *obj);
+static void Nvm_StateMachine_Immediate_Read(const NvmType *obj, const uint8_t *expectedPayload);
 static void Nvm_StateMachine_Immediate_Write_Entry(const NvmType *obj, uint16_t blockIdx, uint16_t datasetIdx, uint8_t retry, NvmNotificationPtrType notificationPtr);
 static void Nvm_StateMachine_Immediate_Write(const NvmType *obj);
 
@@ -225,8 +225,8 @@ void Nvm_StateMachine_Write(const NvmType *obj)
     }
     case NVM_WRITEFSM_READBACK:
         {
-            /* A failed readback cannot confirm or roll back the preceding program. */
-            Nvm_StateMachine_Immediate_Read(obj);
+            /* CRC alone cannot distinguish an older, intact record from this request. */
+            Nvm_StateMachine_Immediate_Read(obj, obj->runtime->writeJob->userBuff);
             if (NVM_IMMEDIATE_READ_FINISH(obj) || NVM_IMMEDIATE_READ_FAIL(obj) ||
                 NVM_IMMEDIATE_READ_FATAL(obj))
             {
@@ -341,7 +341,7 @@ void Nvm_StateMachine_ReadAll(const NvmType *obj)
     case NVM_READALLFSM_READ:
         {
             /* Execute immediate read. */
-            Nvm_StateMachine_Immediate_Read(obj);
+            Nvm_StateMachine_Immediate_Read(obj, NULL);
             if(NVM_IMMEDIATE_READ_FINISH(obj) || NVM_IMMEDIATE_READ_FAIL(obj) || NVM_IMMEDIATE_READ_FATAL(obj))
             {
                 obj->runtime->readAllJob->job = NVM_READALLFSM_CHECK;
@@ -621,7 +621,7 @@ void Nvm_StateMachine_Erase(const NvmType *obj)
     case NVM_ERASEFSM_READBACK:
         {
             /* Performing operations to read back data. */
-            Nvm_StateMachine_Immediate_Read(obj);
+            Nvm_StateMachine_Immediate_Read(obj, NULL);
             if(NVM_IMMEDIATE_READ_FINISH(obj) || NVM_IMMEDIATE_READ_FAIL(obj) || NVM_IMMEDIATE_READ_FATAL(obj))
             {
                 obj->runtime->eraseJob->job = NVM_ERASEFSM_CHECK;
@@ -711,7 +711,23 @@ static NVM_JobResultType Nvm_SubmittedJobResult(const NvmType *obj)
     return result;
 }
 
-static void Nvm_StateMachine_Immediate_Read(const NvmType *obj)
+/** @brief Check the optional expected payload and publish only a valid record. */
+static bool Nvm_AcceptReadRecord(const NvmType *obj, const uint8_t *expectedPayload)
+{
+    const Nvm_ImmediateReadJobType *job = obj->runtime->immediateReadJob;
+    if (expectedPayload != NULL)
+    {
+        const uint16_t size = NVM_BLOCK_GET_DATASIZE(obj->blockTable, job->blockIdx);
+        if (memcmp(job->blockDatabuff, expectedPayload, size) != 0)
+        {
+            return false;
+        }
+    }
+    return Nvm_Block_LoadRecord(obj->blockTable, obj->method, job->blockIdx,
+                                job->datasetIdx, job->blockDatabuff);
+}
+
+static void Nvm_StateMachine_Immediate_Read(const NvmType *obj, const uint8_t *expectedPayload)
 {
     switch(obj->runtime->immediateReadJob->job)
     {
@@ -762,8 +778,7 @@ static void Nvm_StateMachine_Immediate_Read(const NvmType *obj)
             if(NVM_JOB_RESULT_OK == result)
             {
                 Nvm_ImmediateReadJobType *readJob = obj->runtime->immediateReadJob;
-                if(!Nvm_Block_LoadRecord(obj->blockTable, obj->method, readJob->blockIdx,
-                                        readJob->datasetIdx, readJob->blockDatabuff))
+                if (!Nvm_AcceptReadRecord(obj, expectedPayload))
                 {
                     Nvm_Block_SetInternalState(obj->blockTable, readJob->blockIdx,
                                                readJob->datasetIdx, NVM_REQ_INTEGRITY_FAILED);

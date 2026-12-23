@@ -86,7 +86,9 @@ extern Fee_ReturnType Fee_Read(const FeeType *obj, uint16_t blockNumber, uint16_
 
 /*! \brief Write the data to FEE
  *
- * This function writed the data to FEE with given parameters
+ * An index error closes appends. Reconfiguration only reopens a proven erased gap;
+ * otherwise reads use the confirmed prefix and writes remain refused, even if idle.
+ * FEE_RETURN_OK means queued, not durable. A rejected request has no callback.
  *
  * \param[in] obj : pointer to FEE driver instance
  * \param[in] blockNumber : block number to write

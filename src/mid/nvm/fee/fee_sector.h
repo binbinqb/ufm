@@ -234,7 +234,7 @@ typedef struct _Fee_SectorInfoType_
 {
     Fee_AddressType      searchAddr;
     Fee_AddressType      remAddr;
-    Fee_AddressType      headInfoAddr;
+    Fee_AddressType      headInfoAddr; /**< Next header slot; NULL disables appends and write-triggered GC. */
     uint32_t             eraseSectionIdx;
     Fee_SectorStatusType status;
     Fee_SectorErrorType  errors;

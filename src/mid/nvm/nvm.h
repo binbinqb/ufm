@@ -115,11 +115,12 @@ extern Nvm_ReturnType Nvm_ReadAll(const NvmType *obj);
  * @brief Queue a single-block write; acceptance is not media confirmation.
  * @param[in] obj Configured NVM instance.
  * @param[in] blockNumber Block and dataset identifier.
- * @param[in] dataBuffer Payload; keep it valid and unchanged until the job completes.
+ * @param[in] dataBuffer Caller-owned payload; do not alias NVM scratch or modify it before completion.
  * @return NVM_RETURN_OK if queued, not completed. Until Write_Entry runs, the previous
  *         block status can remain visible; serialize requests to observe their completion.
- * @note Immediate blocks require a successful write and a valid record readback (not a
- *       byte-by-byte match against the request). Deferred blocks update RAM only.
+ * @note An immediate write checks the stored CRC when configured and compares every
+ *       payload byte to the request. A failed readback does not roll back the medium.
+ *       Deferred writes update RAM only.
  */
 extern Nvm_ReturnType Nvm_Write(const NvmType *obj, uint16_t blockNumber, uint8_t *dataBuffer);
 
