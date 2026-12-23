@@ -44,6 +44,27 @@ class NvmStorage(unittest.TestCase):
                 with self.subTest(case=case):
                     subprocess.run([str(exe), case], cwd=tmp, check=True, timeout=5)
 
+            # A different process reloads only the two simulated sectors, never the original C globals.
+            def run(*args):
+                subprocess.run([exe, *args], cwd=tmp, check=True, timeout=5)
+
+            for case, after_restart in (("write-ok", "B"), ("write-data", "A"),
+                                        ("write-index", "A"), ("refuse-submit", "A"),
+                                        ("fee-unavailable", "A"), ("busy-to-error", "A"),
+                                        ("pending-write-error", "A"), ("before-read-error", "B"),
+                                        ("pending-read-error", "B"), ("read-io", "B"), ("read-crc", "B")):
+                with self.subTest(immediate=case):
+                    image = tmp / (case + ".bin")
+                    run(case, image)
+                    run("restart", image, after_restart)
+
+            run("fee-events")
+            run("redundant-readback")
+            pending, flushed = tmp / "before-flush.bin", tmp / "after-flush.bin"
+            run("deferred", pending, flushed)
+            run("restart", pending, "A")
+            run("restart", flushed, "B")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -173,17 +173,17 @@ void Nvm_StateMachine_Write(const NvmType *obj)
         }
     case NVM_WRITEFSM_IMMEDIATE:
         {
-            /* If the immediate write execution is successful or an error occurs, */
-            /* mark the state machine to the read back state, otherwise mark the state machine to the normal state. */
+            /* FEE write OK -> verify the media; write failed -> publish its error.
+             * NORMAL is the deferred RAM contract, never an immediate-write fallback. */
             Nvm_StateMachine_Immediate_Write(obj);
-            if(NVM_IMMEDIATE_WRITE_FINISH(obj) || NVM_IMMEDIATE_WRITE_FATAL(obj))
+            if (NVM_IMMEDIATE_WRITE_FINISH(obj))
             {
                 Nvm_StateMachine_Immediate_Read_Entry(obj, obj->runtime->writeJob->blockIdx, obj->runtime->writeJob->datasetIdx, NVM_BLOCK_RETRY_NUM, NULL);
                 obj->runtime->writeJob->job = NVM_WRITEFSM_READBACK;
             }
-            else if(NVM_IMMEDIATE_WRITE_FAIL(obj))
+            else if (NVM_IMMEDIATE_WRITE_FAIL(obj) || NVM_IMMEDIATE_WRITE_FATAL(obj))
             {
-                obj->runtime->writeJob->job = NVM_WRITEFSM_NORMAL;
+                obj->runtime->writeJob->job = NVM_WRITEFSM_CHECK;
             }
             break;
         }
@@ -210,6 +210,10 @@ void Nvm_StateMachine_Write(const NvmType *obj)
         obj->runtime->writeJob->datasetIdx = NVM_BLOCK_BACKUP_IDX;
         if(NVM_BLOCK_IS_IMMEDIATE(obj->blockTable, obj->runtime->writeJob->blockIdx))
         {
+            /* Main readback/repair reused the scratch record. The second write
+             * must start from the same caller-owned payload, not a fallback value. */
+            Nvm_WriteJobType *writeJob = obj->runtime->writeJob;
+            memcpy(writeJob->blockDatabuff, writeJob->userBuff, writeJob->useSize);
             Nvm_StateMachine_Immediate_Write_Entry(obj, obj->runtime->writeJob->blockIdx, obj->runtime->writeJob->datasetIdx, NVM_BLOCK_RETRY_NUM, NULL);
             obj->runtime->writeJob->job = NVM_WRITEFSM_IMMEDIATE;
         }
@@ -221,21 +225,18 @@ void Nvm_StateMachine_Write(const NvmType *obj)
     }
     case NVM_WRITEFSM_READBACK:
         {
-            /* Performing operations to read back data. */
+            /* A failed readback cannot confirm or roll back the preceding program. */
             Nvm_StateMachine_Immediate_Read(obj);
-            if(NVM_IMMEDIATE_READ_FINISH(obj) || NVM_IMMEDIATE_READ_FATAL(obj))
+            if (NVM_IMMEDIATE_READ_FINISH(obj) || NVM_IMMEDIATE_READ_FAIL(obj) ||
+                NVM_IMMEDIATE_READ_FATAL(obj))
             {
                 obj->runtime->writeJob->job = NVM_WRITEFSM_CHECK;
-            }
-            else if(NVM_IMMEDIATE_READ_FAIL(obj))
-            {
-                obj->runtime->writeJob->job = NVM_WRITEFSM_NORMAL;  
             }
             break;
         }
     case NVM_WRITEFSM_CHECK:
         {
-            /* Check the validity of data within the block. */
+            /* Repairing a RAM mirror does not upgrade the media job's result. */
             Nvm_Block_DataRepair(obj->blockTable, obj->method, obj->runtime->writeJob->blockIdx, obj->runtime->writeJob->datasetIdx);
             Nvm_Block_SetState(obj->blockTable, obj->runtime->writeJob->blockIdx, obj->runtime->writeJob->datasetIdx, NVM_BLOCK_GET_INT_STATE(obj->blockTable, obj->runtime->writeJob->blockIdx, obj->runtime->writeJob->datasetIdx));
             if(NVM_BLOCK_IS_REDUNDANT(obj->blockTable, obj->runtime->writeJob->blockIdx))
@@ -689,14 +690,35 @@ void Nvm_StateMachine_Immediate_Read_Entry(const NvmType *obj, uint16_t blockIdx
     obj->runtime->immediateReadJob->blockUseSize    = ALIGN8BYTE(Nvm_Block_CalcUseSize(obj->blockTable, blockIdx));
 }
 
+/** @brief True for lower-layer work that can legitimately delay an admitted job. */
+static bool Nvm_LowerLayerBusy(Nvm_StatusType status)
+{
+    return status == NVM_STATUS_GC || status == NVM_STATUS_READ || status == NVM_STATUS_WRITE;
+}
+
+/** @brief Read the submitted job's result once. A stopped lower layer cannot finish a pending job. */
+static NVM_JobResultType Nvm_SubmittedJobResult(const NvmType *obj)
+{
+    const NVM_JobResultType result = obj->method->getJobResult();
+    if (result == NVM_JOB_RESULT_PENDING)
+    {
+        const Nvm_StatusType status = obj->method->getStatus();
+        if (status != NVM_STATUS_IDLE && !Nvm_LowerLayerBusy(status))
+        {
+            return NVM_JOB_RESULT_NOT_OK;
+        }
+    }
+    return result;
+}
+
 static void Nvm_StateMachine_Immediate_Read(const NvmType *obj)
 {
     switch(obj->runtime->immediateReadJob->job)
     {
     case NVM_IMMEDIATEREADFSM_MAIN:
         {
-            /* Obtain lower level module status. */
-            if(NVM_STATUS_IDLE == obj->method->getStatus())
+            const Nvm_StatusType status = obj->method->getStatus();
+            if (status == NVM_STATUS_IDLE)
             {
                 /* Request lower level module to read data. */
                 if(obj->method->read(obj->runtime->immediateReadJob->blockNumber, NVM_BLOCK_MAIN_IDX, obj->runtime->immediateReadJob->blockDatabuff, obj->runtime->immediateReadJob->notificationPtr))
@@ -710,6 +732,12 @@ static void Nvm_StateMachine_Immediate_Read(const NvmType *obj)
                     Nvm_Block_SetInternalState(obj->blockTable, obj->runtime->immediateReadJob->blockIdx, obj->runtime->immediateReadJob->datasetIdx, NVM_REQ_NOT_OK);
                     obj->runtime->immediateReadJob->job = NVM_IMMEDIATEREADFSM_MAIN_RETRY;
                 }
+            }
+            else if (!Nvm_LowerLayerBusy(status))
+            {
+                Nvm_ImmediateReadJobType *readJob = obj->runtime->immediateReadJob;
+                Nvm_Block_SetInternalState(obj->blockTable, readJob->blockIdx, readJob->datasetIdx, NVM_REQ_NOT_OK);
+                readJob->job = NVM_IMMEDIATEREADFSM_READERROR;
             }
             break;
         }
@@ -730,8 +758,8 @@ static void Nvm_StateMachine_Immediate_Read(const NvmType *obj)
         }
     case NVM_IMMEDIATEREADFSM_WMF:
         {
-            /* Waiting for lower level request status to respond successfully, response not successful, response error. */
-            if(NVM_JOB_RESULT_OK == obj->method->getJobResult())
+            const NVM_JobResultType result = Nvm_SubmittedJobResult(obj);
+            if(NVM_JOB_RESULT_OK == result)
             {
                 Nvm_ImmediateReadJobType *readJob = obj->runtime->immediateReadJob;
                 if(!Nvm_Block_LoadRecord(obj->blockTable, obj->method, readJob->blockIdx,
@@ -747,21 +775,21 @@ static void Nvm_StateMachine_Immediate_Read(const NvmType *obj)
                                            readJob->datasetIdx, NVM_REQ_OK);
                 readJob->job = NVM_IMMEDIATEREADFSM_FINISH;
             }
-            else if(NVM_JOB_RESULT_NOT_OK == obj->method->getJobResult())
+            else if(NVM_JOB_RESULT_NOT_OK == result)
             {
                 /* If the request status at the lower level is unsuccessful, mark the internal management status of the block as ERROR. */
                 Nvm_Block_ClrBlockRamBuff(obj->blockTable, obj->runtime->immediateReadJob->blockIdx, obj->runtime->immediateReadJob->datasetIdx);
                 Nvm_Block_SetInternalState(obj->blockTable, obj->runtime->immediateReadJob->blockIdx, obj->runtime->immediateReadJob->datasetIdx, NVM_REQ_NOT_OK);
                 obj->runtime->immediateReadJob->job = NVM_IMMEDIATEREADFSM_READERROR;
             }
-            else if(NVM_JOB_RESULT_BL_INCONSISTENT == obj->method->getJobResult())
+            else if(NVM_JOB_RESULT_BL_INCONSISTENT == result)
             {
                 /* Wait for the lower level request status to be block integrity error, then mark the internal management status of the block as ERROR. */
                 Nvm_Block_ClrBlockRamBuff(obj->blockTable, obj->runtime->immediateReadJob->blockIdx, obj->runtime->immediateReadJob->datasetIdx);
                 Nvm_Block_SetInternalState(obj->blockTable, obj->runtime->immediateReadJob->blockIdx, obj->runtime->immediateReadJob->datasetIdx, NVM_REQ_INTEGRITY_FAILED);
                 obj->runtime->immediateReadJob->job = NVM_IMMEDIATEREADFSM_READERROR;
             }
-            else if(NVM_JOB_RESULT_BL_INVALID == obj->method->getJobResult())
+            else if(NVM_JOB_RESULT_BL_INVALID == result)
             {
                 /* If the request status of the lower level is an undefined block, the internal management status of the block will be marked as ERROR. */
                 Nvm_Block_ClrBlockRamBuff(obj->blockTable, obj->runtime->immediateReadJob->blockIdx, obj->runtime->immediateReadJob->datasetIdx);
@@ -812,10 +840,11 @@ static void Nvm_StateMachine_Immediate_Write(const NvmType *obj)
 {
     switch(obj->runtime->immediateWriteJob->job)
     {
+    case NVM_IMMEDIATEWRITEFSM_WAITMANAGE:
     case NVM_IMMEDIATEWRITEFSM_MAIN:
         {
-            /* Obtain lower level module status. */
-            if(NVM_STATUS_IDLE == obj->method->getStatus())
+            const Nvm_StatusType status = obj->method->getStatus();
+            if (status == NVM_STATUS_IDLE)
             {
                 /* Request lower level module to write data. */
                 if(obj->method->write(obj->runtime->immediateWriteJob->blockNumber, obj->runtime->immediateWriteJob->blockDatabuff, obj->runtime->immediateWriteJob->notificationPtr))
@@ -829,21 +858,14 @@ static void Nvm_StateMachine_Immediate_Write(const NvmType *obj)
                     obj->runtime->immediateWriteJob->job = NVM_IMMEDIATEWRITEFSM_RETRY;
                 }
             }
-            /* If the lower level module is in a state of responding to a request, calibrate the state machine to WAITMANAGE. */
-            else if(NVM_STATUS_GC == obj->method->getStatus())
-            {
-                obj->runtime->immediateWriteJob->job = NVM_IMMEDIATEWRITEFSM_WAITMANAGE;
-            }
-            else if(NVM_STATUS_READ == obj->method->getStatus())
-            {
-                obj->runtime->immediateWriteJob->job = NVM_IMMEDIATEWRITEFSM_WAITMANAGE;
-            }
-            else if(NVM_STATUS_WRITE == obj->method->getStatus())
+            else if (Nvm_LowerLayerBusy(status))
             {
                 obj->runtime->immediateWriteJob->job = NVM_IMMEDIATEWRITEFSM_WAITMANAGE;
             }
             else
             {
+                Nvm_Block_SetInternalState(obj->blockTable, obj->runtime->immediateWriteJob->blockIdx,
+                                           obj->runtime->immediateWriteJob->datasetIdx, NVM_REQ_NOT_OK);
                 obj->runtime->immediateWriteJob->job = NVM_IMMEDIATEWRITEFSM_ERROR;
             }
             break;
@@ -858,33 +880,35 @@ static void Nvm_StateMachine_Immediate_Write(const NvmType *obj)
             }
             else
             {
-                /* If the retry count exceeds the threshold, mark the state machine as an error. */
+                /* The request was never accepted; there is no lower job result to inherit. */
+                Nvm_Block_SetInternalState(obj->blockTable, obj->runtime->immediateWriteJob->blockIdx,
+                                           obj->runtime->immediateWriteJob->datasetIdx, NVM_REQ_NOT_OK);
                 obj->runtime->immediateWriteJob->job = NVM_IMMEDIATEWRITEFSM_WRITEERROR;
             }
             break;
         }
     case NVM_IMMEDIATEWRITEFSM_WMF:
         {
-            /* Waiting for lower level request status to respond successfully, response not successful, response error. */
-            if(NVM_JOB_RESULT_OK == obj->method->getJobResult())
+            const NVM_JobResultType result = Nvm_SubmittedJobResult(obj);
+            if(NVM_JOB_RESULT_OK == result)
             {
                 /* Wait for the lower level request status to respond successfully, then mark the internal management status of the block as FINISH. */
                 Nvm_Block_SetInternalState(obj->blockTable, obj->runtime->immediateWriteJob->blockIdx, obj->runtime->immediateWriteJob->datasetIdx, NVM_REQ_OK);
                 obj->runtime->immediateWriteJob->job = NVM_IMMEDIATEWRITEFSM_FINISH;
             }
-            else if(NVM_JOB_RESULT_NOT_OK == obj->method->getJobResult())
+            else if(NVM_JOB_RESULT_NOT_OK == result)
             {
                 /* If the request status at the lower level is unsuccessful, mark the internal management status of the block as ERROR. */
                 Nvm_Block_SetInternalState(obj->blockTable, obj->runtime->immediateWriteJob->blockIdx, obj->runtime->immediateWriteJob->datasetIdx, NVM_REQ_NOT_OK);
                 obj->runtime->immediateWriteJob->job = NVM_IMMEDIATEWRITEFSM_WRITEERROR;
             }
-            else if(NVM_JOB_RESULT_BL_INCONSISTENT == obj->method->getJobResult())
+            else if(NVM_JOB_RESULT_BL_INCONSISTENT == result)
             {
                 /* Wait for the lower level request status to be block integrity error, then mark the internal management status of the block as ERROR. */
                 Nvm_Block_SetInternalState(obj->blockTable, obj->runtime->immediateWriteJob->blockIdx, obj->runtime->immediateWriteJob->datasetIdx, NVM_REQ_INTEGRITY_FAILED);
                 obj->runtime->immediateWriteJob->job = NVM_IMMEDIATEWRITEFSM_WRITEERROR;
             }
-            else if(NVM_JOB_RESULT_BL_INVALID == obj->method->getJobResult())
+            else if(NVM_JOB_RESULT_BL_INVALID == result)
             {
                 /* If the request status of the lower level is an undefined block, the internal management status of the block will be marked as ERROR. */
                 Nvm_Block_SetInternalState(obj->blockTable, obj->runtime->immediateWriteJob->blockIdx, obj->runtime->immediateWriteJob->datasetIdx, NVM_REQ_UNINT);
@@ -898,15 +922,6 @@ static void Nvm_StateMachine_Immediate_Write(const NvmType *obj)
         }
     case NVM_IMMEDIATEWRITEFSM_WRITEERROR:
         {
-            break;
-        }
-    case NVM_IMMEDIATEWRITEFSM_WAITMANAGE:
-        {
-            /* When waiting for the status of the lower level module to be idle, mark the status as requesting the lower level module to write. */
-            if(NVM_STATUS_IDLE == obj->method->getStatus())
-            {
-                obj->runtime->immediateWriteJob->job = NVM_IMMEDIATEWRITEFSM_MAIN;
-            }
             break;
         }
     default:

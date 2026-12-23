@@ -111,22 +111,23 @@ extern Nvm_ReturnType Nvm_Read(const NvmType *obj, uint16_t blockNumber, uint8_t
  */
 extern Nvm_ReturnType Nvm_ReadAll(const NvmType *obj);
 
-/*! \brief Write the data to NVM
- *
- * This function writed the data to NVM with given parameters
- *
- * \param[in] obj : pointer to FEE driver instance
- * \param[in] block : block number to write
- * \param[in] dataBuffer : pointer to the data buffer to write
- * \param[in] notificationPtr : pointer to the notification callback function
+/**
+ * @brief Queue a single-block write; acceptance is not media confirmation.
+ * @param[in] obj Configured NVM instance.
+ * @param[in] blockNumber Block and dataset identifier.
+ * @param[in] dataBuffer Payload; keep it valid and unchanged until the job completes.
+ * @return NVM_RETURN_OK if queued, not completed. Until Write_Entry runs, the previous
+ *         block status can remain visible; serialize requests to observe their completion.
+ * @note Immediate blocks require a successful write and a valid record readback (not a
+ *       byte-by-byte match against the request). Deferred blocks update RAM only.
  */
 extern Nvm_ReturnType Nvm_Write(const NvmType *obj, uint16_t blockNumber, uint8_t *dataBuffer);
 
-/*! \brief Write the all block data
- *
- * This function writed the data to NVM with given parameters
- *
- * \param[in] obj : pointer to FEE driver instance
+/**
+ * @brief Queue a flush of eligible NORMAL-block RAM mirrors.
+ * @param[in] obj Configured NVM instance.
+ * @return NVM_RETURN_OK if queued. Each selected dataset reports its own FEE write result;
+ *         this operation does not read the medium back.
  */
 extern Nvm_ReturnType Nvm_WriteAll(const NvmType *obj);
 
@@ -163,12 +164,11 @@ extern Nvm_stateType Nvm_GetStatus(const NvmType *obj);
  */
 extern void Nvm_CancelJob(const NvmType *obj);
 
-/*! \brief Get Block Status
- *
- * This function Get NVM Block status with given parameters
- *
- * \param[in] obj : pointer to FEE driver instance
- * \param[in] blockNumber : block
+/**
+ * @brief Read the current result for a block/dataset, not a per-request completion token.
+ * @param[in] obj Configured NVM instance.
+ * @param[in] blockNumber Block and dataset identifier.
+ * @return Block status; NVM_REQ_ERROR for an invalid identifier.
  */
 extern Nvm_BlockState Nvm_GetBlockStatus(const NvmType *obj, uint16_t blockNumber);
 
