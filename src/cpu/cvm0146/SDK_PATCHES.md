@@ -36,7 +36,7 @@ UFM 初始导入 `50d796a24373105e4e1a238aa6b7e13f72abc372`。本次逐字节比
 
 ## FLASH-01（D05）：DFlash 命令结果及超时隔离
 
-- **状态和范围（2026-12-23）：** 本次单独合入 FLASH-01，只涉及 SDK 三项：`drivers/flash/flash_drv.c`、`drivers/flash/flash_drv.h`、`reg/ftfc_reg.h`。本地候选形成时尚无逐补丁事前批准门槛；本次分单元提交和公开发布得到明确同意，不倒填写补丁前的批准。
+- **状态和范围（2026-12-23）：** 厂商提交 `636c7ab482e0be8b98071a15287d71843f857d74`（FLASH-01），只涉及 SDK 三项：`drivers/flash/flash_drv.c`、`drivers/flash/flash_drv.h`、`reg/ftfc_reg.h`。本地候选形成时尚无逐补丁事前批准门槛；本次分单元提交和公开发布得到明确同意，不倒填写补丁前的批准。
 - **缺陷与归属：** 旧路径上访问错误与 Read1s 非空标志并发时可能误判非空；CCIF 不返回时调用方会被阻塞。上层不能在已阻塞的调用外实现超时，也不能在原始状态被清除后还原同一次命令的证据。仅在 UFM 加锁，仍拦不住旧 SDK 入口向同一 FTFC 再发命令。
 - **最小修复与边界：** SDK 增加 `FlashDrv_DFlash{Section,Read,Program}Checked` 和只读 `FlashDrv_ObserveDFlashTimeout`；已发超时表示结果未知，禁止重发，晚完成不解除隔离。旧接口签名不变，但旧发令入口受同一所有权门控，在途/隔离时不再放行。reg **只新增** `FtfcReg_ReadFstat()`，一次 volatile 读取取得整份 FSTAT，避免按位多次读取拼出不同瞬时的状态；未修改原 RSPERR setter。未替换所有旧命令的等待逻辑，未更改产品分区、介质格式或恢复策略。
 - **验证与撤销：** 原 SDK 接口保留；SDK 单元按签入文件复建两目标。单独运行 SDK 不等于验证 UFM 组合后的 31 项模型或实际 DFlash。该补丁未在板上写擦；联合模型、D03/D04、实板的证据分别记录。回退顺序是先撤销依赖者，再撤销此补丁。
