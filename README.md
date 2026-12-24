@@ -19,10 +19,10 @@ UFM 用 Kconfig 选择产品和功能，用各级 Makefile 收集源文件，再
 |---|---|
 | 先做什么、什么可以等 | [总体方案和交付范围](docs/01-总体设计/EVB试点与阶段目标.md) |
 | 文件放哪里、新产品怎么建立 | [目录、构建、生成与交付](docs/06-开发与交付/build.md) |
-| MCU、板级、基础服务、NVM 的边界 | [平台与系统模块](docs/03-框架设计/platform.md) |
-| 报文从中断到应用再发回总线 | [CAN Driver 与 CanIf](docs/03-框架设计/canif.md)、[DbcComm 与诊断](docs/03-框架设计/communication.md) |
+| MCU、板级、基础服务、NVM 的边界 | [平台与系统模块](docs/03-框架设计/基础与运行/platform.md) |
+| 报文从中断到应用再发回总线 | [CAN Driver 与 CanIf](docs/03-框架设计/通信层/canif.md)、[DbcComm 与诊断](docs/03-框架设计/通信层/communication.md) |
 | 应用如何复用、哪些数据需要长期保存 | [应用数据与负载控制](docs/05-产品与示例/CVM0146-EVB/load-control.md) |
-| 超时、首次发送、故障恢复 | [运行时序专项](docs/03-框架设计/runtime.md) |
+| 超时、首次发送、故障恢复 | [运行时序专项](docs/03-框架设计/基础与运行/runtime.md) |
 | 如何编写和审查代码 | [编码规范](docs/04-工程规范/coding.md)、[测试及验收](docs/06-开发与交付/testing.md) |
 | 设计还有什么风险、下一步改什么 | [评审记录](docs/07-评审与验证/review.md)、[分批实施清单](docs/06-开发与交付/阶段验证/refactor-stages-0-10.md) |
 
