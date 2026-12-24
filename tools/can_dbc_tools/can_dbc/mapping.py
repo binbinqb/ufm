@@ -20,6 +20,11 @@ def load_bindings(path):
         raise ValueError(f"应用绑定文件不是合法 JSON {path}: {exc}") from exc
     if not isinstance(doc, dict) or doc.get("version") != 1 or not isinstance(doc.get("signals"), list):
         raise ValueError("应用绑定文件需要 version=1 和 signals 数组")
+    compact_tx = doc.get("compact_tx", False)
+    if type(compact_tx) is not bool:
+        raise ValueError("compact_tx must be a boolean")
+    if compact_tx and "model" not in doc:
+        raise ValueError("compact_tx requires a signal model")
     if "model" in doc:
         if not isinstance(doc["model"], str):
             raise ValueError("model must be a JSON path")

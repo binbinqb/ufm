@@ -1,6 +1,7 @@
 {
   "version": 1,
   "model": "signals.json",
+  "compact_tx": true,
   "signals": [
     {
       "name": "left_status",
