@@ -40,6 +40,7 @@ static int install3(int cmd, ...)
 
 static int bus_status(can_status_t *status)
 {
+    status->bus_off_generation = 0;
     status->state = CAN_NODE_ERROR_ACTIVE;
     return 0;
 }

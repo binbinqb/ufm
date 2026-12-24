@@ -447,9 +447,14 @@ static void uds_route(unsigned ch, const can_msg_t *msg, uint32_t stamp)
     assert(ch == 0 && msg->id == 0x7e0);
     ++uds_rx;
 }
+static int status(can_status_t *out)
+{
+    *out = (can_status_t){.state=CAN_NODE_ERROR_ACTIVE, .bus_off_generation=0U};
+    return 0;
+}
 int main(void)
 {
-    can_bus_t bus = {.ioctl=install, .send=submit};
+    can_bus_t bus = {.ioctl=install, .send=submit, .status=status};
     canif_channel_t port = {.bus=&bus};
     canif_rx_fence_t fence = {0};
     const canif_route_t routes[] = {

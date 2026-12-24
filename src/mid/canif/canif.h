@@ -39,6 +39,9 @@ typedef struct {
 	volatile unsigned rx_peak;
 	unsigned tx_peak;
 	uint32_t busy_start_ms, busy_max_ms;
+#if CONFIG_CPU_CVM0146 == 1
+	uint32_t bus_off_generation; /**< Last driver generation applied to this software TX queue. */
+#endif
 	bool tx_busy;
 	uint8_t channel; /* 物理通道号，允许只启用 CAN0 和 CAN3 */
 	bool bus_off;

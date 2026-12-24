@@ -64,6 +64,9 @@ typedef struct {
 	can_rx_handler_t on_rx;
 	can_err_handler_t on_err;
 	uint16_t err_events;
+	bool err_notify_pending; /**< A status poll observed details before the subscribed IRQ. */
+	bool bus_off_reported; /**< Pending BOFFINT already counted for the error ISR. */
+	uint32_t bus_off_generation; /**< Observed Bus-Off batches; retained across reinit. */
 } cvm_can_t;
 
 static cvm_can_t dev = {
@@ -159,6 +162,8 @@ static void can_init(const can_cfg_t *cfg)
 	dev.on_rx = NULL;
 	dev.on_err = NULL;
 	dev.err_events = 0;
+	dev.err_notify_pending = false;
+	dev.bus_off_reported = false;
 
 	if (cfg == NULL)
 		return;
@@ -491,6 +496,37 @@ static uint16_t can_err_events(const FlexCanDrv_ErrStatusType *errors)
 	return events;
 }
 
+/** @brief Build the W1C mask from sampled classic-CAN interrupt flags only. */
+static uint32_t can_error_ack_mask(const FlexCanDrv_ErrStatusType *errors)
+{
+	uint32_t mask = 0;
+
+	if (errors->busOffInt) mask |= FLEXCANDRV_ESR_STATUS_BOFFINT_MASK;
+	if (errors->busOffDoneInt) mask |= FLEXCANDRV_ESR_STATUS_BOFFDONEINT_MASK;
+	if (errors->errInt) mask |= FLEXCANDRV_ESR_STATUS_ERRINT_MASK;
+	if (errors->errOvr) mask |= FLEXCANDRV_ESR_STATUS_ERROVR_MASK;
+	if (errors->txWarnintInt) mask |= FLEXCANDRV_ESR_STATUS_TWRNINT_MASK;
+	if (errors->rxWarningInt) mask |= FLEXCANDRV_ESR_STATUS_RWRNINT_MASK;
+	return mask;
+}
+
+/**
+ * @brief Count one pending Bus-Off latch once and acknowledge only selected flags.
+ * @param errors ESR1 snapshot taken in the same critical section.
+ * @param mask   Observed W1C flags owned by this caller; zero leaves the IRQ pending.
+ */
+static void can_record_errors(const FlexCanDrv_ErrStatusType *errors, uint32_t mask)
+{
+	if (errors->busOffInt && !dev.bus_off_reported) {
+		++dev.bus_off_generation;
+		dev.bus_off_reported = true;
+	}
+	if (mask != 0U)
+		FlexCanDrv_ClearErrStatusFlag(dev.drv, mask);
+	if ((mask & FLEXCANDRV_ESR_STATUS_BOFFINT_MASK) != 0U)
+		dev.bus_off_reported = false;
+}
+
 /* Build one status snapshot from the already sampled ESR1 flags. */
 static void can_fill_status(const FlexCanDrv_ErrStatusType *errors,
 	uint16_t events, can_status_t *status)
@@ -500,13 +536,15 @@ static void can_fill_status(const FlexCanDrv_ErrStatusType *errors,
 	status->tec = FlexCanReg_GetEcrTxerrcnt(dev.drv->flexCanReg);
 	status->rec = FlexCanReg_GetEcrRxerrcnt(dev.drv->flexCanReg);
 	status->events = events;
+	status->bus_off_generation = dev.bus_off_generation;
 }
 
 static int can_status(can_status_t *status)
 {
 	FlexCanDrv_ErrStatusType errors;
 	uint32_t irq_mask;
-	uint16_t events;
+	uint32_t mask = 0;
+	uint16_t observed;
 
 	if (!status || !dev.rx_count)
 		return -1;
@@ -515,9 +553,18 @@ static int can_status(can_status_t *status)
 	irq_mask = __get_PRIMASK();
 	__disable_irq();
 	FlexCanDrv_GetErrorStatusFlag(dev.drv, &errors);
-	dev.err_events |= can_err_events(&errors);
-	events = dev.err_events;
-	can_fill_status(&errors, events, status);
+	/* A subscribed ISR owns the acknowledgement, even after a diagnostic poll. */
+	if (!dev.on_err && errors.busOffInt)
+		mask = FLEXCANDRV_ESR_STATUS_BOFFINT_MASK;
+	can_record_errors(&errors, mask);
+	observed = can_err_events(&errors);
+	dev.err_events |= observed;
+	/* Reading ESR1 clears protocol-error details, not their interrupt request. */
+	if (errors.errInt && observed != 0U) {
+		if (dev.on_err != NULL)
+			dev.err_notify_pending = true;
+	}
+	can_fill_status(&errors, dev.err_events, status);
 	__set_PRIMASK(irq_mask);
 	return 0;
 }
@@ -541,28 +588,25 @@ static void can_err_isr(void)
 	uint32_t irq_mask;
 	uint32_t clear_mask;
 	uint16_t new_events;
-	uint16_t events;
+	can_err_handler_t notify = NULL;
 
 	memset(&errors, 0, sizeof(errors));
-	FlexCanDrv_GetErrorStatusFlag(dev.drv, &errors);
-	new_events = can_err_events(&errors);
-
 	irq_mask = __get_PRIMASK();
 	__disable_irq();
+	FlexCanDrv_GetErrorStatusFlag(dev.drv, &errors);
+	new_events = can_err_events(&errors);
+	clear_mask = can_error_ack_mask(&errors);
+	can_record_errors(&errors, clear_mask);
 	dev.err_events |= new_events;
-	events = dev.err_events;
-	if (new_events != 0)
-		can_fill_status(&errors, events, &status);
+	if (new_events != 0U || dev.err_notify_pending)
+		notify = dev.on_err;
+	dev.err_notify_pending = false;
+	if (notify)
+		can_fill_status(&errors, dev.err_events, &status);
 	__set_PRIMASK(irq_mask);
 
-	/* 总线离线时只清离线中断标志，其余情况按 SDK 示例清错误标志。 */
-	clear_mask = FLEXCANDRV_ERR_STATUS_MASK_ALL;
-	if (errors.fltConfSts == FLEXCANDRV_FLTCONFSTS_BUSOFF)
-		clear_mask = FLEXCANDRV_ESR_STATUS_BOFFINT_MASK;
-	FlexCanDrv_ClearErrStatusFlag(dev.drv, clear_mask);
-
-	if (dev.on_err && new_events != 0)
-		dev.on_err(dev.bus, &status);
+	if (notify != NULL)
+		notify(dev.bus, &status);
 }
 
 static void can_set_rx_irq(void)
@@ -623,7 +667,12 @@ static int handle_ioctl(int cmd, va_list args)
 			can_err_handler_t handler = va_arg(args, can_err_handler_t);
 			if (handler && !dev.rx_count)
 				return -1;
+			uint32_t irq_mask = __get_PRIMASK();
+			__disable_irq();
+			if (dev.on_err != handler)
+				dev.err_notify_pending = false;
 			dev.on_err = handler;
+			__set_PRIMASK(irq_mask);
 			if (dev.on_err) {
 				NVIC_ClearPendingIRQ(dev.irq_ored);
 				NVIC_ClearPendingIRQ(dev.irq_err);
@@ -637,13 +686,21 @@ static int handle_ioctl(int cmd, va_list args)
 			return 0;
 		}
 
-	case CAN_IOCTL_CLEAR_ERR:
-		/* An unpublished controller may not even have a peripheral clock. */
-		if (!dev.rx_count)
-			return -1;
-		dev.err_events = 0;
-		FlexCanDrv_ClearErrStatusFlag(dev.drv, FLEXCANDRV_ERR_STATUS_MASK_ALL);
-		return 0;
+	case CAN_IOCTL_CLEAR_ERR: {
+			FlexCanDrv_ErrStatusType errors = {0};
+			uint32_t irq_mask;
+
+			if (!dev.rx_count)
+				return -1;
+			irq_mask = __get_PRIMASK();
+			__disable_irq();
+			FlexCanDrv_GetErrorStatusFlag(dev.drv, &errors);
+			can_record_errors(&errors, can_error_ack_mask(&errors));
+			dev.err_events = 0;
+			dev.err_notify_pending = false;
+			__set_PRIMASK(irq_mask);
+			return 0;
+		}
 
 	default:
 		return -1;

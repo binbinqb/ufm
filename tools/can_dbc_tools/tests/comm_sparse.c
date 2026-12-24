@@ -34,8 +34,14 @@ static int send0(const can_msg_t *msg)
     return CAN_SEND_ERROR;
 }
 
-const can_bus_t can0 = {.ioctl=install, .send=send0};
-const can_bus_t can3 = {.ioctl=install, .send=send3};
+static int status(can_status_t *out)
+{
+    *out = (can_status_t){.state=CAN_NODE_ERROR_ACTIVE, .bus_off_generation=0U};
+    return 0;
+}
+
+const can_bus_t can0 = {.ioctl=install, .send=send0, .status=status};
+const can_bus_t can3 = {.ioctl=install, .send=send3, .status=status};
 canif_channel_t comm_ports[] = {
     {.bus=&can3, .channel=3},
     {.bus=&can0, .channel=0}

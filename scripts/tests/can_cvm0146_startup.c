@@ -44,7 +44,7 @@ static unsigned port, enabled_mask, enable_calls, pending_clears;
 static unsigned status_reads, error_clears, configure_calls, clock_calls;
 static unsigned rx_calls, error_calls;
 static bool clock_ok, bus_off, ack_error, pending_rx, owned;
-static bool abort_fails;
+static bool abort_fails, error_interrupt;
 
 static void require(bool condition, const char *why)
 {
@@ -82,6 +82,8 @@ void FlexCanDrv_GetErrorStatusFlag(FlexCanDrvType *drv, FlexCanDrv_ErrStatusType
     require(drv == devices[port], "wrong status source");
     memset(status, 0, sizeof(*status));
     status->ackErr = ack_error;
+    status->errInt = error_interrupt;
+    ack_error = false; /* Reading ESR1 clears ACKERR, not ERRINT. */
     if (bus_off)
         status->fltConfSts = FLEXCANDRV_FLTCONFSTS_BUSOFF;
     ++status_reads;
@@ -89,7 +91,8 @@ void FlexCanDrv_GetErrorStatusFlag(FlexCanDrvType *drv, FlexCanDrv_ErrStatusType
 void FlexCanDrv_ClearErrStatusFlag(FlexCanDrvType *drv, uint32_t mask)
 {
     require(drv == devices[port] && mask != 0U, "wrong clear operation");
-    ack_error = false;
+    require(mask == FLEXCANDRV_ESR_STATUS_ERRINT_MASK, "unexpected W1C mask");
+    error_interrupt = false;
     ++error_clears;
 }
 uint8_t FlexCanDrv_GetMsgObjFlag(FlexCanDrvType *drv, uint8_t mb)
@@ -239,13 +242,15 @@ static void run_case(const char *name)
         pending_rx = true;
         rx_irq[port]();
         ack_error = true;
+        error_interrupt = true;
         error_irq[port]();
         require(rx_calls == 1 && error_calls == 1, "callbacks not delivered");
         require(status_reads == 2, "error ISR sampled ESR1 more than once");
-        require(bus->ioctl(CAN_IOCTL_CLEAR_ERR) == 0 && error_clears == 2, "clear not issued");
+        require(bus->ioctl(CAN_IOCTL_CLEAR_ERR) == 0 && error_clears == 1, "empty snapshot must not issue W1C");
+        require(status_reads == 3, "explicit clear must sample ESR1 once");
         can_status_t status;
         require(bus->status(&status) == 0 && status.events == 0, "clear did not reset latch");
-        require(status_reads == 3, "status poll sampled ESR1 more than once");
+        require(status_reads == 4, "status poll sampled ESR1 more than once");
     } else if (!strcmp(name, "cold-rx")) {
         require(bus->ioctl(CAN_IOCTL_ISR_RX0, rx_notify) != 0, "accepted cold RX");
     } else if (!strcmp(name, "cold-err")) {

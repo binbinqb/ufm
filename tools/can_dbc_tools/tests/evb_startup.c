@@ -198,6 +198,7 @@ static int send_frame(const can_msg_t *msg)
 static int status(can_status_t *s)
 {
     ++polls;
+    s->bus_off_generation = 0;
     s->state = CAN_NODE_ERROR_ACTIVE;
     if (strcmp(scenario, "normal") == 0 && now == 7)
         s->state = CAN_NODE_BUS_OFF;

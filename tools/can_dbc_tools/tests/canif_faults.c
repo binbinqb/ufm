@@ -67,12 +67,14 @@ static int read0(can_status_t *s)
 {
     if (status_failed)
         return -1;
+    s->bus_off_generation = 0;
     s->state = state;
     return 0;
 }
 
 static int read3(can_status_t *s)
 {
+    s->bus_off_generation = 0;
     s->state = CAN_NODE_ERROR_ACTIVE;
     return 0;
 }

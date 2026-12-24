@@ -15,14 +15,14 @@
 RX：isr 写 head，前台读 tail，满丢新；TX：仅前台，追加/设置 latest 替换/查看/释放/清空
 —— 对外 API（产品 / comm.c 调用）——
 
-canif_init(ch,n,routes,r) → 校验端口/路由 → can_rx_init、can_tx_init、清队列统计 → 装 ISR_RX0 回调 → 失败则撤销已装回调
+canif_init(ch,n,routes,r) → 校验端口/路由 → can_rx_init、can_tx_init、清队列统计 → 装 ISR_RX0 回调（失败则撤销）→ 成功后读取各口断链代际基线
 canif_find(bus)           → find_port(bus, 0)          按驱动对象查通道（诊断判离线用）
 canif_send(ch,msg)        → queue_tx(ch,msg,false) → can_tx_push
 canif_send_latest(ch,msg) → queue_tx(ch,msg,true)  → can_tx_push_latest，可原地更新周期帧
 canif_rx_fence_arm(ch,f)  → find_port → can_rx_position 记 first_new → armed=true
-canif_status_run()        → 逐端口 bus->status → 置 bus_off/status_error → 离线则 can_tx_clear
+canif_status_run()        → 逐端口 bus->status → 置 bus_off/status_error → 离线、状态读失败或断链代际变化时清软件 TX
 canif_rx_run()            → 逐端口 dispatch
-canif_tx_run()            → 逐端口 can_tx_peek → bus->send → observe_busy → 释放/通知
+canif_tx_run()            → 非空端口先同步一次状态 → can_tx_peek → bus->send → observe_busy → 释放/通知
 
 —— 内部支撑 ——
 
@@ -166,6 +166,9 @@ int canif_init(canif_channel_t *channels, unsigned count,
 		port->tx_errors = 0;
 		port->received = 0;
 		port->rx_drop = 0;
+#if CONFIG_CPU_CVM0146 == 1
+		port->bus_off_generation = 0;
+#endif
 		port->bus_off = false;
 		port->status_error = false;
 	}
@@ -191,6 +194,8 @@ int canif_init(canif_channel_t *channels, unsigned count,
 			return -1;
 		}
 	}
+	/* All queues are empty: establish the generation before admitting the first frame. */
+	canif_status_run();
 	return 0;
 }
 
@@ -329,22 +334,37 @@ static void observe_busy(canif_channel_t *port, bool busy)
 	port->tx_busy = busy;
 }
 
+#if CONFIG_CPU_CVM0146 == 1
+/**
+ * @brief Invalidate pending software TX on an unreadable, offline or newly recovered port.
+ * @param port Foreground channel; hardware-owned mailboxes are outside this queue.
+ */
+static void sync_tx_status(canif_channel_t *port)
+{
+	can_status_t status;
+	bool discard = true;
+
+	port->status_error = true;
+	if (port->bus->status != NULL) {
+		if (port->bus->status(&status) == 0) {
+			port->status_error = false;
+			port->bus_off = status.state >= CAN_NODE_BUS_OFF;
+			discard = port->bus_off || status.bus_off_generation != port->bus_off_generation;
+			port->bus_off_generation = status.bus_off_generation;
+		}
+	}
+	if (discard) {
+		observe_busy(port, false);
+		port->tx_drop += can_tx_clear(&port->tx_buf);
+	}
+}
+#endif
+
 void canif_status_run(void)
 {
 #if CONFIG_CPU_CVM0146 == 1
-	for (unsigned i = 0; i < port_count; ++i) {
-		canif_channel_t *port = &ports[i];
-		can_status_t status;
-		port->status_error = !port->bus->status || port->bus->status(&status) != 0;
-		if (!port->status_error)
-			port->bus_off = status.state >= CAN_NODE_BUS_OFF;
-
-		/* 状态未知或已离线，恢复后不能补发之前的控制请求。 */
-		if (port->bus_off || port->status_error) {
-			observe_busy(port, false);
-			port->tx_drop += can_tx_clear(&port->tx_buf);
-		}
-	}
+	for (unsigned i = 0; i < port_count; ++i)
+		sync_tx_status(&ports[i]);
 #endif
 }
 
@@ -365,6 +385,11 @@ void canif_tx_run(void)
 {
 	for (unsigned i = 0; i < port_count; ++i) {
 		canif_channel_t *port = &ports[i];
+#if CONFIG_CPU_CVM0146 == 1
+		if (can_tx_count(&port->tx_buf) == 0U)
+			continue;
+		sync_tx_status(port);
+#endif
 		for (;;) {
 			if (port->bus_off || port->status_error)
 				break;

@@ -29,6 +29,7 @@ static struct {
     FlexCanDrvType *drv;
     uint8_t rx_count, tx_count, tx_base;
     uint16_t err_events;
+    bool bus_off_reported, err_notify_pending;
     can_rx_handler_t on_rx;
     can_err_handler_t on_err;
 } dev = {.drv = &hw};

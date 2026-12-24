@@ -103,6 +103,7 @@ typedef struct {
 	uint8_t tec;            /* transmit error counter */
 	uint8_t rec;            /* receive error counter */
 	uint16_t events;        /* latched CAN_ERR_* bits */
+	uint32_t bus_off_generation; /**< Observed Bus-Off batches modulo 2^32, independent of CLEAR_ERR. */
 } can_status_t;
 #endif
 

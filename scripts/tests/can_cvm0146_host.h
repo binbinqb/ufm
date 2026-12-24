@@ -61,9 +61,18 @@ void NVIC_SetPriority(IRQn_Type irq, unsigned priority);
 #define FlexCanReg_GetMsgBufferStartAddr(reg) ((uintptr_t)&(reg)->MSGBUF[0])
 
 #define __weak
+#ifdef HOST_IRQ_MODEL
+uint32_t host_irq_get(void);
+void host_irq_disable(void);
+void host_irq_restore(uint32_t mask);
+#define __get_PRIMASK() host_irq_get()
+#define __disable_irq() host_irq_disable()
+#define __set_PRIMASK(mask) host_irq_restore(mask)
+#else
 #define __get_PRIMASK() 0U
 #define __disable_irq() ((void)0)
 #define __set_PRIMASK(mask) ((void)(mask))
+#endif
 #define sys_verify(x) do { if (!(x)) goto error; } while (0)
 #if CONFIG_DEBUG == 1
 #define sys_assert(x) assert(x)
