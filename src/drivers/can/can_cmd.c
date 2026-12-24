@@ -15,37 +15,50 @@
 #include "canif.h"
 #endif
 
-//print to console if str is NULL
+/**
+ * @brief Format one Classic CAN frame, or print it with a timestamp.
+ * @param[out] dst A 64-byte destination, or NULL to print to the console.
+ * @param[in]  msg Classic frame; invalid input leaves an empty destination.
+ */
 void can_msg_print(char *dst, const can_msg_t *msg)
 {
-	char asc[9];
-	char *line = dst ? dst : sys_malloc(64);
-	sys_assert(line != NULL);
-	const char *s_ide = msg->ide ? "X" : "S";
-	const char *s_rtr = msg->rtr ? "R" : " ";
-	int ofs = sprintf(line, "0x%08X %s%s", msg->id, s_ide, s_rtr);
-	for(int i = 0; i < 9; i ++) {
-		if(i < msg->dlc) {
-			int chr = msg->data[i];
-			chr &= 0xFF;
-			ofs += sprintf(line + ofs, " %02X", chr);
-			asc[i] = (chr > 0x1f && chr < 0x7f)? chr : '.';
-		}
-		else {
-			ofs += sprintf(line + ofs, "   ");
-			asc[i] = 0;
+	char local[64];
+	char asc[9] = {0};
+	char *line = dst;
+	char ide = 'S';
+	char rtr = ' ';
+
+	if (dst == NULL)
+		line = local;
+	line[0] = '\0';
+	if (msg == NULL || msg->dlc > 8U)
+		return;
+
+	if (msg->ide)
+		ide = 'X';
+	if (msg->rtr)
+		rtr = 'R';
+	int offset = sprintf(line, "0x%08X %c%c", msg->id, ide, rtr);
+	/* Preserve the existing nine-column display, including the separator. */
+	for (unsigned i = 0; i < 9U; ++i) {
+		if (i < msg->dlc) {
+			unsigned ch = msg->data[i];
+			offset += sprintf(line + offset, " %02X", ch);
+			asc[i] = '.';
+			if (ch > 0x1FU && ch < 0x7FU)
+				asc[i] = (char)ch;
+		} else {
+			offset += sprintf(line + offset, "   ");
 		}
 	}
-
-	sprintf(line + ofs, "%s", asc);
-	if(dst == NULL) {
+	sprintf(line + offset, "%s", asc);
+	if (dst == NULL) {
 #if CONFIG_CPU_CVM0146 == 1
 		const uint32_t printed_ms = time_now_ms();
 #else
 		const time_t printed_ms = time_get(0);
 #endif
 		printf("%08.3f: %s\n", printed_ms / 1000.0, line);
-		sys_free(line);
 	}
 }
 

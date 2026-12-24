@@ -10,7 +10,11 @@ HERE = Path(__file__).resolve().parent
 SRC = HERE.parents[1] / "src"
 SDK = SRC / "cpu/cvm0146/sdk"
 CASES = ("cold-rx", "cold-err", "cold-clear", "cold-remove", "regs", "flush", "ready",
-         "failed-reinit", "shell-fail", "shell-ready", "shell-busoff", "shell-owned")
+         "failed-reinit", "shell-fail", "shell-ready", "shell-busoff", "shell-owned",
+         "own-cold-flush", "own-shell-recv", "own-shell-filt", "own-rx-poll",
+         "own-rx-flush", "own-tx-idle", "own-tx-code9", "own-tx-code4",
+         "own-tx-code15", "own-tx-abort-idle", "own-format", "own-format-invalid",
+         "own-format-console")
 
 
 def build(directory, debug, busoff=False, baseline=None):
@@ -33,6 +37,8 @@ def build(directory, debug, busoff=False, baseline=None):
            f"-DCONFIG_DEBUG={debug}"]
     if busoff:
         cmd.append("-DHOST_IRQ_MODEL")
+    if not busoff:
+        cmd.append("-DHOST_STARTUP_ALLOC")
     if baseline is not None:
         cmd.append("-DHOST_BASELINE")
     for path in includes:

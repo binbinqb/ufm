@@ -79,8 +79,15 @@ void host_irq_restore(uint32_t mask);
 #else
 #define sys_assert(x) ((void)0)
 #endif
+#ifdef HOST_STARTUP_ALLOC
+void *host_malloc(size_t size);
+void host_free(void *ptr);
+#define sys_malloc host_malloc
+#define sys_free host_free
+#else
 #define sys_malloc malloc
 #define sys_free free
+#endif
 #define DECLARE_CMD(name) const cmd_t name
 extern char sys_line[256];
 uint32_t time_now_ms(void);

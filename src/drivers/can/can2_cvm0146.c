@@ -76,18 +76,21 @@ static int can_unfreeze(void)
 	return -1;
 }
 
-static void can_flush_rx(void)
+/** @brief Clear receive flags only when the foreground owns RX. */
+static int can_flush_rx(void)
 {
-	for (int i = 0; i < dev.rx_count; ++i) {
+	if (!dev.rx_count || dev.on_rx != NULL)
+		return -1;
+	for (int i = 0; i < dev.rx_count; ++i)
 		FlexCanDrv_ClearMsgObjFlag(dev.drv, (uint8_t)i);
-	}
+	return 0;
 }
 
 static int can_flush_tx(int slot)
 {
 	int failed = 0;
 
-	if (!dev.tx_count)
+	if (!dev.tx_count || slot >= dev.tx_count)
 		return -1;
 	for (int i = 0; i < dev.tx_count; ++i) {
 		if ((slot >= 0) && (slot != i))
@@ -106,11 +109,15 @@ static int can_flush_tx(int slot)
 					((uint32_t)CVM_MB_CS_CODE_TX_INACTIVE << MESSAGE_BUFFER_CS_CODE_SHIFT);
 				code = CVM_MB_CS_CODE(words[0]);
 			}
-			if ((code != CVM_MB_CS_CODE_INACTIVE) && (code != CVM_MB_CS_CODE_TX_INACTIVE))
-				failed = 1;
 		}
+		/* All selected slots must actually be reusable, including those
+		 * that were not in a cancellable state at entry. */
+		if (code != CVM_MB_CS_CODE_INACTIVE && code != CVM_MB_CS_CODE_TX_INACTIVE)
+			failed = 1;
 	}
-	return failed ? -1 : 0;
+	if (failed)
+		return -1;
+	return 0;
 }
 
 static void can_init(const can_cfg_t *cfg)
@@ -343,6 +350,18 @@ static int can_recv(can_msg_t *msg)
 	return -1;
 }
 
+/**
+ * @brief Poll one RX frame only when no receive callback owns the mailboxes.
+ * @param[out] msg Frame destination; unchanged on failure.
+ * @return 0 on reception, -1 if unavailable, empty or callback-owned.
+ */
+static int can_poll_recv(can_msg_t *msg)
+{
+	if (!dev.rx_count || dev.on_rx != NULL)
+		return -1;
+	return can_recv(msg);
+}
+
 /* A failed filter change can leave the controller frozen: stop publishing
  * this port as ready and drop its callbacks until can_init() succeeds again. */
 static void can_mark_unavailable(void)
@@ -364,6 +383,9 @@ static int can_filter(const can_filter_t *filter, int count)
 {
 	static const can_filter_t filter_rx_all = { .cid = 0, .msk = 0 };
 
+	/* A callback owns RX until explicitly unregistered. */
+	if (!dev.rx_count || dev.on_rx != NULL)
+		return -1;
 	if (count < 0)
 		return -1;
 	if (filter == NULL) {
@@ -599,8 +621,7 @@ static int handle_ioctl(int cmd, va_list args)
 
 	case CAN_IOCTL_FLUSH_RX:
 	case CAN_IOCTL_FLUSH_RX0:
-		can_flush_rx();
-		return 0;
+		return can_flush_rx();
 
 	case CAN_IOCTL_TX0:
 	case CAN_IOCTL_TX1:
@@ -611,7 +632,7 @@ static int handle_ioctl(int cmd, va_list args)
 
 	case CAN_IOCTL_RX0: {
 			can_msg_t *msg = va_arg(args, can_msg_t *);
-			return can_recv(msg);
+			return can_poll_recv(msg);
 		}
 
 	case CAN_IOCTL_FILT_RX0: {
@@ -700,7 +721,7 @@ static int can_ioctl(int cmd, ...)
 const can_bus_t can2 = {
 	.init = can_init,
 	.send = can_send,
-	.recv = can_recv,
+	.recv = can_poll_recv,
 	.filt = can_filter,
 	.ioctl = can_ioctl,
 	.regs = CAN2,

@@ -45,6 +45,9 @@ static unsigned status_reads, error_clears, configure_calls, clock_calls;
 static unsigned rx_calls, error_calls;
 static bool clock_ok, bus_off, ack_error, pending_rx, owned;
 static bool abort_fails, error_interrupt;
+static bool nested_irq, malloc_fails;
+static unsigned rx_flag_reads, rx_clears, rx_gets, filter_calls, abort_calls, alloc_calls;
+static unsigned abort_result_code = 9U;
 
 static void require(bool condition, const char *why)
 {
@@ -98,16 +101,25 @@ void FlexCanDrv_ClearErrStatusFlag(FlexCanDrvType *drv, uint32_t mask)
 uint8_t FlexCanDrv_GetMsgObjFlag(FlexCanDrvType *drv, uint8_t mb)
 {
     require(drv == devices[port], "wrong mailbox source");
-    return mb == 0 && pending_rx;
+    bool sampled = mb == 0 && pending_rx;
+    ++rx_flag_reads;
+    if (sampled && nested_irq) {
+        nested_irq = false;
+        rx_irq[port]();
+    }
+    return sampled;
 }
 void FlexCanDrv_ClearMsgObjFlag(FlexCanDrvType *drv, uint8_t mb)
 {
-    require(drv == devices[port] && mb == 0, "wrong receive mailbox");
-    pending_rx = false;
+    require(drv == devices[port] && mb < 16U, "wrong receive mailbox");
+    ++rx_clears;
+    if (mb == 0)
+        pending_rx = false;
 }
 void FlexCanDrv_GetRxMsg(FlexCanDrvType *drv, FlexCanDrv_MsgObjType *frame)
 {
     require(drv == devices[port] && frame->msgBufId == 0, "wrong receive buffer");
+    ++rx_gets;
     frame->msgId = 0x123;
     frame->dlc = 1;
     frame->data[0] = 0x42;
@@ -115,7 +127,7 @@ void FlexCanDrv_GetRxMsg(FlexCanDrvType *drv, FlexCanDrv_MsgObjType *frame)
 
 /* These paths are deliberately outside this test; an accidental call is an error. */
 void FlexCanDrv_CfgMsgObj(FlexCanDrvType *d, const FlexCanDrv_MsgCfgType *c, uint8_t mb)
-{ (void)d; (void)c; (void)mb; abort(); }
+{ require(d == devices[port] && c != NULL && mb < 16U, "wrong filter mailbox"); ++filter_calls; }
 void FlexCanDrv_SetTxMsg(FlexCanDrvType *d, FlexCanDrv_MsgObjType *f)
 { (void)d; (void)f; abort(); }
 uint8_t FlexCanDrv_AbortPendingTxMsg(FlexCanDrvType *d, FlexCanDrv_MsgObjType *f)
@@ -124,9 +136,10 @@ uint8_t FlexCanDrv_AbortPendingTxMsg(FlexCanDrvType *d, FlexCanDrv_MsgObjType *f
 
     require(d == devices[port] && f->msgBufId >= 16U, "wrong abort mailbox");
     word = &host_regs[port].MSGBUF[4U * f->msgBufId];
+    ++abort_calls;
     if (abort_fails)
         return 0xFFU;
-    *word = (*word & ~(0xFU << 24)) | (0x9U << 24);
+    *word = (*word & ~(0xFU << 24)) | (abort_result_code << 24);
     return 1;
 }
 canif_channel_t *canif_find(const can_bus_t *bus)
@@ -138,8 +151,16 @@ canif_channel_t *canif_find(const can_bus_t *bus)
 }
 canif_tx_result_t canif_send(unsigned ch, const can_msg_t *msg) { (void)ch; (void)msg; abort(); }
 int xtoi(const char *s, int *v) { (void)s; (void)v; abort(); }
-int cmd_is_repeated(void) { abort(); }
-uint32_t time_now_ms(void) { abort(); }
+int cmd_is_repeated(void) { return 0; }
+uint32_t time_now_ms(void) { return 0; }
+void *host_malloc(size_t size)
+{
+    ++alloc_calls;
+    if (malloc_fails)
+        return NULL;
+    return malloc(size);
+}
+void host_free(void *ptr) { free(ptr); }
 int in_list_str(const char *key, const char *const names[], int count)
 {
     for (int i = 0; i < count; ++i) {
@@ -164,6 +185,113 @@ static void check_status(bool ready)
     can_status_t status;
     int rc = buses[port]->status(&status);
     require((rc == 0) == ready, "unexpected status result");
+}
+
+static void check_ownership(const char *name)
+{
+    const can_cfg_t cfg = CAN_CFG_DEF;
+    const can_bus_t *bus = buses[port];
+    char port_name[] = {(char)('0' + port), 0};
+    char *select_bus[] = {"can", "bus", port_name};
+    char *irq_on[] = {"can", "irq", "on"};
+    char *irq_off[] = {"can", "irq", "off"};
+    char *recv[] = {"can", "recv"};
+    char *filt[] = {"can", "filt"};
+    can_msg_t msg = {.id = 0x123};
+
+    if (!strcmp(name, "own-cold-flush")) {
+        require(bus->ioctl(CAN_IOCTL_FLUSH_RX0) != 0, "cold RX0 flush succeeded");
+        require(bus->ioctl(CAN_IOCTL_FLUSH_RX) != 0, "cold RX flush succeeded");
+        require(!rx_clears, "cold touched RX");
+        return;
+    }
+    if (!strncmp(name, "own-format", 10)) {
+        char line[64];
+        memset(line, 0x5A, sizeof(line));
+        msg.dlc = 8U;
+        for (unsigned i = 0; i < 8; ++i)
+            msg.data[i] = (uint8_t)('A' + i);
+        if (!strcmp(name, "own-format-invalid")) {
+            msg.dlc = 9;
+            can_msg_print(line, &msg);
+            require(line[0] == '\0', "invalid DLC did not produce empty output");
+        } else if (!strcmp(name, "own-format-console")) {
+            malloc_fails = true;
+            can_msg_print(NULL, &msg);
+            require(!alloc_calls, "printing allocated memory");
+        } else {
+            can_msg_print(line, &msg);
+            require(strstr(line, "41 42 43 44 45 46 47 48") != NULL, "eight data bytes not printed");
+            require(strstr(line, "ABCDEFGH") != NULL, "ASCII display missing");
+            msg.dlc = 0;
+            can_msg_print(line, &msg);
+            require(strstr(line, "0x00000123") != NULL, "zero DLC header missing");
+            require(strstr(line, "41") == NULL, "zero DLC printed old payload");
+        }
+        return;
+    }
+
+    clock_ok = true;
+    bus->init(&cfg);
+    if (!strncmp(name, "own-tx-", 7)) {
+        volatile uint32_t *word = &host_regs[port].MSGBUF[4U * 16U];
+        if (!strcmp(name, "own-tx-idle")) {
+            *word = 0;
+            require(bus->ioctl(CAN_IOCTL_FLUSH_TX0) == 0, "inactive 0 rejected");
+            *word = 8U << 24;
+            require(bus->ioctl(CAN_IOCTL_FLUSH_TX0) == 0, "inactive 8 rejected");
+            require(!abort_calls, "idle initiated abort");
+        } else if (!strcmp(name, "own-tx-abort-idle")) {
+            abort_result_code = 0;
+            *word = 0xCU << 24;
+            require(bus->ioctl(CAN_IOCTL_FLUSH_TX0) == 0 && *word == 0, "abort result 0 rejected");
+            abort_result_code = 8;
+            *word = 0xEU << 24;
+            require(bus->ioctl(CAN_IOCTL_FLUSH_TX0) == 0 && *word == 8U << 24, "abort result 8 rejected");
+            require(abort_calls == 2U, "abort requests missing");
+        } else {
+            unsigned code = (unsigned)atoi(name + 11);
+            *word = code << 24;
+            require(bus->ioctl(CAN_IOCTL_FLUSH_TX0) != 0, "unproven TX code accepted");
+            require(*word == code << 24 && !abort_calls, "invalid mailbox changed");
+        }
+        return;
+    }
+
+    cmd_can.func(3, select_bus);
+    cmd_can.func(3, irq_on);
+    if (!strcmp(name, "own-shell-recv")) {
+        pending_rx = true;
+        nested_irq = true;
+        cmd_can.func(2, recv);
+        require(!rx_flag_reads && !rx_gets, "owned shell poll read mailbox");
+        nested_irq = false;
+        rx_irq[port]();
+        require(rx_gets == 1U && !pending_rx, "owner ISR missed frame");
+    } else if (!strcmp(name, "own-shell-filt")) {
+        cmd_can.func(2, filt);
+        require(!rx_clears && !filter_calls, "owned shell filter touched mailbox");
+        cmd_can.func(3, irq_off);
+        cmd_can.func(2, filt);
+        require(rx_clears == 16U && filter_calls == 1U, "unowned filter failed");
+    } else if (!strcmp(name, "own-rx-flush")) {
+        require(bus->ioctl(CAN_IOCTL_FLUSH_RX0) != 0, "owned RX0 flush accepted");
+        require(bus->ioctl(CAN_IOCTL_FLUSH_RX) != 0, "owned RX flush accepted");
+        require(!rx_clears, "owned flush touched mailbox");
+        cmd_can.func(3, irq_off);
+        require(bus->ioctl(CAN_IOCTL_FLUSH_RX0) == 0, "unowned RX0 flush rejected");
+        require(bus->ioctl(CAN_IOCTL_FLUSH_RX) == 0, "unowned RX flush rejected");
+        require(rx_clears == 32U, "unowned RX flush missing clear");
+    } else if (!strcmp(name, "own-rx-poll")) {
+        require(bus->recv(&msg) != 0, "owned direct poll accepted");
+        require(bus->ioctl(CAN_IOCTL_RX0, &msg) != 0, "owned ioctl poll accepted");
+        require(!rx_flag_reads, "owned direct poll sampled mailbox");
+        cmd_can.func(3, irq_off);
+        pending_rx = true;
+        require(bus->recv(&msg) == 0 && msg.data[0] == 0x42, "unowned poll failed");
+    } else {
+        require(false, "unknown ownership scenario");
+    }
 }
 
 static void run_case(const char *name)
@@ -277,6 +405,9 @@ int main(int argc, char **argv)
     port = (unsigned)atoi(argv[1]);
     devices[port]->flexCanReg = &host_regs[port];
     devices[port]->initHwPar.canRamNum = 1;
-    run_case(argv[2]);
+    if (!strncmp(argv[2], "own-", 4))
+        check_ownership(argv[2]);
+    else
+        run_case(argv[2]);
     return 0;
 }
