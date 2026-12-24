@@ -46,15 +46,29 @@ extern uint32_t mask;
         with tempfile.TemporaryDirectory() as folder:
             tmp = Path(folder)
             (tmp / "ulp").mkdir()
-            for name in ("sys", "gpio", "adc", "can"):
+            for name in ("sys", "adc", "can"):
                 (tmp / "ulp" / (name + ".h")).touch()
-            exe = tmp / "board.exe"
-            subprocess.run([
-                "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
-                "-I", str(tmp), "-I", "src/boards/cvm0146_evb",
-                "scripts/tests/evb_board_status.c", "-o", str(exe),
-            ], cwd=ROOT, check=True)
-            subprocess.run([exe], cwd=tmp, check=True, timeout=5)
+            (tmp / "ulp" / "gpio.h").write_text(
+                "#pragma once\n"
+                "#define GPIO_NONE (-1)\n"
+                "int gpio_cfg_h(int gpio);\n"
+                "int gpio_set_h(int gpio, int high);\n",
+                encoding="ascii",
+            )
+            for count in (0, 1, 4):
+                with self.subTest(compiled_ports=count):
+                    exe = tmp / f"board{count}.exe"
+                    sources = ["scripts/tests/evb_board_status.c"]
+                    if count > 0:
+                        sources += ["src/drivers/can_trcv/can_trcv_tja1042.c"]
+                    subprocess.run([
+                        "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+                        f"-DTEST_CAN_COUNT={count}", "-I", str(tmp),
+                        "-I", "src/include",
+                        "-I", "src/boards/cvm0146_evb", *sources,
+                        "-o", str(exe),
+                    ], cwd=ROOT, check=True)
+                    subprocess.run([exe], cwd=tmp, check=True, timeout=5)
 
     def test_monitor_records(self):
         with tempfile.TemporaryDirectory() as folder:

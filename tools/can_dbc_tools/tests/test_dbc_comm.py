@@ -404,7 +404,7 @@ uint32_t time_now_ms(void);
 """)
             exe = Path(tmp) / "queue.exe"
             subprocess.run(["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
-                            "-I", tmp, "-I", directory.parents[1] / "include", "-I", directory, directory / "canif.c",
+                            "-I", tmp, "-I", directory.parents[1] / "include", "-I", directory, directory / "canif.c", directory / "can_buf_rx.c", directory / "can_buf_tx.c",
                             "-x", "c", "-", "-o", exe], check=True, text=True, input=r"""
 #include <assert.h>
 #include <stdarg.h>
@@ -462,7 +462,7 @@ int main(void)
     assert(canif_init(&port, 1, routes, sizeof(routes)/sizeof(routes[0])) == 0);
     assert(canif_send(1, &msg) == CANIF_TX_INVALID);
     port.bus_off = 1;
-    assert(canif_send(0, &msg) == CANIF_TX_OFFLINE && !port.pending);
+    assert(canif_send(0, &msg) == CANIF_TX_OFFLINE && can_tx_count(&port.tx_buf) == 0);
     port.bus_off = 0;
     assert(canif_send(0, &msg) == CANIF_TX_ACCEPTED);
     assert(canif_send(0, &msg) == CANIF_TX_BUSY && port.tx_drop == 2);
@@ -477,28 +477,28 @@ int main(void)
     canif_rx_run();
     assert(calls == 2 && sent == 0);
     canif_tx_run();
-    assert(sent == 1 && !port.pending);
+    assert(sent == 1 && can_tx_count(&port.tx_buf) == 0);
 
     /* The software queue retains only the latest periodic payload. */
     msg.id = 1;
     msg.data[0] = 10;
     assert(canif_send_latest(0, &msg) == CANIF_TX_ACCEPTED);
     msg.data[0] = 11;
-    assert(canif_send_latest(0, &msg) == CANIF_TX_ACCEPTED && port.pending == 1);
+    assert(canif_send_latest(0, &msg) == CANIF_TX_ACCEPTED && can_tx_count(&port.tx_buf) == 1);
     msg.ide = 1;
     assert(canif_send_latest(0, &msg) == CANIF_TX_BUSY);
     msg.ide = 0;
     assert(canif_send(0, &msg) == CANIF_TX_BUSY);
     canif_tx_run();
-    assert(sent == 2 && last_value == 11 && !port.pending);
+    assert(sent == 2 && last_value == 11 && can_tx_count(&port.tx_buf) == 0);
 
     /* The latest-state path cannot replace an ordinary FIFO frame. */
     msg.data[0] = 20;
     assert(canif_send(0, &msg) == CANIF_TX_ACCEPTED);
     msg.data[0] = 21;
-    assert(canif_send_latest(0, &msg) == CANIF_TX_BUSY && port.pending == 1);
+    assert(canif_send_latest(0, &msg) == CANIF_TX_BUSY && can_tx_count(&port.tx_buf) == 1);
     canif_tx_run();
-    assert(sent == 3 && last_value == 20 && !port.pending);
+    assert(sent == 3 && last_value == 20 && can_tx_count(&port.tx_buf) == 0);
 
     /* Starting at ring index 2, both queued frames predate the fence. */
     msg.id = 0x100;
@@ -506,8 +506,8 @@ int main(void)
     irq(&bus, &msg);
     msg.id = 0x7e0;
     irq(&bus, &msg);
-    assert(port.head < port.tail);
     assert(canif_rx_fence_arm(0, &fence));
+    assert(fence.first_new == 1U); /* The two older frames occupy physical slots 2 and 0. */
     canif_rx_run();
     assert(dbc_rx == 0 && uds_rx == 1 && fence.armed);
 

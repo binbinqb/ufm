@@ -58,7 +58,7 @@ uint32_t time_now_ms(void);
                 "-I", root, "-I", SRC / "include", "-I", tasks,
                 "-I", canif, "-I", dbc, "-I", isotp, "-I", uds / "user",
                 "-I", gen, "-I", gen / "rte",
-                FIXTURE / "product_b.c", tasks / "comm.c", canif / "canif.c",
+                FIXTURE / "product_b.c", tasks / "comm.c", canif / "canif.c", canif / "can_buf_rx.c", canif / "can_buf_tx.c",
                 dbc / "dbc_comm.c", dbc / "dbc_rx.c", dbc / "dbc_tx.c",
                 isotp / "isotp.c", uds / "stack/uds.c",
                 *(uds / "user" / f"uds_service{sid}.c" for sid in ("10", "22", "3E")),

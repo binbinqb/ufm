@@ -1,0 +1,40 @@
+/**
+ * @file    can_trcv_tja1042.h
+ * @brief   TJA1042 transceiver subclass: one standby control input.
+ * @details STB LOW selects NORMAL and STB HIGH selects STANDBY. The part has
+ *          no SLEEP mode and no error output. The public mode state machine is
+ *          the header-only base in can_trcv.h; this subclass only writes STB.
+ * @par File type
+ * Platform driver interface.
+ * @author  binbina <qingbinjia@qq.com>
+ * @date    2026-12-23
+ */
+#ifndef ULP_CAN_TRCV_TJA1042_H
+#define ULP_CAN_TRCV_TJA1042_H
+
+#include "ulp/can_trcv.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief TJA1042 instance: base state followed by the STB pin handle. */
+typedef struct {
+	cantrcv_t base; /* must stay first so the base pointer finds this object */
+	int standby_pin;
+} cantrcv_tja1042_t;
+
+/**
+ * @brief Bind a TJA1042 instance to its STB pin.
+ *
+ * The mode is CAN_TRCV_STATE_UNINIT until cantrcv_cfg(&self->base) succeeds.
+ * GPIO_NONE is accepted at bind time; cfg then reports CAN_TRCV_UNSUPPORTED.
+ *
+ * @return CAN_TRCV_OK, or CAN_TRCV_INVALID for a null object.
+ */
+int cantrcv_tja1042_init(cantrcv_tja1042_t *self, int standby_pin);
+
+#ifdef __cplusplus
+}
+#endif
+#endif /* ULP_CAN_TRCV_TJA1042_H */

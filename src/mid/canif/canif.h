@@ -1,15 +1,19 @@
 /**
- * @file canif.h
- * @brief Classic CAN routing, queues and controller status for the foreground.
+ * @file    canif.h
+ * @brief   Classic CAN routing, queues and controller status for the foreground.
+ * @details CanIf validates frames and owns routing, fences, queue statistics and controller status.
+ *          RX storage and its single-producer/single-consumer transfers belong to can_buf_rx.
+ *          TX request storage belongs to can_buf_tx; CanIf keeps replacement policy and results.
+ * @par File type
+ * Classic CAN middleware interface.
+ * @author  binbina <qingbinjia@qq.com>
+ * @date    2026-12-23
  */
 #ifndef ULP_CANIF_H
 #define ULP_CANIF_H
-#include "ulp/can.h"
+#include "can_buf_rx.h"
+#include "can_buf_tx.h"
 #include <stdbool.h>
-
-#if CONFIG_CANIF_RX_QUEUE_SIZE < 1 || CONFIG_CANIF_TX_QUEUE_SIZE < 1
-#error CanIf requires positive queue lengths
-#endif
 
 typedef struct {
 	unsigned first_new; /* 重新开启时，下一条新帧将写入的位置 */
@@ -28,12 +32,8 @@ typedef struct {
 	const can_bus_t *bus;
 	/* 仅报告已入队后驱动拒绝的帧。回调不得再入队。 */
 	void (*tx_failed)(const can_msg_t *msg);
-	can_msg_t rx[CONFIG_CANIF_RX_QUEUE_SIZE + 1];
-	uint32_t rx_ms[CONFIG_CANIF_RX_QUEUE_SIZE + 1];
-	can_msg_t tx[CONFIG_CANIF_TX_QUEUE_SIZE];
-	bool tx_latest[CONFIG_CANIF_TX_QUEUE_SIZE];
-	unsigned head, tail;     /* RX 中断写 head，前台读 tail */
-	unsigned first, pending; /* TX 队首下标和待发数量 */
+	can_rx_buf_t rx_buf; /**< @brief Single-producer ISR queue consumed by the foreground. */
+	can_tx_buf_t tx_buf; /**< @brief Foreground-only pending request queue. */
 	unsigned submitted, tx_drop, tx_errors;
 	/* 接收峰值由 ISR 写，其余由前台写。持续忙只统计驱动返回的 BUSY。 */
 	volatile unsigned rx_peak;
@@ -67,6 +67,8 @@ canif_tx_result_t canif_send(unsigned channel, const can_msg_t *msg);
 canif_tx_result_t canif_send_latest(unsigned channel, const can_msg_t *msg);
 /* 前台调用。只让该路由跳过已入队的旧帧，其他路由仍能收到这些帧。 */
 bool canif_rx_fence_arm(unsigned channel, canif_rx_fence_t *fence);
+/** Pending TX count for a resolved channel; 0 for null input. */
+unsigned canif_tx_pending(const canif_channel_t *port);
 /* 先检查离线和状态读取错误，清除故障通道的待发队列。 */
 void canif_status_run(void);
 void canif_rx_run(void);

@@ -65,7 +65,7 @@ static inline uint32_t cvm_profile_stack(void) { return 0; }
                 uds / "user/uds_service22.c", uds / "user/uds_service3E.c",
                 "-I", canif, HERE / "evb_startup.c", TASKS / "canif_cfg.c", TASKS / "comm.c",
                 TASKS / "evb_load_requests.c", TASKS / "bcm_lamp.c",
-                canif / "canif.c", DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c",
+                canif / "canif.c", canif / "can_buf_rx.c", canif / "can_buf_tx.c", DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c",
                 *GEN.glob("dbc_*.c"), GEN / "rte_comm.c", GEN / "rte/app_signals.c",
             ]
             subprocess.run([*build, "-o", exe], check=True)
@@ -140,6 +140,6 @@ uint32_t time_now_ms(void);
                 "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
                 "-I", root, "-I", SRC / "include", "-I", TASKS, "-I", DBC,
                 "-I", GEN, "-I", GEN / "rte", "-I", SRC / "mid/canif",
-                HERE / "comm_sparse.c", TASKS / "comm.c", SRC / "mid/canif/canif.c",
+                HERE / "comm_sparse.c", TASKS / "comm.c", SRC / "mid/canif/canif.c", SRC / "mid/canif/can_buf_rx.c", SRC / "mid/canif/can_buf_tx.c",
                 "-o", exe], check=True)
             subprocess.run([exe], check=True, timeout=5)

@@ -114,9 +114,13 @@ int main(void)
 	app_signal_init();
 	app_signal_write_reset_reason(evb_reset_reason());
 #endif
-	const int canStatus = evb_can_init();
-	evb_health.can_init = canStatus;
-	if (canStatus != 0)
+	unsigned required_ports = 0;
+#if CONFIG_CANIF == 1
+	required_ports = comm_required_can_mask();
+#endif
+	const int can_start_result = evb_can_init(required_ports);
+	evb_health.can_init = can_start_result;
+	if (can_start_result != 0)
 	{
 		sys_fault_sample(&evb_health.can_start, true, time_now_ms());
 		sys_error("CAN initialization failed\n");
@@ -124,7 +128,7 @@ int main(void)
 #if CONFIG_CANIF == 1
 	bool communicationReady = false;
 	uint32_t last_ms = time_now_ms();
-	if (canStatus == 0)
+	if (can_start_result == 0)
 	{
 		evb_health.comm_attempted = true;
 		evb_health.comm_init = comm_init();

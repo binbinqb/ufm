@@ -87,6 +87,35 @@ static volatile struct {
 	can_msg_t last;
 } monitor[4];
 
+/* Debug-only raw register view. This command never writes a CAN register. */
+static void can_dump_regs(unsigned channel, const FlexCanRegType *reg)
+{
+	const uint32_t mcr = reg->MCR;
+
+	printf("CAN%u MCR=%08lX CTRL1=%08lX CTRL2=%08lX CBT=%08lX\n",
+		channel,
+		(unsigned long)mcr, (unsigned long)reg->CTRL1,
+		(unsigned long)reg->CTRL2, (unsigned long)reg->CBT);
+	printf("  MDIS=%u FRZ=%u HALT=%u FRZACK=%u NOTRDY=%u LPMACK=%u\n",
+		(unsigned)((mcr & FLEXCAN_MCR_MDIS_MASK) != 0),
+		(unsigned)((mcr & FLEXCAN_MCR_FRZ_MASK) != 0),
+		(unsigned)((mcr & FLEXCAN_MCR_HALT_MASK) != 0),
+		(unsigned)((mcr & FLEXCAN_MCR_FRZACK_MASK) != 0),
+		(unsigned)((mcr & FLEXCAN_MCR_NOTRDY_MASK) != 0),
+		(unsigned)((mcr & FLEXCAN_MCR_LPMACK_MASK) != 0));
+	printf("  IMASK1=%08lX IFLAG1=%08lX\n",
+		(unsigned long)reg->IMASK1, (unsigned long)reg->IFLAG1);
+	/* CAN2/CAN3 have only one RAM block (32 mailboxes); their IMASK2 and
+	 * IFLAG2 register space is absent and a read faults on the device. */
+	if (channel < 2) {
+		printf("  IMASK2=%08lX IFLAG2=%08lX\n",
+			(unsigned long)reg->IMASK2, (unsigned long)reg->IFLAG2);
+	}
+	printf("  ESR1=%08lX ESR2=%08lX ECR=%08lX\n",
+		(unsigned long)reg->ESR1, (unsigned long)reg->ESR2,
+		(unsigned long)reg->ECR);
+}
+
 static void monitor_rx(const can_bus_t *bus, can_msg_t *msg)
 {
 	for (int i = 0; i < 4; ++i) {
@@ -108,6 +137,7 @@ static int cmd_can_func(int argc, char *argv[])
 		"can bus 0..3                 select CVM0146 controller\n"
 		"can irq [on|off]             monitor RX interrupts and last frame\n"
 		"can status                   read state, TEC, REC and events\n"
+		"can regs                     debug: dump CVM0146 registers (may consume ESR1 flags)\n"
 		"can init baud silent loopback  set internal loopback (0 or 1)\n"
 #endif
 		"can send id d0 d1 ...        id/d0/d1 are in hex format\n"
@@ -186,6 +216,22 @@ static int cmd_can_func(int argc, char *argv[])
 		cmd_return("state=%u TEC=%u REC=%u events=0x%04X",
 			status.state, status.tec, status.rec, status.events);
 	}
+	if (!strcmp(argv[1], "regs")) {
+		unsigned channel = 0;
+
+		if (argc != 2 || !can_cmd || !can_cmd->regs) {
+			emsg = CMD_ERR_PARA;
+			goto error;
+		}
+		while (channel < 4 && buses[channel] != can_cmd)
+			++channel;
+		if (channel == 4) {
+			emsg = CMD_ERR_EXEC;
+			goto error;
+		}
+		can_dump_regs(channel, (const FlexCanRegType *)can_cmd->regs);
+		return 0;
+	}
 	if (!strcmp(argv[1], "bus")) {
 		emsg = CMD_ERR_PARA;
 		sys_verify(argc == 3 && argv[2][0] >= '0' && argv[2][0] <= '3' && !argv[2][1]);
@@ -213,11 +259,19 @@ static int cmd_can_func(int argc, char *argv[])
 				cfg.loopback = argv[4][0] == '1';
 			}
 #endif
-			baud *= (baud < 999) ? 1000 : 1;
+			if (baud < 999)
+				baud *= 1000;
 
 			cfg.baud = baud;
 			cfg.silent = silent;
 			can_cmd->init(&cfg);
+#if CONFIG_CPU_CVM0146 == 1
+			/* A returned void init is not evidence that the controller is ready. */
+			can_status_t status;
+			emsg = CMD_ERR_EXEC;
+			sys_verify(can_cmd->status != NULL);
+			sys_verify(can_cmd->status(&status) == 0);
+#endif
 		}
 		break;
 	case CMD_SEND:

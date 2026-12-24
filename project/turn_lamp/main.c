@@ -19,7 +19,8 @@ int main(void) {
   hsd_init();
   app_signal_init();
   bool connected = false;
-  if (evb_can_init() == 0)
+  /* Only CAN0 serves this product; optional EVB ports are not dependencies. */
+  if (evb_can_init(1U << 0) == 0)
     connected = comm_init();
 
   uint32_t last_ms = time_now_ms();
@@ -33,11 +34,11 @@ int main(void) {
 
     /* 即使通信初始化失败，按键、灯和采样也要继续工作。 */
     if (elapsed > 0) {
-      hsd_update(now_ms);
+      hsd_update(now_ms);//adc
       request_t request = button_step(now_ms, gpio_read_fast(S2), gpio_read_fast(S3),
-                                     gpio_read_fast(S4));
-      turn_step(now_ms, request);
-      lamp_signals_publish();
+                                     gpio_read_fast(S4)); //行为
+      turn_step(now_ms, request);//行为会产生生么事情
+      lamp_signals_publish();//
     }
     if (connected)
       comm_tx_run(elapsed);

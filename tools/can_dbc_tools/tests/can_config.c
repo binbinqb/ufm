@@ -107,5 +107,19 @@ int main(void)
     assert(words_by_mb[1] & MESSAGE_BUFFER_CS_RTR_MASK);
     assert(configured[2].isExtMsgId && configured[2].msgId == 0x800);
     assert(can_filter(NULL, 0) == 0 && configured[0].individualMask == 0);
+    assert(can_filter(NULL, 1) < 0);
+    assert(dev.rx_count == 16 && dev.tx_count == 16);
+
+    freeze_error = -1;
+    assert(can_filter(filters, 1) < 0);
+    assert(dev.rx_count == 0 && dev.tx_count == 0 && dev.tx_base == 0);
+    freeze_error = 0;
+    can_init(&cfg);
+    assert(dev.rx_count == 16 && dev.tx_count == 16);
+
+    unfreeze_error = -1;
+    assert(can_filter(filters, 1) < 0);
+    assert(dev.rx_count == 0 && dev.tx_count == 0 && dev.tx_base == 0);
+    unfreeze_error = 0;
     return 0;
 }

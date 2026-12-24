@@ -18,6 +18,7 @@
 #define CVM_MB_CS_CODE_TX_INACTIVE 0x8
 #define CVM_MB_CS_CODE_TX_REQUEST 0xC
 #define CVM_MB_CS_CODE_TX_REMOTE 0xE
+#define CVM_MB_CS_CODE_TX_ABORT 0x9
 
 typedef struct {
 	FlexCanDrvType *drv;
@@ -57,6 +58,7 @@ static int can_freeze(void)
 			return 0;
 	}
 	FlexCanReg_SetHaltMode(reg, false);
+	FlexCanReg_SetFreezeMode(reg, false);
 	return -1;
 }
 
@@ -79,8 +81,12 @@ static void can_flush_rx(void)
 	}
 }
 
-static void can_flush_tx(int slot)
+static int can_flush_tx(int slot)
 {
+	int failed = 0;
+
+	if (!dev.tx_count)
+		return -1;
 	for (int i = 0; i < dev.tx_count; ++i) {
 		if ((slot >= 0) && (slot != i))
 			continue;
@@ -91,9 +97,18 @@ static void can_flush_tx(int slot)
 			FlexCanDrv_MsgObjType frame;
 			memset(&frame, 0, sizeof(frame));
 			frame.msgBufId = (uint8_t) mb;
-			FlexCanDrv_AbortPendingTxMsg(dev.drv, &frame);
+			(void)FlexCanDrv_AbortPendingTxMsg(dev.drv, &frame);
+			code = CVM_MB_CS_CODE(words[0]);
+			if (code == CVM_MB_CS_CODE_TX_ABORT) {
+				words[0] = (words[0] & ~MESSAGE_BUFFER_CS_CODE_MASK) |
+					((uint32_t)CVM_MB_CS_CODE_TX_INACTIVE << MESSAGE_BUFFER_CS_CODE_SHIFT);
+				code = CVM_MB_CS_CODE(words[0]);
+			}
+			if ((code != CVM_MB_CS_CODE_INACTIVE) && (code != CVM_MB_CS_CODE_TX_INACTIVE))
+				failed = 1;
 		}
 	}
+	return failed ? -1 : 0;
 }
 
 static void can_init(const can_cfg_t *cfg)
@@ -257,16 +272,17 @@ static int can_send_slot(int slot, const can_msg_t *msg)
 		return CAN_SEND_INVALID;
 	if (msg->id & ~(CAN_MSK_EID | CAN_CID_IDE | CAN_CID_RTR))
 		return CAN_SEND_INVALID;
+	/* Remote transmit leaves the TX mailbox in RX EMPTY, which this driver
+	 * does not recycle. No CVM0146 product uses RTR yet: reject it here. */
+	if (msg->rtr || (msg->id & CAN_CID_RTR))
+		return CAN_SEND_INVALID;
 
-	/* 兼容旧命令把 IDE、RTR 放在 ID 高位的写法。 */
+	/* 兼容旧命令把 IDE 放在 ID 高位的写法。 */
 	uint32_t cid = msg->id & CAN_MSK_EID;
 	uint32_t ide = msg->ide;
-	uint32_t rtr = msg->rtr;
 	if ((msg->id & CAN_CID_IDE) || (cid > CAN_MSK_SID))
 		ide = 1;
-	if (msg->id & CAN_CID_RTR)
-		rtr = 1;
-	return can_send_mb((uint8_t)(dev.tx_base + slot), cid, ide, rtr, msg->dlc, msg->data);
+	return can_send_mb((uint8_t)(dev.tx_base + slot), cid, ide, 0, msg->dlc, msg->data);
 }
 
 /*
@@ -323,21 +339,45 @@ static int can_recv(can_msg_t *msg)
 	return -1;
 }
 
+/* A failed filter change can leave the controller frozen: stop publishing
+ * this port as ready and drop its callbacks until can_init() succeeds again. */
+static void can_mark_unavailable(void)
+{
+	NVIC_DisableIRQ(dev.irq_mb);
+	NVIC_DisableIRQ(dev.irq_ored);
+	NVIC_DisableIRQ(dev.irq_err);
+	NVIC_ClearPendingIRQ(dev.irq_mb);
+	NVIC_ClearPendingIRQ(dev.irq_ored);
+	NVIC_ClearPendingIRQ(dev.irq_err);
+	dev.rx_count = 0;
+	dev.tx_count = 0;
+	dev.tx_base = 0;
+	dev.on_rx = NULL;
+	dev.on_err = NULL;
+}
+
 static int can_filter(const can_filter_t *filter, int count)
 {
 	static const can_filter_t filter_rx_all = { .cid = 0, .msk = 0 };
 
 	if (count < 0)
 		return -1;
-	if ((filter == NULL) || (count == 0)) {
+	if (filter == NULL) {
+		if (count != 0)
+			return -1;
+		filter = &filter_rx_all;
+		count = 1;
+	} else if (count == 0) {
 		filter = &filter_rx_all;
 		count = 1;
 	}
 	if (count > dev.rx_count)
 		return -1;
 
-	if (can_freeze())
+	if (can_freeze()) {
+		can_mark_unavailable();
 		return -1;
+	}
 
 	/* 先关闭旧的接收邮箱并清掉标志，再装入新规则。 */
 	for (int i = 0; i < dev.rx_count; ++i) {
@@ -394,7 +434,11 @@ static int can_filter(const can_filter_t *filter, int count)
 		}
 	}
 
-	return can_unfreeze();
+	if (can_unfreeze()) {
+		can_mark_unavailable();
+		return -1;
+	}
+	return 0;
 }
 
 static uint16_t can_err_events(const FlexCanDrv_ErrStatusType *errors)
@@ -414,22 +458,34 @@ static uint16_t can_err_events(const FlexCanDrv_ErrStatusType *errors)
 	return events;
 }
 
+/* Build one status snapshot from the already sampled ESR1 flags. */
+static void can_fill_status(const FlexCanDrv_ErrStatusType *errors,
+	uint16_t events, can_status_t *status)
+{
+	memset(status, 0, sizeof(*status));
+	status->state = (can_node_state_t) errors->fltConfSts;
+	status->tec = FlexCanReg_GetEcrTxerrcnt(dev.drv->flexCanReg);
+	status->rec = FlexCanReg_GetEcrRxerrcnt(dev.drv->flexCanReg);
+	status->events = events;
+}
+
 static int can_status(can_status_t *status)
 {
 	FlexCanDrv_ErrStatusType errors;
+	uint32_t irq_mask;
+	uint16_t events;
 
 	if (!status || !dev.rx_count)
 		return -1;
 
 	memset(&errors, 0, sizeof(errors));
+	irq_mask = __get_PRIMASK();
+	__disable_irq();
 	FlexCanDrv_GetErrorStatusFlag(dev.drv, &errors);
 	dev.err_events |= can_err_events(&errors);
-
-	memset(status, 0, sizeof(*status));
-	status->state = (can_node_state_t) errors.fltConfSts;
-	status->tec = FlexCanReg_GetEcrTxerrcnt(dev.drv->flexCanReg);
-	status->rec = FlexCanReg_GetEcrRxerrcnt(dev.drv->flexCanReg);
-	status->events = dev.err_events;
+	events = dev.err_events;
+	can_fill_status(&errors, events, status);
+	__set_PRIMASK(irq_mask);
 	return 0;
 }
 
@@ -449,21 +505,31 @@ static void can_err_isr(void)
 {
 	FlexCanDrv_ErrStatusType errors;
 	can_status_t status;
+	uint32_t irq_mask;
+	uint32_t clear_mask;
+	uint16_t new_events;
+	uint16_t events;
 
 	memset(&errors, 0, sizeof(errors));
 	FlexCanDrv_GetErrorStatusFlag(dev.drv, &errors);
-	dev.err_events |= can_err_events(&errors);
+	new_events = can_err_events(&errors);
+
+	irq_mask = __get_PRIMASK();
+	__disable_irq();
+	dev.err_events |= new_events;
+	events = dev.err_events;
+	if (new_events != 0)
+		can_fill_status(&errors, events, &status);
+	__set_PRIMASK(irq_mask);
 
 	/* 总线离线时只清离线中断标志，其余情况按 SDK 示例清错误标志。 */
-	uint32_t mask = FLEXCANDRV_ERR_STATUS_MASK_ALL;
+	clear_mask = FLEXCANDRV_ERR_STATUS_MASK_ALL;
 	if (errors.fltConfSts == FLEXCANDRV_FLTCONFSTS_BUSOFF)
-		mask = FLEXCANDRV_ESR_STATUS_BOFFINT_MASK;
-	FlexCanDrv_ClearErrStatusFlag(dev.drv, mask);
+		clear_mask = FLEXCANDRV_ESR_STATUS_BOFFINT_MASK;
+	FlexCanDrv_ClearErrStatusFlag(dev.drv, clear_mask);
 
-	if (dev.on_err) {
-		if (!can_status(&status))
-			dev.on_err(dev.bus, &status);
-	}
+	if (dev.on_err && new_events != 0)
+		dev.on_err(dev.bus, &status);
 }
 
 static void can_set_rx_irq(void)
@@ -484,11 +550,9 @@ static int handle_ioctl(int cmd, va_list args)
 	case CAN_IOCTL_FLUSH_TX0:
 	case CAN_IOCTL_FLUSH_TX1:
 	case CAN_IOCTL_FLUSH_TX2:
-		can_flush_tx(cmd - CAN_IOCTL_FLUSH_TX0);
-		return 0;
+		return can_flush_tx(cmd - CAN_IOCTL_FLUSH_TX0);
 	case CAN_IOCTL_FLUSH_TX:
-		can_flush_tx(-1);
-		return 0;
+		return can_flush_tx(-1);
 
 	case CAN_IOCTL_FLUSH_RX:
 	case CAN_IOCTL_FLUSH_RX0:
@@ -514,13 +578,19 @@ static int handle_ioctl(int cmd, va_list args)
 		}
 
 	case CAN_IOCTL_ISR_RX0: {
-			dev.on_rx = va_arg(args, can_rx_handler_t);
+			can_rx_handler_t handler = va_arg(args, can_rx_handler_t);
+			if (handler && !dev.rx_count)
+				return -1;
+			dev.on_rx = handler;
 			can_set_rx_irq();
 			return 0;
 		}
 
 	case CAN_IOCTL_ISR_ERR: {
-			dev.on_err = va_arg(args, can_err_handler_t);
+			can_err_handler_t handler = va_arg(args, can_err_handler_t);
+			if (handler && !dev.rx_count)
+				return -1;
+			dev.on_err = handler;
 			if (dev.on_err) {
 				NVIC_ClearPendingIRQ(dev.irq_ored);
 				NVIC_ClearPendingIRQ(dev.irq_err);
@@ -535,6 +605,9 @@ static int handle_ioctl(int cmd, va_list args)
 		}
 
 	case CAN_IOCTL_CLEAR_ERR:
+		/* An unpublished controller may not even have a peripheral clock. */
+		if (!dev.rx_count)
+			return -1;
 		dev.err_events = 0;
 		FlexCanDrv_ClearErrStatusFlag(dev.drv, FLEXCANDRV_ERR_STATUS_MASK_ALL);
 		return 0;

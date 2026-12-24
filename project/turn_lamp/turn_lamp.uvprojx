@@ -706,6 +706,21 @@
           </Files>
         </Group>
         <Group>
+          <GroupName>src/drivers/can_trcv/</GroupName>
+          <Files>
+            <File>
+              <FileName>can_trcv_tja1042.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\src\drivers\can_trcv\can_trcv_tja1042.c</FilePath>
+            </File>
+            <File>
+              <FileName>can_trcv_tja1043.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\src\drivers\can_trcv\can_trcv_tja1043.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
           <GroupName>src/drivers/gpio/</GroupName>
           <Files>
             <File>
@@ -812,6 +827,16 @@
               <FileName>canif.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\src\mid\canif\canif.c</FilePath>
+            </File>
+            <File>
+              <FileName>can_buf_rx.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\src\mid\canif\can_buf_rx.c</FilePath>
+            </File>
+            <File>
+              <FileName>can_buf_tx.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\src\mid\canif\can_buf_tx.c</FilePath>
             </File>
           </Files>
         </Group>

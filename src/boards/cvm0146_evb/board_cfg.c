@@ -1,7 +1,21 @@
+/**
+ * @file    board_cfg.c
+ * @brief   Configure CVM0146 EVB pins, ADC channels and Classic CAN startup.
+ * @author  binbina <qingbinjia@qq.com>
+ */
+/*
+ * Product startup -> evb_can_init -> start_can_port (one compiled controller)
+ *   transceiver standby -> RX/TX pin mux -> controller init -> status
+ *   -> transceiver normal.
+ *   Returned failure -> discard software ownership and request standby.
+ * Product policy selects required ports; optional failures stay inspectable.
+ */
 #include "ulp/sys.h"
 #include "ulp/gpio.h"
 #include "ulp/adc.h"
 #include "ulp/can.h"
+#include "ulp/can_trcv.h"
+#include "ulp/can_trcv_tja1042.h"
 #include "board_cfg.h"
 
 #if CONFIG_DRIVER_GPIO != 1
@@ -21,29 +35,29 @@ GPIO_DECLARE_AF3(GPIO_AFIN, PD17, UART2_RX)
 GPIO_DECLARE_AF3(GPIO_AFPP, PE12, UART2_TX)
 #endif
 
-/* CAN transceivers TJA1044GT/3: STB 0 = active, 1 = standby */
+/* CAN transceivers TJA1042: STB 0 = active, 1 = standby */
 #if CONFIG_DRIVER_CAN0 == 1
 GPIO_DECLARE_AF5(GPIO_AFIN, PE04, CAN0_RX)
 GPIO_DECLARE_AF5(GPIO_AFPP, PE05, CAN0_TX)
-GPIO_DECLARE(GPIO_PP0, PC01, CAN0_STB)
+GPIO_DECLARE(GPIO_PP1, PC01, CAN0_STB)
 #endif
 
 #if CONFIG_DRIVER_CAN1 == 1
 GPIO_DECLARE_AF3(GPIO_AFIN, PC06, CAN1_RX)
 GPIO_DECLARE_AF3(GPIO_AFPP, PC07, CAN1_TX)
-GPIO_DECLARE(GPIO_PP0, PE13, CAN1_STB)
+GPIO_DECLARE(GPIO_PP1, PE13, CAN1_STB)
 #endif
 
 #if CONFIG_DRIVER_CAN2 == 1
 GPIO_DECLARE_AF3(GPIO_AFIN, PE25, CAN2_RX)
 GPIO_DECLARE_AF3(GPIO_AFPP, PE24, CAN2_TX)
-GPIO_DECLARE(GPIO_PP0, PE23, CAN2_STB)
+GPIO_DECLARE(GPIO_PP1, PE23, CAN2_STB)
 #endif
 
 #if CONFIG_DRIVER_CAN3 == 1
 GPIO_DECLARE_AF3(GPIO_AFIN, PA10, CAN3_RX)
 GPIO_DECLARE_AF3(GPIO_AFPP, PA11, CAN3_TX)
-GPIO_DECLARE(GPIO_PP0, PE00, CAN3_STB)
+GPIO_DECLARE(GPIO_PP1, PE00, CAN3_STB)
 #endif
 
 /* EVB EEPROM (AT24C128): PTA2=SDA, PTA3=SCL, PTE14=WP (0=write enable) */
@@ -90,43 +104,92 @@ int board_adc1_init(void)
 #endif
 
 #if CONFIG_DRIVER_CAN0 == 1 || CONFIG_DRIVER_CAN1 == 1 || CONFIG_DRIVER_CAN2 == 1 || CONFIG_DRIVER_CAN3 == 1
-/* 下标为物理通道，仅已启用的通道有意义。保留原有汇总返回值。 */
-static volatile int can_init_status[4];
+/** @brief Result of the last board startup attempt, indexed by hardware channel. */
+typedef enum {
+	EVB_CAN_NOT_STARTED = 0,
+	EVB_CAN_READY,
+	EVB_CAN_PIN_ERROR,
+	EVB_CAN_CONTROLLER_ERROR,
+	EVB_CAN_STANDBY_UNCONFIRMED
+} evb_can_start_t;
+static volatile evb_can_start_t can_init_status[4];
+static cantrcv_tja1042_t can_trcv[4];
+
+/** @brief Restore TJA1042 standby after startup failure without enabling the bus. */
+static int trcv_force_standby(cantrcv_t *trcv)
+{
+	if (cantrcv_set(trcv, CAN_TRCV_STATE_STANDBY) == CAN_TRCV_OK)
+		return 0;
+
+	/* Only UNKNOWN and UNINIT allow one configuration attempt to restore STB high. */
+	return cantrcv_cfg(trcv);
+}
+
+/** @brief Bring up one EVB port; a failure never publishes a usable port. */
+static evb_can_start_t start_can_port(const can_bus_t *bus, const can_cfg_t *cfg,
+	cantrcv_tja1042_t *trcv, int rx_pin, int tx_pin)
+{
+	can_status_t status;
+	evb_can_start_t failure = EVB_CAN_PIN_ERROR;
+
+	/* Configure the transceiver first; it stays in standby until the controller is ready. */
+	if (cantrcv_cfg(&trcv->base) != CAN_TRCV_OK)
+		goto failed;
+	if (gpio_cfg_h(rx_pin) != 0)
+		goto failed;
+	if (gpio_cfg_h(tx_pin) != 0)
+		goto failed;
+	bus->init(cfg);
+	if (bus->status(&status) != 0) {
+		failure = EVB_CAN_CONTROLLER_ERROR;
+		goto failed;
+	}
+	/* Controller is ready; now let the transceiver drive the bus. */
+	if (cantrcv_set(&trcv->base, CAN_TRCV_STATE_NORMAL) != CAN_TRCV_OK)
+		goto failed;
+	return EVB_CAN_READY;
+
+failed:
+	/* CVM0146 init(NULL) masks IRQs and drops previous callbacks, not a hardware reset. */
+	bus->init(NULL);
+	if (trcv_force_standby(&trcv->base) != 0)
+		return EVB_CAN_STANDBY_UNCONFIRMED;
+	return failure;
+}
 #endif
 
-int evb_can_init(void)
+int evb_can_init(unsigned required_ports)
 {
-#if (CONFIG_DRIVER_CAN0 == 1) || (CONFIG_DRIVER_CAN1 == 1) || (CONFIG_DRIVER_CAN2 == 1) || (CONFIG_DRIVER_CAN3 == 1)
+	unsigned ready_ports = 0;
+#if CONFIG_DRIVER_CAN0 == 1 || CONFIG_DRIVER_CAN1 == 1 || CONFIG_DRIVER_CAN2 == 1 || CONFIG_DRIVER_CAN3 == 1
 	can_cfg_t cfg = CAN_CFG_DEF;
-	cfg.baud = 500000;
-	can_status_t status;
-	int result = 0;
+	cfg.baud = 500000U;
 #if CONFIG_DRIVER_CAN0 == 1
-	gpio_set_fast(CAN0_STB, 0);
-	can0.init(&cfg);
-	can_init_status[0] = can0.status(&status);
-	result |= can_init_status[0];
+	(void)cantrcv_tja1042_init(&can_trcv[0], GPIO_HANDLE(CAN0_STB));
+	can_init_status[0] = start_can_port(&can0, &cfg, &can_trcv[0],
+		GPIO_HANDLE(CAN0_RX), GPIO_HANDLE(CAN0_TX));
 #endif
 #if CONFIG_DRIVER_CAN1 == 1
-	gpio_set_fast(CAN1_STB, 0);
-	can1.init(&cfg);
-	can_init_status[1] = can1.status(&status);
-	result |= can_init_status[1];
+	(void)cantrcv_tja1042_init(&can_trcv[1], GPIO_HANDLE(CAN1_STB));
+	can_init_status[1] = start_can_port(&can1, &cfg, &can_trcv[1],
+		GPIO_HANDLE(CAN1_RX), GPIO_HANDLE(CAN1_TX));
 #endif
 #if CONFIG_DRIVER_CAN2 == 1
-	gpio_set_fast(CAN2_STB, 0);
-	can2.init(&cfg);
-	can_init_status[2] = can2.status(&status);
-	result |= can_init_status[2];
+	(void)cantrcv_tja1042_init(&can_trcv[2], GPIO_HANDLE(CAN2_STB));
+	can_init_status[2] = start_can_port(&can2, &cfg, &can_trcv[2],
+		GPIO_HANDLE(CAN2_RX), GPIO_HANDLE(CAN2_TX));
 #endif
 #if CONFIG_DRIVER_CAN3 == 1
-	gpio_set_fast(CAN3_STB, 0);
-	can3.init(&cfg);
-	can_init_status[3] = can3.status(&status);
-	result |= can_init_status[3];
+	(void)cantrcv_tja1042_init(&can_trcv[3], GPIO_HANDLE(CAN3_STB));
+	can_init_status[3] = start_can_port(&can3, &cfg, &can_trcv[3],
+		GPIO_HANDLE(CAN3_RX), GPIO_HANDLE(CAN3_TX));
 #endif
-	return result;
-#else
+	for (unsigned channel = 0; channel < 4; ++channel) {
+		if (can_init_status[channel] == EVB_CAN_READY)
+			ready_ports |= 1U << channel;
+	}
+#endif
+	if ((required_ports & ready_ports) != required_ports)
+		return -1;
 	return 0;
-#endif
 }

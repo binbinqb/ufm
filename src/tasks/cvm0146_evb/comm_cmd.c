@@ -128,7 +128,7 @@ static int cmd_canif(int argc, char **argv)
 	for (unsigned i = 0; i < comm_port_count; ++i) {
 		const canif_channel_t *port = &comm_ports[i];
 		printf("CAN%u rx=%u tx=%u pending=%u drop=%u/%u off=%u status_error=%u tx_errors=%u", port->channel,
-			port->received, port->submitted, port->pending, port->rx_drop, port->tx_drop, (unsigned)port->bus_off, (unsigned)port->status_error, port->tx_errors);
+			port->received, port->submitted, canif_tx_pending(port), port->rx_drop, port->tx_drop, (unsigned)port->bus_off, (unsigned)port->status_error, port->tx_errors);
 #if CONFIG_DBC == 1 && CONFIG_DBC_BENCH == 1 && CONFIG_EVB_RTE != 1
 		bench_print(port->channel);
 #endif

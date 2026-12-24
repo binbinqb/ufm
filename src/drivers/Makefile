@@ -21,6 +21,7 @@ obj-y += uart/
 obj-y += spi/
 obj-y += i2c/
 obj-y += can/
+obj-y += can_trcv/
 obj-y += pwm/
 obj-$(CONFIG_DRIVER_FLASH) += flash/
 obj-$(CONFIG_DRIVER_RTC) += rtc/

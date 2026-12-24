@@ -27,7 +27,8 @@ class CanIfTest(unittest.TestCase):
                     end = driver.index("static int can_recv(", start)
                     (root / "send.inc").write_text(driver[start:end], encoding="utf-8")
                     init = driver[driver.index("static void can_init("):driver.index("static int can_send_mb(")]
-                    filters = driver[driver.index("static int can_filter("):driver.index("static uint16_t can_err_events(")]
+                    filters = driver[driver.index("static void can_mark_unavailable("):
+                                     driver.index("static uint16_t can_err_events(")]
                     (root / "config.inc").write_text(init + filters, encoding="utf-8")
                     subprocess.run([
                         "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
@@ -39,6 +40,44 @@ class CanIfTest(unittest.TestCase):
                         "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
                         "-I", root, "-I", SRC / "include",
                         HERE / "can_mailbox.c", "-o", exe
+                    ], check=True)
+                    subprocess.run([exe], check=True, timeout=5)
+
+    def test_rx_buffer_boundaries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "ulp").mkdir()
+            (root / "ulp/sys.h").write_text(
+                "#pragma once\n#include <stddef.h>\n#define CONFIG_CPU_CVM0146 1\n"
+            )
+            for capacity in (1, 4, 32):
+                with self.subTest(capacity=capacity):
+                    exe = root / f"rx{capacity}.exe"
+                    subprocess.run([
+                        "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                        f"-DCONFIG_CANIF_RX_QUEUE_SIZE={capacity}",
+                        "-I", root, "-I", SRC / "include", "-I", SRC / "mid/canif",
+                        SRC / "mid/canif/can_buf_rx.c", HERE / "can_buf_rx.c", "-o", exe,
+                    ], check=True)
+                    subprocess.run([exe], check=True, timeout=5)
+
+    def test_tx_buffer_boundaries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "ulp").mkdir()
+            for capacity in (1, 4, 16):
+                with self.subTest(capacity=capacity):
+                    (root / "ulp/sys.h").write_text(
+                        "#pragma once\n#include <stddef.h>\n"
+                        "#define CONFIG_CPU_CVM0146 1\n"
+                        f"#define CONFIG_CANIF_TX_QUEUE_SIZE {capacity}\n",
+                        encoding="ascii",
+                    )
+                    exe = root / f"tx{capacity}.exe"
+                    subprocess.run([
+                        "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                        "-I", root, "-I", SRC / "include", "-I", SRC / "mid/canif",
+                        SRC / "mid/canif/can_buf_tx.c", HERE / "can_buf_tx_check.c", "-o", exe,
                     ], check=True)
                     subprocess.run([exe], check=True, timeout=5)
 
@@ -61,6 +100,7 @@ uint32_t time_now_ms(void);
             subprocess.run([
                 "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic",
                 "-I", root, "-I", SRC / "include", "-I", SRC / "mid/canif",
-                SRC / "mid/canif/canif.c", HERE / "canif_faults.c", "-o", exe
+                SRC / "mid/canif/canif.c", SRC / "mid/canif/can_buf_rx.c",
+                SRC / "mid/canif/can_buf_tx.c", HERE / "canif_faults.c", "-o", exe
             ], check=True)
             subprocess.run([exe], check=True, timeout=5)

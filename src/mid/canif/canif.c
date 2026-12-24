@@ -1,7 +1,50 @@
 /**
- * @file canif.c
- * @brief Queue received frames with their arrival times and submit pending transmissions.
+ * @file    canif.c
+ * @brief   Queue received frames with their arrival times and submit pending transmissions.
+ * @details CanIf validates frames and owns routing, fences, queue statistics and controller status.
+ *          RX storage and its single-producer/single-consumer transfers belong to can_buf_rx.
+ *          TX request storage belongs to can_buf_tx; CanIf keeps replacement policy and results.
+ * @par File type
+ * Classic CAN middleware implementation.
+ * @author  binbina <qingbinjia@qq.com>
+ * @date    2026-12-23
  */
+
+/*
+把硬件邮箱变成软件队列 + 路由，不含报文语义
+RX：isr 写 head，前台读 tail，满丢新；TX：仅前台，追加/设置 latest 替换/查看/释放/清空
+—— 对外 API（产品 / comm.c 调用）——
+
+canif_init(ch,n,routes,r) → 校验端口/路由 → can_rx_init、can_tx_init、清队列统计 → 装 ISR_RX0 回调 → 失败则撤销已装回调
+canif_find(bus)           → find_port(bus, 0)          按驱动对象查通道（诊断判离线用）
+canif_send(ch,msg)        → queue_tx(ch,msg,false) → can_tx_push
+canif_send_latest(ch,msg) → queue_tx(ch,msg,true)  → can_tx_push_latest，可原地更新周期帧
+canif_rx_fence_arm(ch,f)  → find_port → can_rx_position 记 first_new → armed=true
+canif_status_run()        → 逐端口 bus->status → 置 bus_off/status_error → 离线则 can_tx_clear
+canif_rx_run()            → 逐端口 dispatch
+canif_tx_run()            → 逐端口 can_tx_peek → bus->send → observe_busy → 释放/通知
+
+—— 内部支撑 ——
+
+find_port(bus,ch)      ← canif_find / queue_tx / canif_rx_fence_arm   双重身份查找（对象优先）
+valid_frame(msg)       ← receive / queue_tx      DLC≤8、ide/rtr≤1、ID 按帧格式上限
+receive(bus,msg)       ← Driver 的 CAN_IOCTL_ISR_RX0 回调   canif_find → find_port 查通道；校验后 can_rx_push 入队并计数
+queue_tx(ch,msg,latest)← canif_send / canif_send_latest   离线拒绝→can_tx_push(_latest)→统计峰值
+select_route(ch,tail,msg)← dispatch   掩码匹配 ((key ^ cid) & mask) == 0，逐路由推进 fence
+dispatch(port)         ← canif_rx_run   每轮每路最多 N 帧；can_rx_pop 归还槽位 → select_route → 回调
+observe_busy(port,busy)← canif_tx_run / canif_status_run   连续忙时长，跨零无符号差
+
+
+比如
+产品 comm_init   → canif_init(comm_ports, comm_port_count, comm_routes, comm_route_count)
+EVB comm_rx_run  → canif_status_run（仅 elapsed_ms > 0）；随后直接调用 canif_rx_run
+产品 comm_tx_run → canif_tx_run
+EVB diag_offline → canif_find(&can0) 判断 bus_off/status_error
+EVB comm.c 的 dbc_send → canif_send / canif_send_latest；将入队结果译为 DBC_TX_*
+Driver 中断      → receive() 回调（由 canif_init 安装）
+
+*/
+
 #include "canif.h"
 
 static canif_channel_t *ports;
@@ -62,25 +105,24 @@ static bool valid_frame(const can_msg_t *msg)
  * head 再走一步就碰到 tail 时队列已满，丢新帧，保留旧帧。
  * 先写时间和报文，最后发布 head，前台才不会读到半帧。
  */
+ /* 中断回调：只入队，不做路由。 */
 static void receive(const can_bus_t *bus, can_msg_t *msg)
 {
 	canif_channel_t *port = canif_find(bus);
 	if (!port)
 		return;
-	unsigned head = __atomic_load_n(&port->head, __ATOMIC_RELAXED);
-	unsigned next = (head + 1) % (CONFIG_CANIF_RX_QUEUE_SIZE + 1);
-	unsigned tail = __atomic_load_n(&port->tail, __ATOMIC_ACQUIRE);
-	if (!valid_frame(msg) || next == tail) {
+	if (!valid_frame(msg)) {
 		++port->rx_drop;
 		return;
 	}
-	port->rx_ms[head] = time_now_ms();
-	port->rx[head] = *msg;
+	unsigned depth = can_rx_push(&port->rx_buf, msg, time_now_ms());
+	if (depth == 0) {
+		++port->rx_drop;
+		return;
+	}
 	++port->received;
-	unsigned depth = (next + CONFIG_CANIF_RX_QUEUE_SIZE + 1u - tail) % (CONFIG_CANIF_RX_QUEUE_SIZE + 1u);
 	if (depth > port->rx_peak)
 		port->rx_peak = depth;
-	__atomic_store_n(&port->head, next, __ATOMIC_RELEASE);
 }
 
 int canif_init(canif_channel_t *channels, unsigned count,
@@ -112,10 +154,8 @@ int canif_init(canif_channel_t *channels, unsigned count,
 	/* 上次注册可能中途失败。先清掉旧队列，再开放接收中断。 */
 	for (unsigned i = 0; i < count; ++i) {
 		canif_channel_t *port = &channels[i];
-		port->head = 0;
-		port->tail = 0;
-		port->first = 0;
-		port->pending = 0;
+		can_rx_init(&port->rx_buf);
+		can_tx_init(&port->tx_buf);
 		port->rx_peak = 0;
 		port->tx_peak = 0;
 		port->tx_busy = false;
@@ -155,28 +195,11 @@ int canif_init(canif_channel_t *channels, unsigned count,
 }
 
 /*
- * 从队尾往前找相同 ID 和帧格式的报文。
+ * 从队尾往前找相同 ID、IDE、RTR 的周期帧：
  *   旧周期帧 -> 主动帧 -> 周期帧  只能更新最后一帧
  *   旧周期帧 -> 主动帧           新状态必须排在主动帧后面
+ * 该规则由 can_tx_push_latest 执行；CanIf 只负责结果翻译与统计。
  */
-static bool replace_periodic(canif_channel_t *port, const can_msg_t *msg)
-{
-	for (unsigned i = port->pending; i > 0; --i) {
-		unsigned slot = (port->first + i - 1u) % CONFIG_CANIF_TX_QUEUE_SIZE;
-		can_msg_t *queued = &port->tx[slot];
-		if (queued->id != msg->id)
-			continue;
-		if (queued->ide != msg->ide || queued->rtr != msg->rtr)
-			continue;
-		if (!port->tx_latest[slot])
-			return false;
-
-		*queued = *msg;
-		return true;
-	}
-	return false;
-}
-
 static canif_tx_result_t queue_tx(unsigned channel, const can_msg_t *msg, bool latest)
 {
 	canif_channel_t *port = find_port(NULL, channel);
@@ -188,22 +211,25 @@ static canif_tx_result_t queue_tx(unsigned channel, const can_msg_t *msg, bool l
 		return CANIF_TX_OFFLINE;
 	}
 
-	/* 队列满时仍允许原地更新周期帧，不占新位置。 */
-	if (latest && replace_periodic(port, msg))
-		return CANIF_TX_ACCEPTED;
+	can_tx_push_result_t result;
+	if (latest)
+		result = can_tx_push_latest(&port->tx_buf, msg);
+	else
+		result = can_tx_push(&port->tx_buf, msg);
 
-	if (port->pending == CONFIG_CANIF_TX_QUEUE_SIZE) {
+	if (result == CAN_TX_PUSH_REPLACED)
+		return CANIF_TX_ACCEPTED;
+	if (result == CAN_TX_PUSH_APPENDED) {
+		const unsigned depth = can_tx_count(&port->tx_buf);
+		if (depth > port->tx_peak)
+			port->tx_peak = depth;
+		return CANIF_TX_ACCEPTED;
+	}
+	if (result == CAN_TX_PUSH_FULL) {
 		++port->tx_drop;
 		return CANIF_TX_BUSY;
 	}
-
-	unsigned slot = (port->first + port->pending) % CONFIG_CANIF_TX_QUEUE_SIZE;
-	port->tx[slot] = *msg;
-	port->tx_latest[slot] = latest;
-	++port->pending;
-	if (port->pending > port->tx_peak)
-		port->tx_peak = port->pending;
-	return CANIF_TX_ACCEPTED;
+	return CANIF_TX_INVALID;
 }
 
 canif_tx_result_t canif_send(unsigned channel, const can_msg_t *msg)
@@ -223,9 +249,16 @@ bool canif_rx_fence_arm(unsigned channel, canif_rx_fence_t *fence)
 		return false;
 
 	/* 已经发布的帧留给其他协议，当前路由从下一条新帧开始接收。 */
-	fence->first_new = __atomic_load_n(&port->head, __ATOMIC_ACQUIRE);
+	fence->first_new = can_rx_position(&port->rx_buf);
 	fence->armed = true;
 	return true;
+}
+
+unsigned canif_tx_pending(const canif_channel_t *port)
+{
+	if (port == NULL)
+		return 0;
+	return can_tx_count(&port->tx_buf);
 }
 
 static const canif_route_t *select_route(unsigned channel, unsigned tail, const can_msg_t *msg)
@@ -265,16 +298,14 @@ static void dispatch(canif_channel_t *port)
 {
 	const unsigned channel = port->channel;
 	for (unsigned budget = CONFIG_CANIF_RX_QUEUE_SIZE; budget; --budget) {
-		unsigned tail = __atomic_load_n(&port->tail, __ATOMIC_RELAXED);
-		if (tail == __atomic_load_n(&port->head, __ATOMIC_ACQUIRE))
-			break;
+		can_msg_t msg;
+		uint32_t received_ms;
+		unsigned frame_slot;
 		/* 先取走报文和时间再归还位置。回调执行时，中断可以再次写入。 */
-		can_msg_t msg = port->rx[tail];
-		uint32_t received_ms = port->rx_ms[tail];
-		unsigned next = (tail + 1) % (CONFIG_CANIF_RX_QUEUE_SIZE + 1);
-		__atomic_store_n(&port->tail, next, __ATOMIC_RELEASE);
+		if (!can_rx_pop(&port->rx_buf, &msg, &received_ms, &frame_slot))
+			break;
 
-		const canif_route_t *match = select_route(channel, tail, &msg);
+		const canif_route_t *match = select_route(channel, frame_slot, &msg);
 		if (match)
 			match->receive(channel, &msg, received_ms);
 #if CONFIG_LIB_SHELL == 1 && CONFIG_CAN_CMD == 1
@@ -311,8 +342,7 @@ void canif_status_run(void)
 		/* 状态未知或已离线，恢复后不能补发之前的控制请求。 */
 		if (port->bus_off || port->status_error) {
 			observe_busy(port, false);
-			port->tx_drop += port->pending;
-			port->pending = 0;
+			port->tx_drop += can_tx_clear(&port->tx_buf);
 		}
 	}
 #endif
@@ -335,26 +365,33 @@ void canif_tx_run(void)
 {
 	for (unsigned i = 0; i < port_count; ++i) {
 		canif_channel_t *port = &ports[i];
-		while (port->pending) {
+		for (;;) {
 			if (port->bus_off || port->status_error)
 				break;
-			const can_msg_t *msg = &port->tx[port->first];
+			const can_msg_t *msg = can_tx_peek(&port->tx_buf);
+			if (msg == NULL)
+				break;
 			int result = port->bus->send(msg);
 			observe_busy(port, result == CAN_SEND_BUSY);
 			if (result == CAN_SEND_BUSY)
 				break;
 
-			/* 已提交或明确失败才能释放队首，避免坏帧阻塞后续报文。 */
-			port->first = (port->first + 1) % CONFIG_CANIF_TX_QUEUE_SIZE;
-			--port->pending;
 			if (result == CAN_SEND_OK) {
+				(void)can_tx_pop(&port->tx_buf);
 				++port->submitted;
-			} else {
-				++port->tx_errors;
-				++port->tx_drop;
-				if (port->tx_failed)
-					port->tx_failed(msg);
+				continue;
 			}
+
+			/* 失败回调只借用本次帧，先复制再释放槽位，避免槽被覆盖后读错。 */
+			can_msg_t failed;
+			const bool notify = port->tx_failed != NULL;
+			if (notify)
+				failed = *msg;
+			(void)can_tx_pop(&port->tx_buf);
+			++port->tx_errors;
+			++port->tx_drop;
+			if (notify)
+				port->tx_failed(&failed);
 		}
 	}
 }

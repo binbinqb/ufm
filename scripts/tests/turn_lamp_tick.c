@@ -36,7 +36,7 @@ void sys_update(void)
 
 void hsd_init(void) {}
 void app_signal_init(void) {}
-int evb_can_init(void) { return 0; }
+int evb_can_init(unsigned required_ports) { assert(required_ports == 1U); return 0; }
 bool comm_init(void) { return true; }
 void comm_rx_run(uint32_t elapsed) { assert(elapsed == expected_elapsed); }
 void comm_tx_run(uint32_t elapsed) { assert(elapsed == expected_elapsed); }

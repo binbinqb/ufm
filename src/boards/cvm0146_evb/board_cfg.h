@@ -6,6 +6,11 @@
 
 int board_adc0_init(void);
 int board_adc1_init(void);
-int evb_can_init(void);
+/**
+ * @brief Start compiled CAN ports before product communication takes ownership.
+ * @param[in] required_ports Bit n requires hardware channel n, including if not built.
+ * @return Zero if all required ports started, or -1 if any is unavailable.
+ */
+int evb_can_init(unsigned required_ports);
 
 #endif

@@ -73,7 +73,7 @@ class TestRawTick(unittest.TestCase):
 
     def test_queue_age_at_zero(self):
         canif, dbc = SRC / "mid/canif", SRC / "mid/dbc"
-        self.build_and_run([HERE / "raw_tick.c", canif / "canif.c", dbc / "dbc_rx.c"],
+        self.build_and_run([HERE / "raw_tick.c", canif / "canif.c", canif / "can_buf_rx.c", canif / "can_buf_tx.c", dbc / "dbc_rx.c"],
                            [canif, dbc], ["199", "200", "201"])
 
     def test_turn_lamp_foreground(self):

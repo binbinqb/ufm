@@ -1,0 +1,65 @@
+"""Run CVM0146 CAN readiness checks against the four production drivers and shell."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+SRC = HERE.parents[1] / "src"
+SDK = SRC / "cpu/cvm0146/sdk"
+CASES = ("cold-rx", "cold-err", "cold-clear", "cold-remove", "regs", "flush", "ready",
+         "failed-reinit", "shell-fail", "shell-ready", "shell-busoff", "shell-owned")
+
+
+def build(directory, debug):
+    # C1A_DRIVER_DIR may name a frozen pre-fix directory to reproduce the red run.
+    drivers = Path(os.environ.get("C1A_DRIVER_DIR", SRC / "drivers/can"))
+    for name in ("ulp", "shell"):
+        (directory / name).mkdir(exist_ok=True)
+    shutil.copyfile(HERE / "can_cvm0146_host.h", directory / "ulp/sys.h")
+    (directory / "shell/shell.h").write_text(
+        "#pragma once\ntypedef struct shell_s shell_t;\n", encoding="ascii")
+    exe = directory / "can_startup.exe"
+    includes = [directory, SRC / "include", SRC / "mid/canif", SDK / "reg",
+                SDK / "drivers/flexcan"]
+    cmd = ["gcc", "-std=c99", "-O1", "-Wall", "-Wextra", "-Werror",
+           "-Wno-pointer-to-int-cast", "-Wno-unused-parameter",
+           f"-DCONFIG_DEBUG={debug}"]
+    for path in includes:
+        cmd.extend(["-I", path])
+    sources = [drivers / f"can{i}_cvm0146.c" for i in range(4)]
+    # The unmodified legacy shell has a signed loop index in its unrelated filter command.
+    shell_obj = directory / "can_cmd.o"
+    subprocess.run(cmd + ["-Wno-sign-compare", "-c", drivers / "can_cmd.c", "-o", shell_obj], check=True)
+    subprocess.run(cmd + sources + [shell_obj, HERE / "can_cvm0146_startup.c",
+                                    "-o", exe], check=True)
+    return exe
+
+
+class TestCanStartup(unittest.TestCase):
+    def test_driver_and_shell(self):
+        for debug in (0, 1):
+            with tempfile.TemporaryDirectory() as temp:
+                exe = build(Path(temp), debug)
+                for port in range(4):
+                    for case in CASES:
+                        with self.subTest(debug=debug, port=port, case=case):
+                            run = subprocess.run([exe, str(port), case], capture_output=True,
+                                                 text=True, timeout=3)
+                            self.assertEqual(run.returncode, 0, run.stderr)
+                            if case.startswith("shell-"):
+                                replies = run.stdout.strip().splitlines()
+                                self.assertEqual(replies[0], f"<+0, CAN{port}")
+                                expected = {"shell-fail": "<-300,", "shell-owned": "<-200,"}
+                                self.assertTrue(replies[-1].startswith(expected.get(case, "<+0,")),
+                                                replies)
+                            if case == "regs":
+                                self.assertIn(f"CAN{port} MCR=", run.stdout)
+                                self.assertIn("FRZACK=1", run.stdout)
+                                self.assertIn("CTRL1=00001555", run.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

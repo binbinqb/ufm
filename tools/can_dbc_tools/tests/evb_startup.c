@@ -245,8 +245,9 @@ static bool s2_pressed(void)
     return true;
 }
 
-int evb_can_init(void)
+int evb_can_init(unsigned required_ports)
 {
+    assert(required_ports == 3U);
     uint32_t reason;
     assert(app_signal_read_reset_reason(&reason, NULL) && reason == 2u);
     if (strcmp(scenario, "dbc_failure") == 0)

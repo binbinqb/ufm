@@ -29,6 +29,18 @@ canif_channel_t comm_ports[] = {
 const unsigned comm_port_count = COUNT(comm_ports);
 volatile comm_faults_t comm_faults[COUNT(comm_ports)];
 
+unsigned comm_required_can_mask(void)
+{
+	unsigned required = 0;
+	for (unsigned i = 0; i < comm_port_count; ++i) {
+		const unsigned channel = comm_ports[i].channel;
+		if (channel >= 4U)
+			return ~0U; /* Invalid EVB port: no set of four controllers satisfies it. */
+		required |= 1U << channel;
+	}
+	return required;
+}
+
 void comm_observe_status(uint32_t now_ms)
 {
 	for (unsigned i = 0; i < comm_port_count; ++i) {

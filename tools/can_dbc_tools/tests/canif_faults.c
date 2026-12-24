@@ -52,9 +52,14 @@ static int send0(const can_msg_t *msg)
     return CAN_SEND_OK;
 }
 
+static uint8_t sent3[8];
+static unsigned sent3_count;
+
 static int send3(const can_msg_t *msg)
 {
     assert(msg->id == 0x123);
+    assert(sent3_count < sizeof(sent3));
+    sent3[sent3_count++] = msg->data[0];
     return CAN_SEND_OK;
 }
 
@@ -217,14 +222,14 @@ static void test_tx(void)
     now = UINT32_MAX - 3u;
     send_result = CAN_SEND_BUSY;
     canif_tx_run();
-    assert(!sent && p->pending == 5 && q->submitted == 1);
+    assert(!sent && can_tx_count(&p->tx_buf) == 5 && q->submitted == 1);
     assert(p->tx_peak == 5 && p->tx_busy && !q->tx_busy);
     now = 0;
     canif_tx_run();
     assert(p->busy_start_ms == UINT32_MAX - 3u && p->busy_max_ms == 4u);
     now = 5;
     canif_tx_run();
-    assert(p->busy_max_ms == 9 && p->pending == 5);
+    assert(p->busy_max_ms == 9 && can_tx_count(&p->tx_buf) == 5);
     now = 7;
     send_result = CAN_SEND_OK;
     canif_tx_run();
@@ -237,7 +242,7 @@ static void test_tx(void)
         assert(canif_send(0, &m) == CANIF_TX_ACCEPTED);
         canif_tx_run();
     }
-    assert(p->tx_errors == 2 && failures == 2 && !p->pending);
+    assert(p->tx_errors == 2 && failures == 2 && can_tx_count(&p->tx_buf) == 0);
     assert(canif_send(0, &m) == CANIF_TX_ACCEPTED);
     send_result = CAN_SEND_BUSY;
     canif_tx_run();
@@ -245,7 +250,7 @@ static void test_tx(void)
     state = CAN_NODE_BUS_OFF;
     canif_status_run();
     assert(!p->tx_busy && p->busy_max_ms == 20);
-    assert(!p->pending && p->bus_off && p->tx_drop == 4);
+    assert(can_tx_count(&p->tx_buf) == 0 && p->bus_off && p->tx_drop == 4);
     assert(canif_send(0, &m) == CANIF_TX_OFFLINE);
     state = CAN_NODE_ERROR_ACTIVE;
     status_failed = true;
@@ -273,11 +278,13 @@ static void test_tx_wrap(void)
     can_msg_t msg = {.id=0x123, .dlc=1};
     const unsigned capacity = CONFIG_CANIF_TX_QUEUE_SIZE;
 
-    /* 先让队首走到数组末尾，再跨过末尾放一条主动帧。 */
-    while (port->first != capacity - 1) {
+    /* Drive the queue head to the last physical slot through observable sends. */
+    sent3_count = 0;
+    for (unsigned i = 0; i + 1U < capacity; ++i) {
         assert(canif_send(3, &msg) == CANIF_TX_ACCEPTED);
         canif_tx_run();
     }
+    sent3_count = 0;
     msg.data[0] = 1;
     assert(canif_send_latest(3, &msg) == CANIF_TX_ACCEPTED);
     msg.data[0] = 2;
@@ -286,12 +293,10 @@ static void test_tx_wrap(void)
     assert(canif_send_latest(3, &msg) == CANIF_TX_ACCEPTED);
     msg.data[0] = 4;
     assert(canif_send_latest(3, &msg) == CANIF_TX_ACCEPTED);
-    assert(port->pending == 3);
-    assert(port->tx[capacity - 1].data[0] == 1);
-    assert(port->tx[0].data[0] == 2);
-    assert(port->tx[1].data[0] == 4);
+    assert(can_tx_count(&port->tx_buf) == 3);
     canif_tx_run();
-    assert(port->pending == 0);
+    assert(can_tx_count(&port->tx_buf) == 0);
+    assert(sent3_count == 3 && sent3[0] == 1 && sent3[1] == 2 && sent3[2] == 4);
 }
 
 int main(void)
