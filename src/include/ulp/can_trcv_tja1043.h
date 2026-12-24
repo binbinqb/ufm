@@ -34,7 +34,14 @@ typedef struct {
  * The mode is CAN_TRCV_STATE_UNINIT until cantrcv_cfg(&self->base) succeeds.
  * GPIO_NONE for EN or STB_N is accepted at bind time; cfg then reports
  * CAN_TRCV_UNSUPPORTED. ERR_N may be GPIO_NONE when only mode control is used.
- *
+ * @param[out] self Instance storage; no GPIO access occurs at bind time.
+ * @param[in] en_pin Non-inverted output handle with safe initial LOW level.
+ * @param[in] standby_pin Non-inverted STB_N output handle.
+ * @param[in] err_pin Optional non-inverted ERR_N input handle, or GPIO_NONE.
+ * @note Board configuration must provide distinct physical pins, correct
+ *       directions and safe initial levels. The driver does not validate them.
+ *       Request Sleep in the foreground with a running microsecond time base,
+ *       before stopping system clocks; the result is not physical Sleep confirmation.
  * @return CAN_TRCV_OK, or CAN_TRCV_INVALID for a null object.
  */
 int cantrcv_tja1043_init(cantrcv_tja1043_t *self, int en_pin,
@@ -42,6 +49,8 @@ int cantrcv_tja1043_init(cantrcv_tja1043_t *self, int en_pin,
 
 /**
  * @brief Read the raw ERR_N output of the part.
+ * @param[in] self Configured instance with a non-inverted ERR_N input.
+ * @param[out] asserted Active-low flag; unchanged on failure.
  *
  * ERR_N is active LOW, so @p asserted is 1 for a LOW level and 0 for HIGH.
  * The flag shown on ERR_N depends on the current operating mode (wake flag,

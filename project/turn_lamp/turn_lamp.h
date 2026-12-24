@@ -3,8 +3,8 @@
 
 #include "button.h"
 
-typedef enum { TURN_OFF, TURN_LEFT, TURN_RIGHT, TURN_HAZARD } turn_mode_t;
-typedef enum { LAMP_OFF, LAMP_ON, LAMP_FAULT, LAMP_INVALID } lamp_status_t;
+typedef enum { TURN_OFF, TURN_LEFT, TURN_RIGHT, TURN_HAZARD } turn_mode_t;// 2hsd+3 button
+typedef enum { LAMP_OFF, LAMP_ON, LAMP_FAULT, LAMP_INVALID } lamp_status_t;//一个灯
 enum { LEFT_LAMP, RIGHT_LAMP, LAMP_COUNT };
 
 turn_mode_t turn_mode(void);

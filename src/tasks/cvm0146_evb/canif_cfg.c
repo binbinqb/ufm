@@ -1,3 +1,13 @@
+/**
+ * @file    canif_cfg.c
+ * @brief   Declare EVB CAN channels, route order and required-port mask.
+ * @details The product owns static channel storage and RX fences. Diagnostic
+ *          routes precede the DBC data routes on CAN0; the board uses the
+ *          required mask to decide whether communication may start.
+ * @par File type
+ * Product communication configuration.
+ * @author  binbina <qingbinjia@qq.com>
+ */
 #include "canif_cfg.h"
 #include "comm.h"
 

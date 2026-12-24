@@ -12,17 +12,17 @@
  *          Go-to-Sleep or Listen-only stays inside a subclass and is never a
  *          public state.
  *
- *          @c state records the last mode written successfully by the driver.
- *          It is not a hardware readback. A failed hardware access puts the
- *          instance in UNKNOWN; only cantrcv_cfg() may recover it.
+ *          @c state records the last successfully issued mode request.
+ *          It is not a hardware readback; a pending wake can prevent actual
+ *          Sleep. A failed hardware access puts the instance in UNKNOWN;
+ *          only cantrcv_cfg() may recover it.
  *
  * @par File type
  * Platform driver interface.
  * @author  binbina <qingbinjia@qq.com>
  * @date    2026-12-23
- * @note    One instance is driven from one serialized context. The base does
- *          not lock; it must not be called from an ISR concurrently with the
- *          task that owns the instance.
+ * @note    One serialized foreground context owns each instance and its
+ *          control pins. The base does not lock or read back the physical mode.
  */
 #ifndef ULP_CAN_TRCV_H
 #define ULP_CAN_TRCV_H
@@ -34,9 +34,9 @@ extern "C" {
 /** @brief Mode known to the driver for one transceiver. */
 typedef enum {
 	CAN_TRCV_STATE_UNINIT = 0, /* bound to pins/ops, cantrcv_cfg() not yet OK */
-	CAN_TRCV_STATE_STANDBY,    /* active: no bus transmission or reception */
+	CAN_TRCV_STATE_STANDBY,    /**< Requested standby; normal traffic disabled, wake monitoring may remain. */
 	CAN_TRCV_STATE_NORMAL,     /* active: full bus communication */
-	CAN_TRCV_STATE_SLEEP,      /* active: lowest power, wake by NORMAL */
+	CAN_TRCV_STATE_SLEEP,      /**< Sleep request completed; physical Sleep requires separate evidence. */
 	CAN_TRCV_STATE_UNKNOWN     /* hardware access failed; mode not trustworthy */
 } cantrcv_state_t;
 
@@ -53,7 +53,7 @@ typedef struct cantrcv cantrcv_t;
 /**
  * @brief Part-specific hardware operations.
  *
- * @c cfg configures the control interface and leaves the part in STANDBY.
+ * @c cfg configures the control interface and requests STANDBY.
  * @c set writes the requested active mode. It returns UNSUPPORTED before any
  * hardware access when the part lacks that mode, and IO after a failed access.
  * A subclass never updates cantrcv_t.state.
@@ -66,11 +66,12 @@ typedef struct {
 /** @brief Base object: ops table owned by the subclass and the driver state. */
 struct cantrcv {
 	const cantrcv_ops_t *ops;
-	cantrcv_state_t state; /* last successfully written mode, never a pin read */
+	cantrcv_state_t state; /**< Last successfully issued mode request, never a pin read. */
 };
 
 /**
- * @brief Re-establish the control interface and leave the part in STANDBY.
+ * @brief Re-establish the control interface and request STANDBY.
+ * @param[in,out] self The instance owned by the foreground caller.
  *
  * Valid only from UNINIT and UNKNOWN. Hardware access failure leaves the
  * state UNKNOWN; success sets STANDBY. UNSUPPORTED means no control interface
@@ -97,6 +98,8 @@ static inline int cantrcv_cfg(cantrcv_t *self)
 
 /**
  * @brief Request one active mode.
+ * @param[in,out] self The configured instance.
+ * @param[in] mode Requested mode, not physical feedback.
  *
  * Legal transitions follow the AUTOSAR CanTrcv state machine:
  *   STANDBY -> NORMAL, SLEEP
@@ -151,7 +154,9 @@ static inline int cantrcv_set(cantrcv_t *self, cantrcv_state_t mode)
 }
 
 /**
- * @brief Read the mode the driver last wrote successfully.
+ * @brief Read the mode the driver last requested successfully.
+ * @param[in] self The transceiver instance.
+ * @param[out] mode Last known request; unchanged on failure.
  *
  * Only an active, known state is returned. UNINIT and UNKNOWN make this
  * function fail because there is no trustworthy operating mode to report.

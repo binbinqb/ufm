@@ -29,7 +29,9 @@ typedef struct {
  *
  * The mode is CAN_TRCV_STATE_UNINIT until cantrcv_cfg(&self->base) succeeds.
  * GPIO_NONE is accepted at bind time; cfg then reports CAN_TRCV_UNSUPPORTED.
- *
+ * @param[out] self Instance storage; no GPIO access occurs at bind time.
+ * @param[in] standby_pin Non-inverted output handle with safe initial HIGH level.
+ *            Board configuration owns pin direction, polarity and exclusivity.
  * @return CAN_TRCV_OK, or CAN_TRCV_INVALID for a null object.
  */
 int cantrcv_tja1042_init(cantrcv_tja1042_t *self, int standby_pin);

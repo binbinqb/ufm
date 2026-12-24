@@ -17,7 +17,35 @@
 /*******************************************************************************
  * the includes
  ******************************************************************************/
+/*
+DbcComm 夹在 CanIf 和生成绑定之间，只管「报文什么时候收/发、什么时候失效」
+—— 对外 API ——
 
+DbcComm_Init(obj,send)      → 校验 node/配置表/回调 → 清 tx/rx 状态与开关 → initialized=true
+DbcComm_Run(obj)            → RunTx(obj,1) → RunRx(obj,1)    兼容入口，与拆分调度二选一
+DbcComm_SendByIndex(obj,i)  → send_frame(false) → 成功则清 pending/retry    主动发送
+DbcComm_EnableTx(obj,en)    → 逐条设 phaseMs=period-1 / 0 → 清 pending/retry
+DbcComm_RunTx(obj,elapsed)  → advance_period → 重试等待 → send_frame(true) → 结果分支
+DbcComm_EnableRx(obj,en)    → 逐条 invalidate_rx(false)    关闭时让有效数据失效
+DbcComm_RunRx(obj,elapsed)  → 逐条 remaining 比较 → 超时则 invalidate_rx(true)
+DbcComm_TryReceive(obj,msg) → TryReceiveTimed(obj,msg,0,0)
+DbcComm_TryReceiveAged(obj,msg,age) → TryReceiveTimed(obj,msg,age,0)
+DbcComm_TryReceiveTimed(obj,msg,age,ts) → 四道门 → tryUnpack → 更新状态 → onAccepted(ts)
+
+—— 内部支撑 ——
+
+send_frame(obj,info,latest) ← SendByIndex / RunTx → tryPack → obj->send(node,msg,latest)
+advance_period(slot,period,elapsed) ← RunTx   相位推进，到点置 pending
+invalidate_rx(slot,info,timedOut) ← EnableRx / RunRx → ResetRxState → onInvalidated（仅有效→无效）
+DbcComm_ResetRxState(slot,timedOut) ← Init / invalidate_rx   清 elapsedMs、valid，设 isTimeout
+
+产品 comm_init   → dbc_bind_init(dbc_send) → 各实例 DbcComm_Init
+产品 comm_rx_run → dbc_bind_rx_elapsed → DbcComm_RunRx；canif_rx_run → DbcComm_TryReceiveTimed
+产品 comm_tx_run → dbc_bind_tx_elapsed → DbcComm_RunTx
+生成绑定 send_frame → tryPack → cantools pack → obj->send → dbc_send → CanIf
+
+
+*/
 #include "dbc_internal.h"
 #include <stddef.h>
 

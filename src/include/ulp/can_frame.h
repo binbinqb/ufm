@@ -1,3 +1,14 @@
+/**
+ * @file    can_frame.h
+ * @brief   Classic CAN frame with a pure identifier and explicit format bits.
+ * @details DLC is the data-frame payload length or the requested data length
+ *          for a remote frame (0..8 bytes); a remote frame has no data payload.
+ *          IDE selects an 11-bit or 29-bit identifier. A valid frame
+ *          representation does not imply every controller supports its TX mode.
+ * @par File type
+ * Platform frame interface.
+ * @author  binbina <qingbinjia@qq.com>
+ */
 #ifndef ULP_CAN_FRAME_H
 #define ULP_CAN_FRAME_H
 

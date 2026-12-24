@@ -1,3 +1,13 @@
+/**
+ * @file    can.h
+ * @brief   Classic CAN controller interface and frame/filter contracts.
+ * @details Controller-specific capacities and supported operations are defined
+ *          by the selected driver. CVM0146 reserves up to 16 RX and 16 TX
+ *          mailboxes per instance; CanIf owns its separate software queues.
+ * @par File type
+ * Platform driver interface.
+ * @author  binbina <qingbinjia@qq.com> (UFM adaptation).
+ */
 /*
  *  miaofng@2010-00-00 initial version
  *  miaofng@2021-07-01 port to ulp8 platform
@@ -12,27 +22,30 @@
 #include "ulp/sys.h"
 
 /*
-IDE/RTR in CAN_ID are easy for cmd i/f
-IDE/RTR in msg.ide/msg.rtr are easy for programmer
-both method are supported!
-*/
-#define CAN_CID_IDE (1U << 31)     //set to force a eid, default = auto identify
-#define CAN_CID_RTR (1U << 30)     //set to indicates rtr frame instead of data frame
+ * Legacy direct-driver ID flags remain available for command interfaces and
+ * filter keys. CanIf requires a pure identifier and separate IDE/RTR fields.
+ * CVM0146 direct TX accepts the legacy IDE flag or infers IDE from ID > 0x7FF;
+ * it rejects RTR in either representation. RX uses separate IDE/RTR fields.
+ */
+#define CAN_CID_IDE (1U << 31)     /**< @brief Legacy extended-ID flag and filter key bit. */
+#define CAN_CID_RTR (1U << 30)     /**< @brief Legacy remote-frame flag and filter key bit. */
 
-#define CAN_MSK_SID 0x07FF      //match all 11bit sid
-#define CAN_MSK_EID 0x1FFFFFFF  //match all 29bit eid
-#define CAN_MSK_IDE (1U << 31)   //match IDE bit, set to allow sid or eid, default(0) allow both
-#define CAN_MSK_RTR (1U << 30)   //match RTR bit, set to allow dat or rtr, default(0) allow both
+#define CAN_MSK_SID 0x07FF         /**< @brief Mask for all 11 standard identifier bits. */
+#define CAN_MSK_EID 0x1FFFFFFF     /**< @brief Mask for all 29 extended identifier bits. */
+#define CAN_MSK_IDE (1U << 31)     /**< @brief Compare IDE when set; ignore IDE when clear. */
+#define CAN_MSK_RTR (1U << 30)     /**< @brief Compare RTR when set; ignore RTR when clear. */
 
+/** @brief Controller startup configuration; baud is expressed in bit/s. */
 typedef struct {
 	uint32_t baud;
 	uint32_t silent : 1;
 	uint32_t loopback : 1;
 } can_cfg_t;
 
+/** @brief Hardware acceptance filter; a mask bit of zero ignores that key bit. */
 typedef struct {
 	uint32_t cid;
-	uint32_t msk; //0->ignore current bit(allow)
+	uint32_t msk;
 } can_filter_t;
 
 #define CAN_CFG_DEF { \
@@ -142,24 +155,32 @@ enum {
 };
 #endif
 
+/**
+ * @brief Controller operations; physical capacity and supported IOCTLs are driver-specific.
+ * @note On CVM0146, init has no return value: status must succeed before the
+ *       caller treats the controller as ready. A successful status read is not
+ *       proof of a healthy bus or physical transmission.
+ *       A consumer must not poll RX concurrently with an installed RX callback.
+ */
 typedef struct {
-	void (*init)(const can_cfg_t *cfg); //default filter = recv all
-	int (*send)(const can_msg_t *msg); //non blocked, auto select tbuf0..2
-	int (*recv)(can_msg_t *msg); //non blocked, auto search rbuf0..1
-	int (*filt)(const can_filter_t *filter, int n); //only use rbuf0
-	int (*ioctl)(int cmd, ...);
+	void (*init)(const can_cfg_t *cfg); /**< Initialize; the default filter accepts all. */
+	int (*send)(const can_msg_t *msg);  /**< Nonblocking submission to an available TX mailbox, not delivery. */
+	int (*recv)(can_msg_t *msg);       /**< Nonblocking read from an available RX mailbox. */
+	int (*filt)(const can_filter_t *filter, int n); /**< Configure hardware RX filters. */
+	int (*ioctl)(int cmd, ...);        /**< Driver-specific operations. */
 
-	//for low level register access
-	const void *regs;
+	const void *regs;                 /**< Debug register access; reads may consume hardware events. */
 
 #if CONFIG_CPU_CVM0146 == 1
-	/* CVM0146 FlexCAN extension */
-	int (*status)(can_status_t *status); //fault confinement/counters/events
+	/** @brief Sample confinement, TEC/REC, latched events and observed Bus-Off generation; 0 on success. */
+	int (*status)(can_status_t *status);
 #endif
 } can_bus_t;
 
+/** @brief Borrow one received frame for the duration of the driver callback. */
 typedef void (*can_rx_handler_t)(const can_bus_t *, can_msg_t *);
 #if CONFIG_CPU_CVM0146 == 1
+/** @brief Borrow the sampled error status for the duration of the error callback. */
 typedef void (*can_err_handler_t)(const can_bus_t *, const can_status_t *);
 #endif
 

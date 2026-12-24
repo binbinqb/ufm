@@ -13,8 +13,8 @@
 #include "ulp/can_trcv.h"
 #include "ulp/can_trcv_tja1042.h"
 
-#define TJA1042_STB_NORMAL 0
-#define TJA1042_STB_STANDBY 1
+#define TJA1042_STB_NORMAL 0  /**< @brief STB LOW requests normal operation. */
+#define TJA1042_STB_STANDBY 1 /**< @brief STB HIGH requests standby. */
 
 static cantrcv_tja1042_t *tja1042_of(cantrcv_t *base)
 {

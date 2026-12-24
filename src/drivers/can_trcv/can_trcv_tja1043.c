@@ -18,9 +18,9 @@
 #include "ulp/can_trcv.h"
 #include "ulp/can_trcv_tja1043.h"
 
-/* Datasheet t_h is 20..50 us; holding longer than the maximum guarantees
- * that the Go-to-Sleep command has completed before SLEEP is reported. */
-#define TJA1043_SLEEP_HOLD_US 60
+/* Datasheet t_h is 20..50 us. Hold Go-to-Sleep beyond the maximum
+ * with a running time base; a wake event may still prevent physical Sleep. */
+#define TJA1043_SLEEP_HOLD_US 60 /**< @brief Go-to-Sleep command hold time in us. */
 
 static cantrcv_tja1043_t *tja1043_of(cantrcv_t *base)
 {
@@ -86,7 +86,7 @@ static int tja1043_set(cantrcv_t *base, cantrcv_state_t mode)
 	}
 	if (mode == CAN_TRCV_STATE_SLEEP) {
 		/* The base only allows this from STANDBY. STB_N LOW and EN HIGH
-		 * is the Go-to-Sleep command; the part enters Sleep after t_h. */
+		 * is the Go-to-Sleep command. A wake event may prevent entry to Sleep. */
 		if (gpio_set_h(self->standby_pin, 0) != 0)
 			return CAN_TRCV_IO;
 		if (gpio_set_h(self->en_pin, 1) != 0)
