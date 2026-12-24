@@ -205,12 +205,15 @@ static int cmd_can_func(int argc, char *argv[])
 		if (argc == 3) {
 			int on = !strcmp(argv[2], "on");
 			sys_verify(on || !strcmp(argv[2], "off"));
+			can_rx_handler_t handler = NULL;
+			if (on)
+				handler = monitor_rx;
 #if CONFIG_CANIF == 1
 			if (port)
-				port->observer = on ? monitor_rx : NULL;
+				port->observer = handler;
 			else
 #endif
-				sys_verify(!can_cmd->ioctl(CAN_IOCTL_ISR_RX0, on ? monitor_rx : (can_rx_handler_t)0));
+				sys_verify(!can_cmd->ioctl(CAN_IOCTL_ISR_RX0, handler));
 		} else
 			sys_verify(argc == 2);
 		uint32_t mask = __get_PRIMASK();
@@ -291,7 +294,8 @@ static int cmd_can_func(int argc, char *argv[])
 	case CMD_SEXT:
 		{
 			can_msg_t msg = {.rtr = 0};
-			msg.ide = cmd == CMD_SEXT ? 1 : 0;
+			if (cmd == CMD_SEXT)
+				msg.ide = 1;
 			sys_verify(argc > 2);
 			sys_verify(sscanf(argv[2], "%x", &msg.id) == 1);
 			sys_verify(argc <= 11);

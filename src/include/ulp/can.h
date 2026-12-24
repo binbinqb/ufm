@@ -160,7 +160,12 @@ enum {
  * @note On CVM0146, init has no return value: status must succeed before the
  *       caller treats the controller as ready. A successful status read is not
  *       proof of a healthy bus or physical transmission.
- *       A consumer must not poll RX concurrently with an installed RX callback.
+ *       CVM0146 recv/filt and RX0/FILT_RX0/FLUSH_RX/FLUSH_RX0 reject an unready
+ *       controller or an installed RX callback. A rejected read leaves the
+ *       caller's frame unchanged. Register/unregister and foreground
+ *       operations must be serialized; the ISR owns RX while registered.
+ *       CVM0146 FLUSH_TX* succeeds only if every selected mailbox ends in
+ *       CODE 0/8 (reusable). It does not prove physical cancellation or delivery.
  */
 typedef struct {
 	void (*init)(const can_cfg_t *cfg); /**< Initialize; the default filter accepts all. */
@@ -184,7 +189,12 @@ typedef void (*can_rx_handler_t)(const can_bus_t *, can_msg_t *);
 typedef void (*can_err_handler_t)(const can_bus_t *, const can_status_t *);
 #endif
 
-//helper routines
+/**
+ * @brief Format one Classic CAN frame; NULL destination prints to the console.
+ * @param[out] dst Caller-owned buffer of at least 64 bytes, or NULL.
+ * @param[in]  msg Frame to format. NULL or DLC > 8 leaves an empty destination;
+ *                 no console line is printed for invalid input.
+ */
 void can_msg_print(char *dst, const can_msg_t *msg);
 
 extern const can_bus_t can0;

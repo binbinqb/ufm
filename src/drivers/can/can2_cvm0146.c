@@ -1,7 +1,19 @@
+/**
+ * @file    can2_cvm0146.c
+ * @brief   CVM0146 FlexCAN2 driver for Classic CAN.
+ * @details This instance owns its mailbox resources, error latch and interrupt callbacks.
+ * @author  binbina <qingbinjia@qq.com>
+ * @date    2026-12-24 (UFM revision)
+ */
+
 /*
- * CVM0146 FlexCAN2 driver (classic CAN)
- *
- * Self-contained instance driver.
+ * Foreground: can2.init -> can_init; send -> can_send_slot -> can_send_mb.
+ * Poll RX: can_poll_recv -> can_recv, only without an RX callback.
+ * Filter/flush RX: foreground ownership required before accessing mailboxes.
+ * Interrupt RX: can_rx_isr -> can_recv -> registered handler.
+ * Error status/ISR: sample -> can_record_errors -> restore IRQ mask;
+ * ISR then notifies the error handler in ISR context.
+ * CLEAR_ERR clears diagnostic events, never the observed Bus-Off generation.
  */
 
 #include "ulp/sys.h"

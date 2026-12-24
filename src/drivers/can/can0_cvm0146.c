@@ -1,38 +1,40 @@
-/*
- * CVM0146 FlexCAN0 driver (classic CAN)
- *
- * Self-contained instance driver.
- * Kvaser CH1 <-> CAN0
+/**
+ * @file    can0_cvm0146.c
+ * @brief   CVM0146 FlexCAN0 driver for Classic CAN.
+ * @details This instance owns its mailbox resources, error latch and interrupt callbacks.
+ * @author  binbina <qingbinjia@qq.com>
+ * @date    2026-12-24 (UFM revision)
  */
 /*
-前台主动调用
-对外函数表 can0（can_bus_t，571-579）:
+前台主动调用（EVB 接线：Kvaser CH1 ↔ CAN0）
+对外函数表 can0（can_bus_t）:
 can0.init(cfg)      → can_init → can_freeze / can_unfreeze
 can0.send(msg)      → can_send → can_send_slot → can_send_mb → can_mb_ptr
-can0.recv(msg)      → can_recv → can_mb_ptr
+can0.recv(msg)      → can_poll_recv → can_recv → can_mb_ptr
 can0.filt(f, n)     → can_filter → can_freeze / can_unfreeze → can_mb_ptr
-can0.status(&st)    → can_status → can_err_events
+can0.status(&st)    → can_status → can_record_errors / can_err_events
 can0.ioctl(cmd,...) → can_ioctl → handle_ioctl → 分派到下列命令
-ioctl 命令分派（handle_ioctl，481-545）:
-FLUSH_RX0 / FLUSH_RX → can_flush_rx           清 RX 标志
+ioctl 命令分派（handle_ioctl）:
+FLUSH_RX0 / FLUSH_RX → can_flush_rx           仅前台拥有 RX 时清标志
 FLUSH_TX0/1/2        → can_flush_tx(slot)     只 abort 指定 TX 邮箱
 FLUSH_TX             → can_flush_tx(-1)       全部 TX 邮箱
 TX0 / TX1 / TX2      → can_send_slot(slot)    → can_send_mb → can_mb_ptr
-RX0                  → can_recv               → can_mb_ptr
-FILT_RX0             → can_filter             → can_freeze / can_unfreeze → can_mb_ptr
+RX0                  → can_poll_recv → can_recv → can_mb_ptr
+FILT_RX0             → can_filter             无 RX 回调才配置过滤
 ISR_RX0              → can_set_rx_irq         装 on_rx，开关 MB 中断
 ISR_ERR              → handle_ioctl 内联      装 on_err，开关 ORed/Error 中断
-CLEAR_ERR            → handle_ioctl 内联      err_events=0 + 清硬件错误标志
+CLEAR_ERR            → handle_ioctl 内联      清诊断锁存与实际观测到的 W1C；保留断链代际
 硬件中断
 CAN0_ORed_0_15_MB_Handler → can_rx_isr → can_recv → dev.on_rx
 CAN0_ORed_Handler         → can_err_isr ┐
-CAN0_Error_Handler        → can_err_isr ┘ → can_status → dev.on_err
+CAN0_Error_Handler        → can_err_isr ┘ → 记录状态/代际 → 恢复 IRQ mask → ISR 内通知 dev.on_err
 
 底层支撑（被多处调用）:
 can_mb_ptr(mb)    ← can_flush_tx / can_send_mb / can_recv / can_filter   算邮箱寄存器地址
 can_freeze()      ← can_init / can_filter    进冻结，等 ACK（10 万次读）
 can_unfreeze()    ← can_init / can_filter    退冻结，等 ACK
 can_err_events()  ← can_status / can_err_isr    SDK 错误位 → CAN_ERR_* 并 OR 锁存
+can_record_errors() ← status / ISR / CLEAR_ERR  BOFFINT 每个可观察批次计代
 can_set_rx_irq()  ← handle_ioctl(ISR_RX0)    只在 on_rx 非空时 EnableIRQ
 
 */
