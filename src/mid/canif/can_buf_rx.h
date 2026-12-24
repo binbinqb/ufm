@@ -14,10 +14,19 @@
 #define ULP_CAN_BUF_RX_H
 
 #include "ulp/can.h"
-#include <limits.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <stdatomic.h>
 
-#if CONFIG_CANIF_RX_QUEUE_SIZE < 1 || CONFIG_CANIF_RX_QUEUE_SIZE >= UINT_MAX
+#if ATOMIC_INT_LOCK_FREE != 2
+#error CanIf requires always-lock-free unsigned atomics
+#endif
+
+/* C99 compile-time width check for the unsigned position and its atomic storage. */
+typedef char can_rx_position_width_check[
+	(sizeof(unsigned) == sizeof(uint32_t) && sizeof(atomic_uint) == sizeof(uint32_t)) ? 1 : -1];
+
+#if CONFIG_CANIF_RX_QUEUE_SIZE < 1 || CONFIG_CANIF_RX_QUEUE_SIZE >= UINT32_MAX
 #error CanIf requires an RX capacity with a representable spare slot
 #endif
 
@@ -27,11 +36,15 @@
 typedef struct {
 	can_msg_t frames[CAN_RX_SLOTS];
 	uint32_t arrival_ms[CAN_RX_SLOTS];
-	unsigned head; /**< @brief Next write slot; the ISR is its only writer. */
-	unsigned tail; /**< @brief Next read slot; the foreground is its only writer. */
+	atomic_uint head; /**< @brief Next write slot; the ISR is its only writer. */
+	atomic_uint tail; /**< @brief Next read slot; the foreground is its only writer. */
 } can_rx_buf_t;
 
-/** @brief Reset an idle queue before enabling its producer; unused slots need no clearing. */
+/**
+ * @brief Initialize or reset the atomic positions with both contexts stopped.
+ * @note Neither producer nor consumer may access an uninitialized queue.
+ *       Do not reset or copy a queue while either context can access it.
+ */
 void can_rx_init(can_rx_buf_t *buf);
 
 /**

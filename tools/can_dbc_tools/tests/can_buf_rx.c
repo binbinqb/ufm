@@ -15,13 +15,13 @@ int main(void)
 	can_msg_t sample = { .id = 0x123U, .ide = 1, .dlc = 8 };
 	can_msg_t out = { .id = 0x55U };
 	unsigned expected_slot = 0;
-	unsigned slot = UINT_MAX;
+	unsigned slot = UINT32_MAX;
 	uint32_t received_ms = 123;
 
 	can_rx_init(&buf);
 	assert(can_rx_position(&buf) == 0);
 	assert(!can_rx_pop(&buf, &out, &received_ms, &slot));
-	assert(out.id == 0x55U && received_ms == 123U && slot == UINT_MAX);
+	assert(out.id == 0x55U && received_ms == 123U && slot == UINT32_MAX);
 	assert(can_rx_push(&buf, NULL, 0) == 0);
 	for (unsigned cycle = 0; cycle < CAN_RX_SLOTS + 1U; ++cycle) {
 		for (unsigned i = 0; i < CONFIG_CANIF_RX_QUEUE_SIZE; ++i) {

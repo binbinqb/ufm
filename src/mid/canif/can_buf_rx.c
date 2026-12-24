@@ -32,8 +32,8 @@ void can_rx_init(can_rx_buf_t *buf)
 {
 	if (buf == NULL)
 		return;
-	buf->head = 0;
-	buf->tail = 0;
+	atomic_init(&buf->head, 0U);
+	atomic_init(&buf->tail, 0U);
 }
 
 unsigned can_rx_push(can_rx_buf_t *buf, const can_msg_t *msg, uint32_t received_ms)
@@ -41,15 +41,15 @@ unsigned can_rx_push(can_rx_buf_t *buf, const can_msg_t *msg, uint32_t received_
 	if (buf == NULL || msg == NULL)
 		return 0;
 
-	unsigned head = __atomic_load_n(&buf->head, __ATOMIC_RELAXED);
+	unsigned head = atomic_load_explicit(&buf->head, memory_order_relaxed);
 	unsigned next = next_slot(head);
-	unsigned tail = __atomic_load_n(&buf->tail, __ATOMIC_ACQUIRE);
+	unsigned tail = atomic_load_explicit(&buf->tail, memory_order_acquire);
 	if (next == tail)
 		return 0;
 
 	buf->frames[head] = *msg;
 	buf->arrival_ms[head] = received_ms;
-	__atomic_store_n(&buf->head, next, __ATOMIC_RELEASE);
+	atomic_store_explicit(&buf->head, next, memory_order_release);
 
 	/* Use the same tail snapshot even if the foreground has since consumed a frame. */
 	if (next > tail)
@@ -64,18 +64,18 @@ bool can_rx_pop(can_rx_buf_t *buf, can_msg_t *msg, uint32_t *received_ms, unsign
 	if (received_ms == NULL || slot == NULL)
 		return false;
 
-	unsigned tail = __atomic_load_n(&buf->tail, __ATOMIC_RELAXED);
-	if (tail == __atomic_load_n(&buf->head, __ATOMIC_ACQUIRE))
+	unsigned tail = atomic_load_explicit(&buf->tail, memory_order_relaxed);
+	if (tail == atomic_load_explicit(&buf->head, memory_order_acquire))
 		return false;
 
 	*msg = buf->frames[tail];
 	*received_ms = buf->arrival_ms[tail];
 	*slot = tail;
-	__atomic_store_n(&buf->tail, next_slot(tail), __ATOMIC_RELEASE);
+	atomic_store_explicit(&buf->tail, next_slot(tail), memory_order_release);
 	return true;
 }
 
 unsigned can_rx_position(const can_rx_buf_t *buf)
 {
-	return __atomic_load_n(&buf->head, __ATOMIC_ACQUIRE);
+	return atomic_load_explicit(&buf->head, memory_order_acquire);
 }
