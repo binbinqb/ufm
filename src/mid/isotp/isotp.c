@@ -14,6 +14,21 @@
  * OR CONSEQUENTIAL DAMAGES, FOR ANY REASON WHATSOEVER.
  */
 
+/**
+ * @file    isotp.c
+ * @brief   Segment and reassemble fixed-ID Classic CAN payloads.
+ * @author  binbina <qingbinjia@qq.com> (UFM adaptation; original CVA notice retained)
+ * @note    TP1 revision, 2026-12-24. One foreground; no dynamic allocation.
+ */
+/*
+ * Send -> SendWithId -> SF or FF -> WAIT_FC (INPROGRESS, BS=0)
+ *   -> physical CTS -> Poll -> CF -> WAIT_FC / submitted IDLE.
+ * HandleIncomingCanMsg -> SF / FF -> FC submit -> CF reassembly -> FULL
+ *   -> Receive (enough capacity) -> IDLE. Abort drops software state.
+ * FULL survives invalid inputs; FC continues to serve independent TX.
+ * Deadline and STmin observations use the processing/submission clock.
+ */
+
 /*******************************************************************************
  * the includes
  ******************************************************************************/
@@ -41,6 +56,8 @@
 
 /* invalid bs */
 #define ISOTP_INVALID_BS                   0xFFFF
+#define ISOTP_MAX_PAYLOAD_SIZE             (4095U) /**< Classic 12-bit FF_DL maximum. */
+#define ISOTP_MAX_STANDARD_ID              (0x7FFU) /**< Fixed standard CAN addressing. */
 
 /*! \brief Network layer result code
  */
@@ -109,7 +126,7 @@
  *         +-------------------------+-----------+-----------+-----------+-----------+-----+
  *         | nibble #0   | nibble #1 | nibble #2 | nibble #3 | nibble #4 | nibble #5 | ... |
  *         +-------------+-----------+-----------+-----------+-----------+-----------+-----+
- *         | PCIType = 1 | FS        | BS                    | STmin                 | ... |
+ *         | PCIType = 3 | FS        | BS                    | STmin                 | ... |
  *         +-------------+-----------+-----------------------+-----------------------+-----+
  */
 #define IsoTp_SetFCFlowState(byte, fs) (byte[0] &= (((uint8_t)fs) | 0xf0))
@@ -156,7 +173,7 @@ typedef struct _IsoTp_MsgType_
  * the functions
  ******************************************************************************/
 
-/* st_min to microsecond */
+/* Encode the locally advertised STmin in milliseconds. */
 static uint8_t IsoTp_MsToStMin(uint8_t ms)
 {
     uint8_t stMin;
@@ -170,7 +187,7 @@ static uint8_t IsoTp_MsToStMin(uint8_t ms)
     return stMin;
 }
 
-/* st_min to msec  */
+/* Decode STmin conservatively for a millisecond submission clock. */
 static uint8_t IsoTp_StMinToMs(uint8_t stMin)
 {
     uint8_t ms;
@@ -185,7 +202,8 @@ static uint8_t IsoTp_StMinToMs(uint8_t stMin)
     }
     else
     {
-        ms = 0;
+        /* Reserved STmin encodings use the conservative Classic CAN limit. */
+        ms = 0x7F;
     }
 
     return ms;
@@ -342,14 +360,17 @@ static int8_t IsoTp_ReceiveSingleFrame(IsoTpType *obj, const IsoTp_MsgType *pMsg
         return ISOTP_RET_LENGTH;
     }
 
+    if(IsoTp_GetSFDataLen(pMsg->byte) > obj->receiveBufferSize)
+    {
+        return ISOTP_RET_OVERFLOW;
+    }
+
     /* Copying data */
-    /* polyspace-begin DEFECT:OUT_BOUND_ARRAY [No action planned:High] "Still keep default because one frame max length is 8" */
     obj->receiveSize = IsoTp_GetSFDataLen(pMsg->byte);
     for(index = 0; index < obj->receiveSize; ++index)
     {
         obj->receiveBuffer[index] = pMsg->byte[index + 1];
     }
-    /* polyspace-end DEFECT:OUT_BOUND_ARRAY [No action planned:High] "Still keep default because one frame max length is 8" */
 
     return ISOTP_RET_OK;
 }
@@ -461,6 +482,10 @@ static int8_t IsoTp_ReceiveFlowControlFrame(IsoTpType *obj, const IsoTp_MsgType 
 
 int8_t IsoTp_Send(IsoTpType *obj, const uint8_t payload[], uint16_t size)
 {
+    if(obj == NULL || !obj->ready)
+    {
+        return ISOTP_RET_ERROR;
+    }
     return IsoTp_SendWithId(obj, obj->sendArbitrationId, payload, size);
 }
 
@@ -468,11 +493,21 @@ int8_t IsoTp_SendWithId(IsoTpType *obj, uint32_t id, const uint8_t payload[], ui
 {
     int8_t  ret;
     uint16_t i = 0;
-    (void)id; /* 本端发送 ID 由初始化配置指定。 */
-
-    if(obj == NULL)
+    if(obj == NULL || !obj->ready)
     {
         return ISOTP_RET_ERROR;
+    }
+    if(payload == NULL || id != obj->sendArbitrationId)
+    {
+        return ISOTP_RET_ERROR;
+    }
+    if(size == 0U)
+    {
+        return ISOTP_RET_LENGTH;
+    }
+    if(size > ISOTP_MAX_PAYLOAD_SIZE)
+    {
+        return ISOTP_RET_OVERFLOW;
     }
 
     if(size > obj->sendBufferSize)
@@ -496,6 +531,9 @@ int8_t IsoTp_SendWithId(IsoTpType *obj, uint32_t id, const uint8_t payload[], ui
     /* Copy into local buffer */
     obj->sendSize   = size;
     obj->sendOffset = 0;
+    obj->sendSN = 0U;
+    obj->sendBsRemain = 0U;
+    obj->sendWaitFrameCount = 0U;
     for(i = 0; i < size; ++i)
     {
         obj->sendBuffer[i] = payload[i];
@@ -505,6 +543,11 @@ int8_t IsoTp_SendWithId(IsoTpType *obj, uint32_t id, const uint8_t payload[], ui
     {
         /* Send single frame */
         ret = IsoTp_SendSingleFrame(obj);
+        if(ISOTP_RET_OK == ret)
+        {
+            obj->sendStatus = ISOTP_SEND_STATUS_IDLE;
+            obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_OK;
+        }
     }
     else
     {
@@ -524,8 +567,11 @@ int8_t IsoTp_SendWithId(IsoTpType *obj, uint32_t id, const uint8_t payload[], ui
             obj->sendStatus         = ISOTP_SEND_STATUS_INPROGRESS;
         }
     }
-    /* polyspace-end DEFECT:NULL_PTR [No action planned:High] "Still keep default because the null pointer is handled" */
-
+    if(ISOTP_RET_OK != ret)
+    {
+        obj->sendStatus = ISOTP_SEND_STATUS_ERROR;
+        obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_ERROR;
+    }
     return ret;
 }
 
@@ -534,7 +580,31 @@ void IsoTp_HandleIncomingCanMsg(IsoTpType *obj, uint32_t id, const uint8_t *data
     int8_t        ret;
     IsoTp_MsgType msg;
 
+    if(obj == NULL || !obj->ready || data == NULL)
+    {
+        return;
+    }
     if(len < 2 || len > 8)
+    {
+        return;
+    }
+
+    uint8_t pci = IsoTp_GetPciType(data);
+    if(id != obj->physId)
+    {
+        /* Functional addressing permits only SF, never interrupts physical RX. */
+        if(id != obj->funcId || pci != ISOTP_PCI_TYPE_SINGLE_FRAME)
+        {
+            return;
+        }
+        if(obj->receiveStatus == ISOTP_RECEIVE_STATUS_INPROGRESS)
+        {
+            return;
+        }
+    }
+    /* RX FULL belongs to the application. TX flow control remains independent. */
+    if(obj->receiveStatus == ISOTP_RECEIVE_STATUS_FULL &&
+       pci != ISOTP_PCI_TYPE_FLOW_CONTROL_FRAME)
     {
         return;
     }
@@ -549,174 +619,166 @@ void IsoTp_HandleIncomingCanMsg(IsoTpType *obj, uint32_t id, const uint8_t *data
         msg.byte[i + len] = 0; /* Padding */
     }
 
-    switch(IsoTp_GetPciType(msg.byte))
+    switch(pci)
     {
     case ISOTP_PCI_TYPE_SINGLE_FRAME:
         {
-            /* Update protocol result */
-            if(ISOTP_RECEIVE_STATUS_INPROGRESS == obj->receiveStatus)
-            {
-                obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_UNEXP_PDU;
-            }
-            else
-            {
-                obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_OK;
-            }
-
-            /* Handle message */
+            /* A malformed SF must not disturb an existing physical transfer. */
             ret = IsoTp_ReceiveSingleFrame(obj, &msg, len);
-
             if(ISOTP_RET_OK == ret)
             {
                 obj->receiveArbitrationId = id;
-                /* Change status */
+                obj->receiveOffset = obj->receiveSize;
+                obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_OK;
                 obj->receiveStatus = ISOTP_RECEIVE_STATUS_FULL;
             }
             break;
         }
     case ISOTP_PCI_TYPE_FIRST_FRAME:
         {
-            /* Update protocol result */
-            if(ISOTP_RECEIVE_STATUS_INPROGRESS == obj->receiveStatus)
-            {
-                obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_UNEXP_PDU;
-            }
-            else
-            {
-                obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_OK;
-            }
-
-            /* Handle message */
             ret = IsoTp_ReceiveFirstFrame(obj, &msg, len);
-
-            /* If overflow happened */
             if(ISOTP_RET_OVERFLOW == ret)
             {
-                /* Update protocol result */
-                obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_BUFFER_OVFLW;
-                /* Change status */
-                obj->receiveStatus = ISOTP_RECEIVE_STATUS_IDLE;
-                /* Send error message */
-                IsoTp_SendFlowControl(obj, ISOTP_PCI_FLOW_STATUS_OVERFLOW, 0, 0);
+                /* Reject an oversized FF without disturbing the current RX. */
+                if(obj->receiveStatus == ISOTP_RECEIVE_STATUS_IDLE)
+                {
+                    obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_BUFFER_OVFLW;
+                    (void)IsoTp_SendFlowControl(obj, ISOTP_PCI_FLOW_STATUS_OVERFLOW, 0, 0);
+                }
+                break;
+            }
+            if(ISOTP_RET_OK != ret)
+            {
                 break;
             }
 
-            /* If receive successful */
-            if(ISOTP_RET_OK == ret)
+            obj->receiveArbitrationId = id;
+            obj->receiveBlockSizeCount = obj->blockSize;
+            ret = IsoTp_SendFlowControl(obj, ISOTP_PCI_FLOW_STATUS_CONTINUE,
+                                       obj->receiveBlockSizeCount, ISOTP_DEFAULT_ST_MIN);
+            if(ISOTP_RET_OK != ret)
             {
-                obj->receiveArbitrationId = id;
-                /* Change status */
-                obj->receiveStatus = ISOTP_RECEIVE_STATUS_INPROGRESS;
-                /* Send FC frame */
-                obj->receiveBlockSizeCount = obj->blockSize;
-                IsoTp_SendFlowControl(obj, ISOTP_PCI_FLOW_STATUS_CONTINUE, obj->receiveBlockSizeCount, ISOTP_DEFAULT_ST_MIN);
-                /* Refresh timer CR */
-                obj->receiveTimerCr = obj->getTimeMs() + ISOTP_DEFAULT_RESPONSE_TIMEOUT;
+                /* The sender was not granted a block: never accept later CFs. */
+                obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_ERROR;
+                obj->receiveStatus = ISOTP_RECEIVE_STATUS_IDLE;
+                break;
             }
-
+            obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_OK;
+            obj->receiveStatus = ISOTP_RECEIVE_STATUS_INPROGRESS;
+            obj->receiveTimerCr = obj->getTimeMs() + ISOTP_DEFAULT_RESPONSE_TIMEOUT;
             break;
         }
     case ISOTP_PCI_TYPE_CONSECUTIVE_FRAME:
         {
-            /* Check if in receiving status */
             if(ISOTP_RECEIVE_STATUS_INPROGRESS != obj->receiveStatus)
             {
-                obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_UNEXP_PDU;
                 break;
             }
-
             if(id != obj->receiveArbitrationId)
             {
                 break;
             }
 
-            /* Handle message */
+            /* A CF processed after the current CR deadline cannot revive RX. */
+            if(IsoTp_TimeAfter(obj->getTimeMs(), obj->receiveTimerCr))
+            {
+                obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_TIMEOUT_CR;
+                obj->receiveStatus = ISOTP_RECEIVE_STATUS_IDLE;
+                break;
+            }
             ret = IsoTp_ReceiveConsecutiveFrame(obj, &msg, len);
-
-            /* If wrong SN */
             if(ISOTP_RET_WRONG_SN == ret)
             {
                 obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_WRONG_SN;
-                obj->receiveStatus         = ISOTP_RECEIVE_STATUS_IDLE;
+                obj->receiveStatus = ISOTP_RECEIVE_STATUS_IDLE;
+                break;
+            }
+            if(ISOTP_RET_OK != ret)
+            {
                 break;
             }
 
-            /* If success */
-            if(ISOTP_RET_OK == ret)
+            if(obj->receiveOffset >= obj->receiveSize)
             {
-                /* Refresh timer CR */
-                obj->receiveTimerCr = obj->getTimeMs() + ISOTP_DEFAULT_RESPONSE_TIMEOUT;
+                obj->receiveStatus = ISOTP_RECEIVE_STATUS_FULL;
+                break;
+            }
 
-                /* Receive finished */
-                if(obj->receiveOffset >= obj->receiveSize)
+            if(obj->blockSize > 0)
+            {
+                if(0 == --obj->receiveBlockSizeCount)
                 {
-                    obj->receiveStatus = ISOTP_RECEIVE_STATUS_FULL;
-                }
-                else
-                {
-                    /* Send FC when BS reaches limit */
-                    if(obj->blockSize > 0)
+                    obj->receiveBlockSizeCount = obj->blockSize;
+                    ret = IsoTp_SendFlowControl(obj, ISOTP_PCI_FLOW_STATUS_CONTINUE,
+                                               obj->receiveBlockSizeCount, ISOTP_DEFAULT_ST_MIN);
+                    if(ISOTP_RET_OK != ret)
                     {
-                        if(0 == --obj->receiveBlockSizeCount)
-                        {
-                            obj->receiveBlockSizeCount = obj->blockSize;
-                            IsoTp_SendFlowControl(obj, ISOTP_PCI_FLOW_STATUS_CONTINUE, obj->receiveBlockSizeCount, ISOTP_DEFAULT_ST_MIN);
-                        }
+                        obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_ERROR;
+                        obj->receiveStatus = ISOTP_RECEIVE_STATUS_IDLE;
+                        break;
                     }
                 }
             }
-
+            obj->receiveTimerCr = obj->getTimeMs() + ISOTP_DEFAULT_RESPONSE_TIMEOUT;
             break;
         }
     case ISOTP_PCI_TYPE_FLOW_CONTROL_FRAME:
         {
-            /* Handle fc frame only when sending in progress */
+            /* INPROGRESS + BS remaining zero is the only WAIT_FC phase. */
             if(ISOTP_SEND_STATUS_INPROGRESS != obj->sendStatus)
             {
                 break;
             }
-
-            /* Handle message */
-            ret = IsoTp_ReceiveFlowControlFrame(obj, &msg, len);
-
-            if(ISOTP_RET_OK == ret)
+            if(obj->sendBsRemain != 0U)
             {
-                /* Refresh BS timer */
-                obj->sendTimerBlockSize = obj->getTimeMs() + ISOTP_DEFAULT_RESPONSE_TIMEOUT;
+                break;
+            }
+            ret = IsoTp_ReceiveFlowControlFrame(obj, &msg, len);
+            if(ISOTP_RET_OK != ret)
+            {
+                break;
+            }
 
-                /* Overflow */
-                if(ISOTP_PCI_FLOW_STATUS_OVERFLOW == IsoTp_GetFCFlowState(msg.byte))
-                {
-                    obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_BUFFER_OVFLW;
-                    obj->sendStatus         = ISOTP_SEND_STATUS_ERROR;
-                }
+            int64_t now = obj->getTimeMs();
+            if(IsoTp_TimeAfter(now, obj->sendTimerBlockSize))
+            {
+                obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_TIMEOUT_BS;
+                obj->sendStatus = ISOTP_SEND_STATUS_ERROR;
+                break;
+            }
 
-                /* Wait */
-                else if(ISOTP_PCI_FLOW_STATUS_WAIT == IsoTp_GetFCFlowState(msg.byte))
-                {
-                    obj->sendWaitFrameCount += 1;
-                    /* Wait exceed allowed count */
-                    if(obj->sendWaitFrameCount > ISOTP_MAX_WFT_NUMBER)
-                    {
-                        obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_WFT_OVRN;
-                        obj->sendStatus         = ISOTP_SEND_STATUS_ERROR;
-                    }
-                }
+            switch(IsoTp_GetFCFlowState(msg.byte))
+            {
+            case ISOTP_PCI_FLOW_STATUS_OVERFLOW:
+                obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_BUFFER_OVFLW;
+                obj->sendStatus = ISOTP_SEND_STATUS_ERROR;
+                break;
 
-                /* Permit send */
-                else if(ISOTP_PCI_FLOW_STATUS_CONTINUE == IsoTp_GetFCFlowState(msg.byte))
+            case ISOTP_PCI_FLOW_STATUS_WAIT:
+                ++obj->sendWaitFrameCount;
+                if(obj->sendWaitFrameCount > ISOTP_MAX_WFT_NUMBER)
                 {
-                    if(0 == IsoTp_GetFCBlockSize(msg.byte))
-                    {
-                        obj->sendBsRemain = ISOTP_INVALID_BS;
-                    }
-                    else
-                    {
-                        obj->sendBsRemain = IsoTp_GetFCBlockSize(msg.byte);
-                    }
-                    obj->sendSTMin          = IsoTp_StMinToMs(IsoTp_GetFCStmin(msg.byte));
-                    obj->sendWaitFrameCount = 0;
+                    obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_WFT_OVRN;
+                    obj->sendStatus = ISOTP_SEND_STATUS_ERROR;
+                    break;
                 }
+                obj->sendTimerBlockSize = now + ISOTP_DEFAULT_RESPONSE_TIMEOUT;
+                break;
+
+            case ISOTP_PCI_FLOW_STATUS_CONTINUE:
+                obj->sendBsRemain = IsoTp_GetFCBlockSize(msg.byte);
+                if(obj->sendBsRemain == 0U)
+                {
+                    obj->sendBsRemain = ISOTP_INVALID_BS;
+                }
+                obj->sendSTMin = IsoTp_StMinToMs(IsoTp_GetFCStmin(msg.byte));
+                obj->sendWaitFrameCount = 0U;
+                break;
+
+            default:
+                obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_INVALID_FS;
+                obj->sendStatus = ISOTP_SEND_STATUS_ERROR;
+                break;
             }
             break;
         }
@@ -729,27 +791,31 @@ void IsoTp_HandleIncomingCanMsg(IsoTpType *obj, uint32_t id, const uint8_t *data
 
 int8_t IsoTp_Receive(IsoTpType *link, bool *IsFuncAddr, uint8_t *payload, uint16_t payload_size, uint16_t *out_size)
 {
-    uint16_t copylen;
     uint16_t i = 0;
 
+    if(link == NULL || !link->ready)
+    {
+        return ISOTP_RET_ERROR;
+    }
+    if(IsFuncAddr == NULL || payload == NULL || out_size == NULL)
+    {
+        return ISOTP_RET_ERROR;
+    }
     if(ISOTP_RECEIVE_STATUS_FULL != link->receiveStatus)
     {
         return ISOTP_RET_NO_DATA;
     }
 
-    *IsFuncAddr = (link->receiveArbitrationId == link->funcId) ? true : false;
-
-    copylen = link->receiveSize;
-    if(copylen > payload_size)
+    if(payload_size < link->receiveSize)
     {
-        copylen = payload_size;
+        return ISOTP_RET_OVERFLOW;
     }
-
-    for(i = 0; i < copylen; ++i)
+    for(i = 0; i < link->receiveSize; ++i)
     {
         payload[i] = link->receiveBuffer[i];
     }
-    *out_size = copylen;
+    *IsFuncAddr = (link->receiveArbitrationId == link->funcId);
+    *out_size = link->receiveSize;
 
     link->receiveStatus = ISOTP_RECEIVE_STATUS_IDLE;
 
@@ -758,20 +824,68 @@ int8_t IsoTp_Receive(IsoTpType *link, bool *IsFuncAddr, uint8_t *payload, uint16
 
 void IsoTp_Abort(IsoTpType *obj)
 {
+    if(obj == NULL || !obj->ready)
+    {
+        return;
+    }
     if (obj->sendStatus == ISOTP_SEND_STATUS_INPROGRESS)
     {
         obj->sendStatus = ISOTP_SEND_STATUS_ERROR;
         obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_ERROR;
     }
-    if (obj->receiveStatus == ISOTP_RECEIVE_STATUS_INPROGRESS)
+    if (obj->receiveStatus != ISOTP_RECEIVE_STATUS_IDLE)
     {
+        /* Drop incomplete and completed-but-unread RX; bytes need not be erased. */
         obj->receiveStatus = ISOTP_RECEIVE_STATUS_IDLE;
         obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_ERROR;
+        obj->receiveSize = 0U;
+        obj->receiveOffset = 0U;
     }
 }
 
-void IsoTp_Init(IsoTpType *obj, const IsoTp_Params *pParams)
+int8_t IsoTp_Init(IsoTpType *obj, const IsoTp_Params *pParams)
 {
+    if(obj == NULL)
+    {
+        return ISOTP_RET_ERROR;
+    }
+
+    /* Reinitialization revokes the previous link before qualifying new inputs. */
+    *obj = (IsoTpType){0};
+    obj->sendStatus = ISOTP_SEND_STATUS_ERROR;
+    obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_ERROR;
+    obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_ERROR;
+    if(pParams == NULL)
+    {
+        return ISOTP_RET_ERROR;
+    }
+    if(pParams->sendBuf == NULL || pParams->recvBuf == NULL)
+    {
+        return ISOTP_RET_ERROR;
+    }
+    if(pParams->sendBufSize == 0U || pParams->recvBufSize == 0U)
+    {
+        return ISOTP_RET_ERROR;
+    }
+    if(pParams->sendCanMsg == NULL || pParams->getTimeMs == NULL)
+    {
+        return ISOTP_RET_ERROR;
+    }
+    if(pParams->recvPhysId > ISOTP_MAX_STANDARD_ID ||
+       pParams->recvFuncId > ISOTP_MAX_STANDARD_ID ||
+       pParams->sendid > ISOTP_MAX_STANDARD_ID)
+    {
+        return ISOTP_RET_ERROR;
+    }
+    if(pParams->recvPhysId == pParams->recvFuncId)
+    {
+        return ISOTP_RET_ERROR;
+    }
+    if(pParams->sendid == pParams->recvPhysId || pParams->sendid == pParams->recvFuncId)
+    {
+        return ISOTP_RET_ERROR;
+    }
+
     obj->framePadding          = pParams->framePadding;
     obj->blockSize             = pParams->blockSize;
     obj->physId                = pParams->recvPhysId;
@@ -779,83 +893,74 @@ void IsoTp_Init(IsoTpType *obj, const IsoTp_Params *pParams)
     obj->sendArbitrationId     = pParams->sendid;
     obj->sendBuffer            = pParams->sendBuf;
     obj->sendBufferSize        = pParams->sendBufSize;
-    obj->sendSize              = 0;
-    obj->sendOffset            = 0;
-    obj->sendSN                = 0;
-    obj->sendBsRemain          = 0;
-    obj->sendSTMin             = 0;
-    obj->sendWaitFrameCount    = 0;
-    obj->sendTimerSeptime      = 0;
-    obj->sendTimerBlockSize    = 0;
-    obj->sendProtocolResult    = 0;
+    obj->sendProtocolResult    = ISOTP_PROTOCOL_RESULT_OK;
     obj->sendStatus            = ISOTP_SEND_STATUS_IDLE;
     obj->receiveBuffer         = pParams->recvBuf;
     obj->receiveBufferSize     = pParams->recvBufSize;
-    obj->receiveSize           = 0;
-    obj->receiveOffset         = 0;
-    obj->receiveSN             = 0;
-    obj->receiveBlockSizeCount = 0;
-    obj->receiveTimerCr        = 0;
     obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_OK;
     obj->receiveStatus         = ISOTP_RECEIVE_STATUS_IDLE;
 
     obj->debug      = pParams->debug;
     obj->sendCanMsg = pParams->sendCanMsg;
     obj->getTimeMs  = pParams->getTimeMs;
+    obj->ready = true;
+    return ISOTP_RET_OK;
 }
 
 void IsoTp_Poll(IsoTpType *obj)
 {
-    int8_t ret;
+    if(obj == NULL || !obj->ready)
+    {
+        return;
+    }
 
-    /* Only polling when operation in progress */
     if(ISOTP_SEND_STATUS_INPROGRESS == obj->sendStatus)
     {
-        /* Continue send data */
-        if((ISOTP_INVALID_BS == obj->sendBsRemain || obj->sendBsRemain > 0) /* send data if bs_remain is invalid or bs_remain large than zero */
-           && (0 == obj->sendSTMin || (0 != obj->sendSTMin && IsoTp_TimeAfter(obj->getTimeMs(), obj->sendTimerSeptime))))
-        { /* st_min is zero or go beyond interval time */
-            ret = IsoTp_SendConsecutiveFrame(obj);
-            if(ISOTP_RET_OK == ret)
+        int64_t now = obj->getTimeMs();
+        if(obj->sendBsRemain == 0U)
+        {
+            /* N_Bs applies only while waiting for a grant, not while using it. */
+            if(IsoTp_TimeAfter(now, obj->sendTimerBlockSize))
             {
+                obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_TIMEOUT_BS;
+                obj->sendStatus = ISOTP_SEND_STATUS_ERROR;
+            }
+        }
+        else if(obj->sendSTMin == 0U || now - obj->sendTimerSeptime >= obj->sendSTMin)
+        {
+            int8_t ret = IsoTp_SendConsecutiveFrame(obj);
+            if(ISOTP_RET_OK != ret)
+            {
+                obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_ERROR;
+                obj->sendStatus = ISOTP_SEND_STATUS_ERROR;
+            }
+            else
+            {
+                /* This is submission time, not a controller TX confirmation. */
+                obj->sendTimerSeptime = obj->getTimeMs();
                 if(ISOTP_INVALID_BS != obj->sendBsRemain)
                 {
-                    obj->sendBsRemain -= 1;
+                    --obj->sendBsRemain;
                 }
-                /* Refresh BS timer */
-                obj->sendTimerBlockSize = obj->getTimeMs() + ISOTP_DEFAULT_RESPONSE_TIMEOUT;
-                obj->sendTimerSeptime   = obj->getTimeMs() + obj->sendSTMin;
-
-                /* Check if send finish */
                 if(obj->sendOffset >= obj->sendSize)
                 {
                     obj->sendStatus = ISOTP_SEND_STATUS_IDLE;
                 }
+                else if(obj->sendBsRemain == 0U)
+                {
+                    obj->sendTimerBlockSize = obj->sendTimerSeptime +
+                                              ISOTP_DEFAULT_RESPONSE_TIMEOUT;
+                }
             }
-            else
-            {
-                obj->sendStatus = ISOTP_SEND_STATUS_ERROR;
-            }
-        }
-
-        /* Check timeout */
-        if(IsoTp_TimeAfter(obj->getTimeMs(), obj->sendTimerBlockSize))
-        {
-            obj->sendProtocolResult = ISOTP_PROTOCOL_RESULT_TIMEOUT_BS;
-            obj->sendStatus         = ISOTP_SEND_STATUS_ERROR;
         }
     }
 
-    /* Only polling when operation in progress */
     if(ISOTP_RECEIVE_STATUS_INPROGRESS == obj->receiveStatus)
     {
-        /* check timeout */
         if(IsoTp_TimeAfter(obj->getTimeMs(), obj->receiveTimerCr))
         {
             obj->receiveProtocolResult = ISOTP_PROTOCOL_RESULT_TIMEOUT_CR;
-            obj->receiveStatus         = ISOTP_RECEIVE_STATUS_IDLE;
+            obj->receiveStatus = ISOTP_RECEIVE_STATUS_IDLE;
         }
     }
-
-    return;
 }

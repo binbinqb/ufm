@@ -188,9 +188,14 @@ struct _UdsType_
  * the function prototypes
  ******************************************************************************/
 
-/*! \brief  Initializes the UDS object.
+/**
+ * @brief Initialize the UDS transport and service timers.
+ * @param[out] obj     Caller-owned server.
+ * @param[in]  pParams Server and transport configuration.
+ * @return ISOTP_RET_OK or transport initialization failure.
+ * @note A failed initialization disables Uds_Run until a successful retry.
  */
-extern void Uds_Init(UdsType *obj, const Uds_ParamsType *pParams);
+extern int8_t Uds_Init(UdsType *obj, const Uds_ParamsType *pParams);
 
 /*! \brief The main service of UDS object.
  * \note Suggest run every 1ms
@@ -236,6 +241,10 @@ static inline void Uds_NegativeResponse(UdsType *obj, uint8_t sid, uint8_t rsp_n
  */
 static inline void Uds_Tick(UdsType *obj)
 {
+    if(!obj || !obj->active)
+    {
+        return;
+    }
     obj->timeStamp_ms++;
 
     Stimer_Tick(&obj->p2ServerTimer);

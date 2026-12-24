@@ -26,7 +26,7 @@ static void compare_timer(StimerType a, StimerType b)
 
 static void check_ticks(uint32_t period, uint32_t counter, uint32_t elapsed)
 {
-	UdsType ref = {0};
+	UdsType ref = {.active = true};
 	ref.timeStamp_ms = UINT32_MAX - 2;
 	ref.p2ServerTimer = (StimerType){counter, period, true, false};
 	ref.p2xServerTimer = (StimerType){counter, period, false, false};
@@ -55,7 +55,7 @@ static void check_order(bool batch)
 	memset(&server, 0, sizeof(server));
 	server.seviceTable = services;
 	server.serviceNum = 1;
-	Uds_Init(&server, &params);
+	assert(Uds_Init(&server, &params) == ISOTP_RET_OK);
 	server.session = 3;
 	Stimer_Start(&server.s3ServerTimer, 500);
 	sends = 0;

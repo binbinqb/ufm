@@ -169,7 +169,10 @@ Uds_DidType udsDidTable[] = {
 
 void Uds_UserInit(UdsType *obj, const Uds_ParamsType *pParams)
 {
-    Uds_Init(obj, pParams);
+    if(Uds_Init(obj, pParams) != ISOTP_RET_OK)
+    {
+        return;
+    }
 
     obj->seviceTable   = udsServiceTable;
     obj->securityTable = &udsSecurityTable[0][0];

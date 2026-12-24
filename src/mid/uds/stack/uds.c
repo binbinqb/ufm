@@ -56,9 +56,23 @@ static bool Uds_IsSidValid(UdsType *obj, uint8_t sid)
 }
 
 
-void Uds_Init(UdsType *obj, const Uds_ParamsType *pParams)
+int8_t Uds_Init(UdsType *obj, const Uds_ParamsType *pParams)
 {
-    IsoTp_Init(&obj->isotp, &pParams->isotpParams);
+    if(obj == NULL)
+    {
+        return ISOTP_RET_ERROR;
+    }
+    obj->active = false;
+    if(pParams == NULL)
+    {
+        (void)IsoTp_Init(&obj->isotp, NULL);
+        return ISOTP_RET_ERROR;
+    }
+    int8_t result = IsoTp_Init(&obj->isotp, &pParams->isotpParams);
+    if(result != ISOTP_RET_OK)
+    {
+        return result;
+    }
 
     obj->session = 0x01; /* Default session */
     obj->securityLevel = 0; /* None security level */
@@ -77,6 +91,8 @@ void Uds_Init(UdsType *obj, const Uds_ParamsType *pParams)
     {
         obj->payload[i] = 0;
     }
+    obj->active = true;
+    return ISOTP_RET_OK;
 }
 
 
@@ -87,6 +103,11 @@ void Uds_Run(UdsType *obj)
     uint8_t sid = 0;
     uint32_t i=0;
     
+    if(obj == NULL || !obj->active)
+    {
+        return;
+    }
+
     IsoTp_Poll(&obj->isotp);
 
     result = IsoTp_Receive(&obj->isotp, &obj->isFuncAddr, obj->payload, UDS_MAX_PAYLOAD_SIZE, &outSize);

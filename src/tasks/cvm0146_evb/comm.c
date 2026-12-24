@@ -95,7 +95,8 @@ static int8_t diag_send(uint32_t id, const uint8_t *data, uint8_t len)
 	return ISOTP_RET_OK;
 }
 
-static void diag_init(void)
+/** @brief Prepare the diagnostic server before CanIf installs RX callbacks. */
+static int8_t diag_init(void)
 {
 	const Uds_ParamsType server = {
 		.isotpParams = {
@@ -111,7 +112,7 @@ static void diag_init(void)
 	uds.serviceNum = COUNT(services);
 	uds.didTable = did;
 	uds.didNum = COUNT(did);
-	Uds_Init(&uds, &server);
+	return Uds_Init(&uds, &server);
 }
 
 void comm_diag_receive(unsigned channel, const can_msg_t *msg, uint32_t received_ms)
@@ -163,7 +164,10 @@ int comm_init(void)
 	}
 #endif
 #if CONFIG_UDS == 1
-	diag_init();
+	if (diag_init() != ISOTP_RET_OK) {
+		sys_error("CAN0 diagnostic initialization failed\n");
+		return -1;
+	}
 #endif
 
 #if CONFIG_DBC == 1 || CONFIG_UDS == 1

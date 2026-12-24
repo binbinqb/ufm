@@ -14,6 +14,16 @@
  * OR CONSEQUENTIAL DAMAGES, FOR ANY REASON WHATSOEVER.
  */
 
+/**
+ * @file    isotp.h
+ * @brief   Fixed-address Classic CAN ISO-TP transport interface.
+ * @details One caller-owned link and two static, non-overlapping buffers.
+ *          The adapter filters data frames by format; this link validates numeric
+ *          standard IDs and PCI. All calls and shims belong to one foreground.
+ * @author  binbina <qingbinjia@qq.com> (UFM adaptation; original CVA notice retained)
+ * @note    TP1 revision, 2026-12-24. Submission is not a hardware TX confirmation.
+ */
+
 #ifndef _ISOTP_H_
 #define _ISOTP_H_
 
@@ -107,6 +117,7 @@ typedef struct _IsoTpType_
 {
     bool    framePadding; /*!< whether need frame padding */
     uint8_t blockSize;    /*!< Max number of messages the receiver can receive at one time, this value is affected by CAN driver queue length */
+    bool    ready;        /**< Initialization succeeded; owned by IsoTp_Init. */
 
     uint32_t physId; /*!< physical addressing id */
     uint32_t funcId; /*!< functional addressing id */
@@ -118,11 +129,11 @@ typedef struct _IsoTpType_
     uint16_t     sendOffset;        /*!< the offset of current send process */
 
     uint8_t  sendSN;             /*!< serial number of send message */
-    uint16_t sendBsRemain;       /*!< Remaining block size */
+    uint16_t sendBsRemain;       /**< Zero = WAIT_FC if sending; 0xFFFF = unlimited. */
     uint8_t  sendSTMin;          /*!< Separation Time between consecutive frames, unit millisecond */
     uint8_t  sendWaitFrameCount; /*!< Maximum number of FC.Wait frame transmissions */
-    int64_t  sendTimerSeptime;   /*!< Last time send consecutive frame */
-    int64_t  sendTimerBlockSize; /*!< Time until transmission of the next FlowControl N_PDU start at sending FF, CF, receive FC end at receive FC */
+    int64_t  sendTimerSeptime;   /**< Last accepted FF/CF submission, ms. */
+    int64_t  sendTimerBlockSize; /**< FC deadline, used only while WAIT_FC, ms. */
     int      sendProtocolResult; /*!< the result of send protocol */
     uint8_t  sendStatus;         /*!< the send status */
 
@@ -133,8 +144,8 @@ typedef struct _IsoTpType_
     uint16_t     receiveOffset;        /*!< the offset of receive process */
 
     uint8_t receiveSN;             /*!< serial number of receive message */
-    uint8_t receiveBlockSizeCount; /*!< Maximum number of FC.Wait frame transmissions */
-    int64_t receiveTimerCr;        /*!< Time until reception of the next ConsecutiveFrame N_PDU start at sending FC, receive CF end at receive FC */
+    uint8_t receiveBlockSizeCount; /**< Remaining RX CFs in current block; BS=0 is unlimited. */
+    int64_t receiveTimerCr;        /**< Next CF processing deadline, ms. */
     int8_t  receiveProtocolResult; /*!< the result of receive protocol */
     uint8_t receiveStatus;         /*!< the receive status */
 
@@ -152,68 +163,70 @@ typedef struct _IsoTpType_
  * the function prototypes
  ******************************************************************************/
 
-/* CAN 离线或提交失败后，停止尚未完成的分段传输。 */
+/**
+ * @brief Invalidate active software TX and pending or unread RX.
+ * @param[in,out] obj  Initialized link; inactive/null links are ignored.
+ * @note Does not revoke frames already accepted by the adapter/controller.
+ */
 extern void IsoTp_Abort(IsoTpType *obj);
 
-/*! \brief Initializes the ISO-TP library.
- *
- * This function intiliaze the ISO-TP  instance
- *
- * \param[in] obj : pointer to ISOTP instance
- * \param[in] pParams : pointer to the initialization parameters
+/**
+ * @brief Initialize one fixed-ID Classic CAN transport link.
+ * @param[out] obj     Caller-owned link; no concurrent use during initialization.
+ * @param[in]  pParams Non-null callbacks and distinct caller-owned TX/RX buffers
+ *                     with positive capacity and non-overlapping storage for the lifetime
+ *                     of the link; all three IDs are distinct standard 11-bit IDs.
+ * @return ISOTP_RET_OK or ISOTP_RET_ERROR. Failure leaves a non-null link inactive.
+ * @note Configured buffers may exceed 4095 bytes; the 12-bit PCI limits wire length.
  */
-extern void IsoTp_Init(IsoTpType *obj, const IsoTp_Params *pParams);
+extern int8_t IsoTp_Init(IsoTpType *obj, const IsoTp_Params *pParams);
 
-/*! \brief Polling function
- *
- * Call this function periodically to handle timeouts, send consecutive frames, etc.
- *
- * \param[in] obj : pointer to ISOTP instance
+/**
+ * @brief Check pending protocol deadlines and submit an eligible CF.
+ * @param[in,out] obj  Initialized foreground-owned link.
+ * @note TP1 measures adapter submission time; actual bus timing is not certified.
  */
 extern void IsoTp_Poll(IsoTpType *obj);
 
-/*! \brief Handles incoming CAN messages.
- *
- * Determines whether an incoming message is a valid ISO-TP frame or not and handles it accordingly.
- *
- * \param[in] obj : pointer to ISOTP instance
- * \param[in] id : the incoming CAN frame ID
- * \param[in] pData : pointer to data of incoming CAN frame
- * \param[in] len : the length of data of incoming CAN frame
+/**
+ * @brief Process one normal-addressed Classic CAN data frame.
+ * @param[in,out] obj  Initialized link.
+ * @param[in] id       Standard CAN identifier; caller rejects RTR/extended frames.
+ * @param[in] pData    DLC bytes, valid for this call.
+ * @param[in] len      Frame length, 2 through 8.
+ * @note Functional addressing accepts SF only; unread RX cannot be overwritten.
  */
 extern void IsoTp_HandleIncomingCanMsg(IsoTpType *obj, uint32_t id, const uint8_t *pData, uint8_t len);
 
-/*! \brief Sends ISO-TP frames via CAN, using the ID set in the initializing function.
- *
- * Single-frame messages will be sent immediately when calling this function.
- * Multi-frame messages will be sent consecutively when calling isotp_poll.
- *
- * \param[in] obj : pointer to ISOTP instance
- * \param[in] pPayload : the incoming CAN frame ID
- * \param[in] size : pointer to data of incoming CAN frame
+/**
+ * @brief Copy a payload and submit its SF or FF on the configured response ID.
+ * @param[in,out] obj      Initialized link.
+ * @param[in] pPayload     Data valid for this call.
+ * @param[in] size         1 through min(send capacity, 4095).
+ * @return ISOTP_RET_OK for accepted submission, or a named rejection/error.
+ * @note Multi-frame CFs are submitted by Poll after valid FC; no TX confirmation.
  */
 extern int8_t IsoTp_Send(IsoTpType *obj, const uint8_t pPayload[], uint16_t size);
 
-/*! \brief Send with message ID
- *
- * With the exception that this function is used only for functional addressing.
- *
- * \param[in] obj : pointer to ISOTP instance
- * \param[in] id : the message ID to send
- * \param[in] pPayload : pointer to data to send
- * \param[in] size : the size of data to send
+/**
+ * @brief Compatibility entry point; ID must equal the configured response ID.
+ * @param[in,out] obj   Initialized link.
+ * @param[in] id        Fixed configured response ID, not a dynamic destination.
+ * @param[in] pPayload  Payload bytes.
+ * @param[in] size      Payload length.
+ * @return Same result as IsoTp_Send; mismatched ID is ISOTP_RET_ERROR.
  */
 extern int8_t IsoTp_SendWithId(IsoTpType *obj, uint32_t id, const uint8_t pPayload[], uint16_t size);
 
-/*! \brief  Receives and parses the received data and copies the parsed data in to the internal buffer.
- *
- * This function receives and parses the received data and copies the parsed data in to the internal buffer.
- *
- * \param[in] obj : pointer to ISOTP instance
- * \param[out] IsFuncAddr : pointer the result of whether is functional addressing
- * \param[out] pPayload : pointer to the payload
- * \param[in] payloadSize : the payload size
- * \param[out] pOutSize : the size of actual output payload
+/**
+ * @brief Copy and consume one complete RX payload.
+ * @param[in,out] obj      Initialized link.
+ * @param[out] IsFuncAddr  True for a functional SF.
+ * @param[out] pPayload    Destination owned by caller.
+ * @param[in] payloadSize  Destination capacity in bytes.
+ * @param[out] pOutSize    Actual payload length.
+ * @return ISOTP_RET_OK, NO_DATA, OVERFLOW (short destination), or ERROR.
+ * @note Failure leaves output values, bytes and any unread complete payload intact.
  */
 extern int8_t IsoTp_Receive(IsoTpType *obj, bool *IsFuncAddr, uint8_t *pPayload, uint16_t payloadSize, uint16_t *pOutSize);
 

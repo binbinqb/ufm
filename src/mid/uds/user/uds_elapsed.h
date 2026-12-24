@@ -21,6 +21,8 @@ static inline void uds_timer_advance(StimerType *timer, uint32_t elapsed_ms)
 /* 仅用于前台连续补时，中间不能穿插收帧、回调或 Uds_Run。 */
 static inline void uds_advance_ms(UdsType *server, uint32_t elapsed_ms)
 {
+	if (!server || !server->active)
+		return;
 	server->timeStamp_ms += elapsed_ms;
 	uds_timer_advance(&server->p2ServerTimer, elapsed_ms);
 	uds_timer_advance(&server->p2xServerTimer, elapsed_ms);
