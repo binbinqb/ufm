@@ -4,6 +4,7 @@
 #ifndef __ADC_H_
 #define __ADC_H_
 
+#include <stdint.h>
 #include "ulp/config.h"
 
 enum {
