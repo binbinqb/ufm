@@ -33,19 +33,21 @@ extern "C" {
 
 /** @brief Mode known to the driver for one transceiver. */
 typedef enum {
-	CAN_TRCV_STATE_UNINIT = 0, /* bound to pins/ops, cantrcv_cfg() not yet OK */
-	CAN_TRCV_STATE_STANDBY,    /**< Requested standby; normal traffic disabled, wake monitoring may remain. */
-	CAN_TRCV_STATE_NORMAL,     /* active: full bus communication */
-	CAN_TRCV_STATE_SLEEP,      /**< Sleep request completed; physical Sleep requires separate evidence. */
-	CAN_TRCV_STATE_UNKNOWN     /* hardware access failed; mode not trustworthy */
+  CAN_TRCV_STATE_UNINIT = 0, /* bound to pins/ops, cantrcv_cfg() not yet OK */
+  CAN_TRCV_STATE_STANDBY, /**< Requested standby; normal traffic disabled, wake
+                             monitoring may remain. */
+  CAN_TRCV_STATE_NORMAL,  /* active: full bus communication */
+  CAN_TRCV_STATE_SLEEP,   /**< Sleep request completed; physical Sleep requires
+                             separate evidence. */
+  CAN_TRCV_STATE_UNKNOWN  /* hardware access failed; mode not trustworthy */
 } cantrcv_state_t;
 
 /** @brief Result of a transceiver operation. */
 enum {
-	CAN_TRCV_OK = 0,
-	CAN_TRCV_INVALID = -1,     /* Bad argument or transition not allowed now */
-	CAN_TRCV_IO = -2,          /* GPIO or SPI access failed */
-	CAN_TRCV_UNSUPPORTED = -3, /* Fitted part or this subclass lacks the mode */
+  CAN_TRCV_OK = 0,
+  CAN_TRCV_INVALID = -1,     /* Bad argument or transition not allowed now */
+  CAN_TRCV_IO = -2,          /* GPIO or SPI access failed */
+  CAN_TRCV_UNSUPPORTED = -3, /* Fitted part or this subclass lacks the mode */
 };
 
 typedef struct cantrcv cantrcv_t;
@@ -59,14 +61,15 @@ typedef struct cantrcv cantrcv_t;
  * A subclass never updates cantrcv_t.state.
  */
 typedef struct {
-	int (*cfg)(cantrcv_t *self);
-	int (*set)(cantrcv_t *self, cantrcv_state_t mode);
+  int (*cfg)(cantrcv_t *self);
+  int (*set)(cantrcv_t *self, cantrcv_state_t mode);
 } cantrcv_ops_t;
 
 /** @brief Base object: ops table owned by the subclass and the driver state. */
 struct cantrcv {
-	const cantrcv_ops_t *ops;
-	cantrcv_state_t state; /**< Last successfully issued mode request, never a pin read. */
+  const cantrcv_ops_t *ops;
+  cantrcv_state_t
+      state; /**< Last successfully issued mode request, never a pin read. */
 };
 
 /**
@@ -79,21 +82,21 @@ struct cantrcv {
  *
  * @return CAN_TRCV_OK, CAN_TRCV_INVALID, CAN_TRCV_IO or CAN_TRCV_UNSUPPORTED.
  */
-static inline int cantrcv_cfg(cantrcv_t *self)
-{
-	int result;
+static inline int cantrcv_cfg(cantrcv_t *self) {
+  int result;
 
-	if (!self || !self->ops || !self->ops->cfg)
-		return CAN_TRCV_INVALID;
-	if (self->state != CAN_TRCV_STATE_UNINIT && self->state != CAN_TRCV_STATE_UNKNOWN)
-		return CAN_TRCV_INVALID;
-	result = self->ops->cfg(self);
-	if (result == CAN_TRCV_OK) {
-		self->state = CAN_TRCV_STATE_STANDBY;
-	} else if (result != CAN_TRCV_UNSUPPORTED) {
-		self->state = CAN_TRCV_STATE_UNKNOWN;
-	}
-	return result;
+  if (!self || !self->ops || !self->ops->cfg)
+    return CAN_TRCV_INVALID;
+  if (self->state != CAN_TRCV_STATE_UNINIT &&
+      self->state != CAN_TRCV_STATE_UNKNOWN)
+    return CAN_TRCV_INVALID;
+  result = self->ops->cfg(self);
+  if (result == CAN_TRCV_OK) {
+    self->state = CAN_TRCV_STATE_STANDBY;
+  } else if (result != CAN_TRCV_UNSUPPORTED) {
+    self->state = CAN_TRCV_STATE_UNKNOWN;
+  }
+  return result;
 }
 
 /**
@@ -115,42 +118,41 @@ static inline int cantrcv_cfg(cantrcv_t *self)
  *
  * @return CAN_TRCV_OK, CAN_TRCV_INVALID, CAN_TRCV_IO or CAN_TRCV_UNSUPPORTED.
  */
-static inline int cantrcv_set(cantrcv_t *self, cantrcv_state_t mode)
-{
-	int result;
+static inline int cantrcv_set(cantrcv_t *self, cantrcv_state_t mode) {
+  int result;
 
-	if (!self || !self->ops || !self->ops->set)
-		return CAN_TRCV_INVALID;
-	if (mode != CAN_TRCV_STATE_STANDBY && mode != CAN_TRCV_STATE_NORMAL &&
-	    mode != CAN_TRCV_STATE_SLEEP)
-		return CAN_TRCV_INVALID;
-	switch (self->state) {
-	case CAN_TRCV_STATE_STANDBY:
-		if (mode == CAN_TRCV_STATE_STANDBY)
-			return CAN_TRCV_OK;
-		break;
-	case CAN_TRCV_STATE_NORMAL:
-		if (mode == CAN_TRCV_STATE_SLEEP)
-			return CAN_TRCV_INVALID;
-		if (mode == CAN_TRCV_STATE_NORMAL)
-			return CAN_TRCV_OK;
-		break;
-	case CAN_TRCV_STATE_SLEEP:
-		if (mode == CAN_TRCV_STATE_STANDBY)
-			return CAN_TRCV_INVALID;
-		if (mode == CAN_TRCV_STATE_SLEEP)
-			return CAN_TRCV_OK;
-		break;
-	default:
-		return CAN_TRCV_INVALID;
-	}
-	result = self->ops->set(self, mode);
-	if (result == CAN_TRCV_OK) {
-		self->state = mode;
-	} else if (result != CAN_TRCV_UNSUPPORTED) {
-		self->state = CAN_TRCV_STATE_UNKNOWN;
-	}
-	return result;
+  if (!self || !self->ops || !self->ops->set)
+    return CAN_TRCV_INVALID;
+  if (mode != CAN_TRCV_STATE_STANDBY && mode != CAN_TRCV_STATE_NORMAL &&
+      mode != CAN_TRCV_STATE_SLEEP)
+    return CAN_TRCV_INVALID;
+  switch (self->state) {
+  case CAN_TRCV_STATE_STANDBY:
+    if (mode == CAN_TRCV_STATE_STANDBY)
+      return CAN_TRCV_OK;
+    break;
+  case CAN_TRCV_STATE_NORMAL:
+    if (mode == CAN_TRCV_STATE_SLEEP)
+      return CAN_TRCV_INVALID;
+    if (mode == CAN_TRCV_STATE_NORMAL)
+      return CAN_TRCV_OK;
+    break;
+  case CAN_TRCV_STATE_SLEEP:
+    if (mode == CAN_TRCV_STATE_STANDBY)
+      return CAN_TRCV_INVALID;
+    if (mode == CAN_TRCV_STATE_SLEEP)
+      return CAN_TRCV_OK;
+    break;
+  default:
+    return CAN_TRCV_INVALID;
+  }
+  result = self->ops->set(self, mode);
+  if (result == CAN_TRCV_OK) {
+    self->state = mode;
+  } else if (result != CAN_TRCV_UNSUPPORTED) {
+    self->state = CAN_TRCV_STATE_UNKNOWN;
+  }
+  return result;
 }
 
 /**
@@ -164,16 +166,15 @@ static inline int cantrcv_set(cantrcv_t *self, cantrcv_state_t mode)
  * @retval CAN_TRCV_OK      @p mode updated.
  * @retval CAN_TRCV_INVALID Bad argument or state not known.
  */
-static inline int cantrcv_get(const cantrcv_t *self, cantrcv_state_t *mode)
-{
-	if (!self || !mode)
-		return CAN_TRCV_INVALID;
-	if (self->state != CAN_TRCV_STATE_STANDBY &&
-	    self->state != CAN_TRCV_STATE_NORMAL &&
-	    self->state != CAN_TRCV_STATE_SLEEP)
-		return CAN_TRCV_INVALID;
-	*mode = self->state;
-	return CAN_TRCV_OK;
+static inline int cantrcv_get(const cantrcv_t *self, cantrcv_state_t *mode) {
+  if (!self || !mode)
+    return CAN_TRCV_INVALID;
+  if (self->state != CAN_TRCV_STATE_STANDBY &&
+      self->state != CAN_TRCV_STATE_NORMAL &&
+      self->state != CAN_TRCV_STATE_SLEEP)
+    return CAN_TRCV_INVALID;
+  *mode = self->state;
+  return CAN_TRCV_OK;
 }
 
 #ifdef __cplusplus
