@@ -21,10 +21,12 @@ static DbcComm_TxResult send_frame(DbcComm_CanNodeType node, const can_frame_t *
 
 bool comm_init(void)
 {
+	/* Validate bindings before publishing the irreversible CanIf registration. */
+	if (!dbc_bind_init(send_frame, NULL))
+		return false;
+
 	/* 本产品只有周期上报，没有任何接收路由。 */
 	if (canif_init(&port, 1, NULL, 0) != 0)
-		return false;
-	if (!dbc_bind_init(send_frame, NULL))
 		return false;
 	dbc_bind_enable_tx(DBCCOMM_NODE_0, true);
 	return true;
