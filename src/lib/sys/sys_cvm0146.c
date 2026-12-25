@@ -11,6 +11,9 @@
 #include "ulp/gpio.h"
 #include "ulp/sys_timer.h"
 #include "shell/shell.h"
+#if CONFIG_DRIVER_RST == 1
+#include "ulp/rst.h"
+#endif
 
 McuType cvm_mcu;
 
@@ -37,6 +40,10 @@ void SysTick_Handler(void)
 void sys_init(void)
 {
 	Mcu_Init(&cvm_mcu);
+#if CONFIG_DRIVER_RST == 1
+	/* Capture reset facts after the SDK binds the handle, before platform services. */
+	rst_capture_startup();
+#endif
 #if CONFIG_SYS_TIMER == 1
 	sys_timer_init();
 #endif

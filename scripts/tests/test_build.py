@@ -230,11 +230,43 @@ class BuildTest(unittest.TestCase):
                 self.run_script("prj.py", "check", ".config")
 
         for key in ("CONFIG_CAN_MANAGED", "CONFIG_DRIVER_CONSOLE", "CONFIG_CONSOLE_UART2",
-                    "CONFIG_DRIVER_UART2", "CONFIG_IAR_REDIRECT"):
+                    "CONFIG_DRIVER_UART2", "CONFIG_IAR_REDIRECT", "CONFIG_DRIVER_RST"):
             with self.subTest(missing=key):
                 self.configure(cold.replace(f"{key}=y", f"{key}=n"))
                 msg = self.run_script("prj.py", "check", ".config", success=False)
                 self.assertIn(key, msg)
+
+        for name in ("cvm0146.config", "turn_lamp.config", "evb_body_demo.config",
+                     "evb_body_demo_managed.config"):
+            with self.subTest(forbidden_rst=name):
+                self.configure((presets / name).read_text(encoding="utf-8") +
+                               "\nCONFIG_DRIVER_RST=y\n")
+                msg = self.run_script("prj.py", "check", ".config", success=False)
+                self.assertIn("CONFIG_DRIVER_RST", msg)
+        self.configure(cold.replace("CONFIG_DRIVER_RST=y\n", ""))
+        self.assertIn("CONFIG_DRIVER_RST",
+                      self.run_script("prj.py", "check", ".config", success=False))
+        for value in ("", "1", "0", "bad", "y "):
+            with self.subTest(rst_value=value):
+                self.configure(cold.replace("CONFIG_DRIVER_RST=y", "CONFIG_DRIVER_RST=" + value))
+                msg = self.run_script("prj.py", "check", ".config", success=False)
+                self.assertIn("CONFIG_DRIVER_RST", msg)
+        self.configure(cold + "\nCONFIG_DRIVER_RST=y\n")
+        self.run_script("prj.py", "check", ".config", success=False)
+        self.configure(cold)
+        self.header.write_text(self.header.read_text().replace("#define CONFIG_DRIVER_RST 1", ""))
+        self.assertIn("CONFIG_DRIVER_RST",
+                      self.run_script("prj.py", "check", ".config", success=False))
+        self.configure(cold)
+        with self.header.open("a") as header:
+            header.write("#define CONFIG_DRIVER_RST 1\n")
+        self.assertIn("CONFIG_DRIVER_RST",
+                      self.run_script("prj.py", "check", ".config", success=False))
+        self.configure(PRESET)
+        with self.header.open("a") as header:
+            header.write("#define CONFIG_DRIVER_RST 1\n")
+        self.assertIn("CONFIG_DRIVER_RST",
+                      self.run_script("prj.py", "check", ".config", success=False))
 
         for key in ("CONFIG_LIB_SHELL", "CONFIG_DRIVER_FLASH", "CONFIG_FLASH_NVM",
                     "CONFIG_CONSOLE_UART0", "CONFIG_CONSOLE_UART1", "CONFIG_CAN_CMD",

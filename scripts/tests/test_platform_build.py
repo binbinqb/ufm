@@ -319,7 +319,7 @@ class NativePlatformTest(unittest.TestCase):
             ("prj", "CONFIG_CPU_STM8L=y"), ("prj", "CONFIG_IAR=y"),
             ("prj", "CONFIG_TASK_BCM=y"), ("prj", "CONFIG_CORE_CM4=y"),
             ("prj", "CONFIG_DRIVER_CAN0=n"), ("prj", "CONFIG_CAN_MANAGED=y"),
-            ("prj", "CONFIG_IAR_REDIRECT=n"),
+            ("prj", "CONFIG_IAR_REDIRECT=n"), ("prj", "CONFIG_DRIVER_RST=y"),
             ("prj", "M=src/cpu/stm8l/"), ("prj", "TARGET=SRC"),
             ("prj", "AUTOCONFIG_MAKE_FILE=other.config"),
             ("prj", "AUTOCONFIG_HEAD_FILE=other.h"),
@@ -344,7 +344,8 @@ class NativePlatformTest(unittest.TestCase):
                 self.make("prj", success=False, env=env)
                 self.assertEqual(baseline, digest_tree(build))
         for key, val in (("CONFIG_DRIVER_CAN0", "n"),
-                         ("CONFIG_CAN_MANAGED", "y"), ("CONFIG_IAR_REDIRECT", "n")):
+                         ("CONFIG_CAN_MANAGED", "y"), ("CONFIG_IAR_REDIRECT", "n"),
+                         ("CONFIG_DRIVER_RST", "y")):
             with self.subTest(environment_override=key):
                 self.make("-e", "prj", success=False, env=dict(self.native_env, **{key: val}))
                 self.assertEqual(baseline, digest_tree(build))
@@ -373,6 +374,55 @@ class NativePlatformTest(unittest.TestCase):
         self.configure()
         # The user can select a valid new preset even from a bad stale make.env.
         self.assertNotIn("CONFIG_TASK_BCM", env_file.read_text())
+
+    def test_rst_actual_tk_saved_presets(self):
+        # Compile the actual parser, stub display widgets only, and use the
+        # generated writer plus header/tail scripts (not fabricated config headers).
+        scripts = self.work / "scripts/tkconfig"
+        parser = self.work / "rst-tkparse.exe"
+        check_run(self, ["gcc", *(scripts / f for f in ("tkparse.c", "tkcond.c", "tkgen.c")),
+                         "-o", parser], self.work)
+        main = check_run(self, [parser, "src/Kconfig"], self.work)
+        header_tk = (scripts / "header.tk").read_text(encoding="utf8")
+        tail_tk = (scripts / "tail.tk").read_text(encoding="utf8").split("button .f0.right.save", 1)[0]
+        stub = (
+            "set argc 0\nset argv {}\n"
+            "proc button {args} {return [lindex $args 0]}\n"
+            "proc frame {args} {return [lindex $args 0]}\n"
+            "proc bind {args} {}\nproc pack {args} {}\nproc wm {args} {}\n"
+            "rename unknown tcl_unknown_original\n"
+            "proc unknown {cmd args} {"
+            "if {[string index $cmd 0] eq \".\"} {return {0 1 2 3 white}};"
+            "return [uplevel 1 [list tcl_unknown_original $cmd {*}$args]]}\n"
+        )
+        prior_path = os.environ["PATH"]
+        prior_cwd = os.getcwd()
+        try:
+            os.environ["PATH"] = self.native_env["PATH"]
+            for preset in PRESETS:
+                with self.subTest(preset=preset):
+                    self.tool("prj.py", "cfg", preset)
+                    tcl = tkinter.Tcl()
+                    tcl.eval(stub)
+                    tcl.call("cd", self.work.as_posix())
+                    tcl.eval(header_tk)
+                    tcl.eval(main)
+                    tcl.eval(tail_tk)
+                    tcl.eval("writeconfig .config autoconfig.h")
+                    config = (self.work / ".config").read_text(encoding="utf8")
+                    header = (self.work / "autoconfig.h").read_text(encoding="utf8")
+                    enabled = preset == PRESETS[-1]
+                    self.assertEqual("CONFIG_DRIVER_RST=y" in config.splitlines(), enabled)
+                    self.assertEqual("#define CONFIG_DRIVER_RST 1" in header.splitlines(), enabled)
+                    self.tool("prj.py", "check", ".config")
+                    self.make("prj")
+                    target = self.work / "build/project.uvprojx"
+                    files = [p.text.replace("\\", "/").lower()
+                             for p in ET.parse(target).findall(".//FilePath")]
+                    self.assertEqual(any(p.endswith("/rst/rst_cvm0146.c") for p in files), enabled)
+        finally:
+            os.chdir(prior_cwd)
+            os.environ["PATH"] = prior_path
 
     def test_native_project_and_recursive_export(self):
         self.configure()

@@ -13,9 +13,14 @@
 #include "ulp/gpio.h"
 #include "ulp/can_sm.h"
 #include "board_cfg.h"
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+#include "ulp/rst.h"
+#endif
 
-typedef char reset_enum_contract[(RESETDRV_SOURCE_NUM == 14 && RESETDRV_SOURCE_POR == 13 &&
-    RESETDRV_SOURCE_LVR == 12 && RESETDRV_SOURCE_PIN == 3) ? 1 : -1];
+typedef char reset_enum_count_check[1 / (RESETDRV_SOURCE_NUM == 14)];
+typedef char reset_enum_por_check[1 / (RESETDRV_SOURCE_POR == 13)];
+typedef char reset_enum_lvr_check[1 / (RESETDRV_SOURCE_LVR == 12)];
+typedef char reset_enum_pin_check[1 / (RESETDRV_SOURCE_PIN == 3)];
 
 #define SOURCE_BIT(source) (1U << (unsigned)(source))
 
@@ -27,8 +32,9 @@ typedef struct {
 } pin_model_t;
 
 static pin_model_t model[2];
-static uint32_t sources;
+static uint32_t sources, sticky_sources;
 static unsigned reset_reads[RESETDRV_SOURCE_NUM];
+static unsigned sticky_reads[RESETDRV_SOURCE_NUM];
 McuType cvm_mcu;
 
 bool ResetDrv_IsResetCaused(const ResetDrvType *obj, ResetDrv_SourceType source)
@@ -37,6 +43,22 @@ bool ResetDrv_IsResetCaused(const ResetDrvType *obj, ResetDrv_SourceType source)
     assert((unsigned)source < RESETDRV_SOURCE_NUM);
     ++reset_reads[source];
     return (sources & SOURCE_BIT(source)) != 0U;
+}
+
+bool ResetDrv_IsResetSticky(const ResetDrvType *obj, ResetDrv_SourceType source)
+{
+    assert(obj == &cvm_mcu.resetDrv);
+    assert((unsigned)source < RESETDRV_SOURCE_NUM);
+    ++sticky_reads[source];
+    return (sticky_sources & SOURCE_BIT(source)) != 0U;
+}
+
+static void check_reads(unsigned expected)
+{
+    for (unsigned i = 0; i < RESETDRV_SOURCE_NUM; ++i) {
+        assert(reset_reads[i] == expected);
+        assert(sticky_reads[i] == expected);
+    }
 }
 
 int gpio_cfg_h(int handle)
@@ -135,6 +157,7 @@ static unsigned traffic(unsigned ch)
 static void setup(void)
 {
     sources = SOURCE_BIT(RESETDRV_SOURCE_POR);
+    sticky_sources = SOURCE_BIT(RESETDRV_SOURCE_POR) | SOURCE_BIT(RESETDRV_SOURCE_FLS_INITIAL);
     model[0].read_override = -2;
     model[1].read_override = -2;
 }
@@ -145,7 +168,9 @@ static void test_mask(uint32_t mask)
     const uint32_t por = SOURCE_BIT(RESETDRV_SOURCE_POR);
     const uint32_t triple = por | SOURCE_BIT(RESETDRV_SOURCE_LVR) | SOURCE_BIT(RESETDRV_SOURCE_PIN);
     bool allowed = mask == por || mask == triple;
-#if CONFIG_EVB_BODY_DEMO_COLD_PROBE != 1
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+    rst_capture_startup();
+#else
     allowed = false;
 #endif
     can_sm_cfg_t wrong = cfg[0];
@@ -166,8 +191,7 @@ static void test_mask(uint32_t mask)
         return;
     }
     assert(r == CAN_SM_PREPARE_COLD_PROVEN);
-    for (unsigned s = 0; s < RESETDRV_SOURCE_NUM; ++s)
-        assert(reset_reads[s] != 0U);
+    check_reads(1U);
     assert(model[0].init == 1U && model[0].level == 1 && !traffic(1));
     const unsigned before = traffic(0);
     assert(can_sm_port_prepare(&cfg[0], CAN_SM_PREPARE_START) != CAN_SM_PREPARE_COLD_PROVEN);
@@ -268,19 +292,90 @@ static void test_legacy_owned(void)
     assert(traffic(0) == before0 && traffic(1) == before1);
 }
 
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+/* Test-only function from the actual board translation unit; no duplicated predicate. */
+bool fixture_cold_reset(uint16_t mask);
+
+static void test_cold_policy(void)
+{
+    for (uint16_t mask = 0; mask < 0x4000U; ++mask) {
+        bool expected = mask == 0x2000U || mask == 0x3008U;
+        assert(fixture_cold_reset(mask) == expected);
+    }
+    check_reads(0U);
+    assert(!traffic(0) && !traffic(1));
+}
+
+static void test_snapshot(const char *scenario)
+{
+    const uint32_t ambiguous = SOURCE_BIT(RESETDRV_SOURCE_FLS_INITIAL) |
+        SOURCE_BIT(RESETDRV_SOURCE_PIN);
+    if (strcmp(scenario, "unavailable") == 0) {
+        assert(can_sm_port_prepare(&cfg[0], CAN_SM_PREPARE_START) == CAN_SM_PREPARE_UNPROVEN);
+        assert(can_sm_port_prepare(&cfg[1], CAN_SM_PREPARE_START) == CAN_SM_PREPARE_UNPROVEN);
+        assert(!traffic(0) && !traffic(1));
+        check_reads(0U);
+        /* Rejection without capture must not consume a channel's one attempt. */
+        rst_capture_startup();
+        assert(can_sm_port_prepare(&cfg[0], CAN_SM_PREPARE_START) == CAN_SM_PREPARE_COLD_PROVEN);
+        assert(can_sm_port_prepare(&cfg[1], CAN_SM_PREPARE_START) == CAN_SM_PREPARE_COLD_PROVEN);
+        return;
+    }
+    if (strcmp(scenario, "reject") == 0) {
+        sources = ambiguous;
+        rst_capture_startup();
+        sources = SOURCE_BIT(RESETDRV_SOURCE_POR);
+        assert(can_sm_port_prepare(&cfg[0], CAN_SM_PREPARE_START) == CAN_SM_PREPARE_UNPROVEN);
+        assert(can_sm_port_prepare(&cfg[1], CAN_SM_PREPARE_START) == CAN_SM_PREPARE_UNPROVEN);
+        assert(!traffic(0) && !traffic(1));
+        return;
+    }
+
+    assert(strcmp(scenario, "shared") == 0);
+    rst_capture_startup();
+    assert(can_sm_port_prepare(&cfg[0], CAN_SM_PREPARE_START) == CAN_SM_PREPARE_COLD_PROVEN);
+    sources = ambiguous;
+    sticky_sources = 0U;
+    rst_capture_startup();
+    assert(can_sm_port_prepare(&cfg[1], CAN_SM_PREPARE_START) == CAN_SM_PREPARE_COLD_PROVEN);
+    assert(model[0].init == 1U && model[1].init == 1U);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     assert(argc == 3);
     setup();
-    if (strcmp(argv[1], "mask") == 0)
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+    if (strcmp(argv[1], "policy") == 0) {
+        test_cold_policy();
+        return 0;
+    }
+#endif
+    if (strcmp(argv[1], "mask") == 0) {
         test_mask((uint32_t)strtoul(argv[2], NULL, 0));
-    else if (strcmp(argv[1], "start") == 0)
-        test_start_failure(argv[2]);
-    else if (strcmp(argv[1], "contain") == 0)
-        test_contain(argv[2]);
-    else if (strcmp(argv[1], "legacy") == 0)
-        test_legacy_owned();
-    else
-        return 1;
+    } else {
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+        if (strcmp(argv[1], "snapshot") == 0) {
+            test_snapshot(argv[2]);
+            check_reads(1U);
+            return 0;
+        }
+        rst_capture_startup();
+#endif
+        if (strcmp(argv[1], "start") == 0)
+            test_start_failure(argv[2]);
+        else if (strcmp(argv[1], "contain") == 0)
+            test_contain(argv[2]);
+        else if (strcmp(argv[1], "legacy") == 0)
+            test_legacy_owned();
+        else
+            return 1;
+    }
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+    check_reads(1U);
+#else
+    check_reads(0U);
+#endif
     return 0;
 }

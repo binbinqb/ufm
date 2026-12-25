@@ -9,7 +9,7 @@
  *   -> transceiver normal.
  *   Returned failure -> discard software ownership and request standby.
  * Product policy selects required ports; optional failures stay inspectable.
- * A2 probe: CHECK -> pin/bus identity only; START -> POR + standby pad + controller.
+ * A2 probe: CHECK -> pin/bus identity only; START -> startup snapshot + POR policy + standby pad + controller.
  * ENABLE checks normal pad and actual status; CanSM then qualifies the new epoch.
  * After owned failure, CONTAIN -> one standby request + checked pad (not stop proof).
  */
@@ -25,6 +25,7 @@
 #endif
 #if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
 #include <stdio.h>
+#include "ulp/rst.h"
 #endif
 
 #if CONFIG_DRIVER_GPIO != 1
@@ -261,23 +262,14 @@ static bool probe_pins(const can_sm_cfg_t *cfg, probe_pins_t *pins)
 	}
 }
 
-static uint32_t latest_reset_sources(void)
-{
-	uint32_t flags = 0U;
-	for (unsigned i = 0; i < (unsigned)RESETDRV_SOURCE_NUM; ++i) {
-		if (ResetDrv_IsResetCaused(&cvm_mcu.resetDrv, (ResetDrv_SourceType)i))
-			flags |= 1UL << i;
-	}
-	return flags;
-}
-
-static bool cold_reset(uint32_t flags)
+static bool cold_reset(uint16_t flags)
 {
 	/* RM V2.5 pp249-250 and the existing EVB reset-image policy.
-	 * This is the recent RST_FLAG, not sticky history or mailbox proof. */
-	const uint32_t por = 1UL << RESETDRV_SOURCE_POR;
-	const uint32_t power_on_image = por | (1UL << RESETDRV_SOURCE_LVR)
-		| (1UL << RESETDRV_SOURCE_PIN);
+	 * This UFM recent mask contains SDK-supported sources, not a raw register,
+	 * sticky history or mailbox proof. */
+	const uint16_t por = 1U << RST_CAUSE_POR;
+	const uint16_t power_on_image = por | (1U << RST_CAUSE_LVR)
+		| (1U << RST_CAUSE_PIN);
 	return flags == por || flags == power_on_image;
 }
 
@@ -318,12 +310,19 @@ static can_sm_prepare_result_t probe_start(const can_sm_cfg_t *cfg, const probe_
 {
 	unsigned ch = cfg->channel;
 	probe_port_t *port = &cold_ports[ch];
-	uint32_t flags = latest_reset_sources();
-	printf("A2 ch=%u reset_sources=%08lx\n", ch, (unsigned long)flags);
+	rst_snapshot_t snapshot;
+	if (!rst_get_snapshot(&snapshot)) {
+		printf("A2 ch=%u reset_snapshot=unavailable\n", ch);
+		probe_log(ch, "prepare", CAN_SM_PREPARE_UNPROVEN, -1, NULL);
+		return CAN_SM_PREPARE_UNPROVEN;
+	}
+	printf("A2 ch=%u reset_sources=%08lx\n", ch, (unsigned long)snapshot.recent_mask);
+	printf("A2 ch=%u reset_sticky=%08lx reset_primary=%u\n", ch,
+		(unsigned long)snapshot.sticky_mask, (unsigned)rst_primary(snapshot.recent_mask));
 
 	/* The isolated firmware owns this path from sys_init to comm_init;
 	 * a prior board attempt or already consumed proof cannot be reused. */
-	if (!cold_reset(flags) || can_init_status[ch] != EVB_CAN_NOT_STARTED || port->attempted) {
+	if (!cold_reset(snapshot.recent_mask) || can_init_status[ch] != EVB_CAN_NOT_STARTED || port->attempted) {
 		probe_log(ch, "prepare", CAN_SM_PREPARE_UNPROVEN, -1, NULL);
 		return CAN_SM_PREPARE_UNPROVEN;
 	}

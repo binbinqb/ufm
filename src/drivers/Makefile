@@ -33,3 +33,6 @@ obj-y += mac/
 obj-y += ucpd/
 
 obj-$(CONFIG_CPU_CVM0146) += time_cm4.o wdg/wdg_cvm0146.o
+ifeq ($(CONFIG_CPU_CVM0146),y)
+	obj-$(CONFIG_DRIVER_RST) += rst/
+endif

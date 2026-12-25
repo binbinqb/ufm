@@ -6,6 +6,7 @@
 
 if [ "$CONFIG_CPU_CVM0146" = "y" ]; then
 	source src/drivers/crc/Kconfig
+	bool 'read-only startup reset snapshot' CONFIG_DRIVER_RST n
 fi
 int 'watchdog interval(mS)' CONFIG_IWDG_INTERVAL 0
 bool 'led_red = sys_ecode ? y : n' CONFIG_LED_SYS_ECODE y

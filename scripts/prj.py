@@ -125,6 +125,8 @@ def check_config(fname):
 	cold_probe = "CONFIG_EVB_BODY_DEMO_COLD_PROBE"
 	if cold_probe in enabled and body_task not in enabled:
 		raise ValueError(cold_probe + " requires EVB Body Demo")
+	if "CONFIG_DRIVER_RST" in enabled and cold_probe not in enabled:
+		raise ValueError("CONFIG_DRIVER_RST requires EVB Body Demo cold probe")
 	if task in (evb_task, lamp_task, body_task):
 		build_switches = read_build_switches()
 		build_switches.update(key for key in set(settings) | set(header_values)
@@ -173,7 +175,8 @@ def check_config(fname):
 				raise ValueError("EVB Body Demo requires CONFIG_" + key)
 		if cold_probe in enabled:
 			for key in ("CONFIG_CAN_MANAGED", "CONFIG_DRIVER_CONSOLE",
-			            "CONFIG_CONSOLE_UART2", "CONFIG_DRIVER_UART2", "CONFIG_IAR_REDIRECT"):
+			            "CONFIG_CONSOLE_UART2", "CONFIG_DRIVER_UART2", "CONFIG_IAR_REDIRECT",
+			            "CONFIG_DRIVER_RST"):
 				if key not in enabled:
 					raise ValueError("EVB Body Demo cold probe requires " + key)
 			# Keep the approved Demo watchdog interval, including its C-side value.
@@ -185,7 +188,7 @@ def check_config(fname):
 			probe_drivers = {
 				"CONFIG_DRIVER_GPIO", "CONFIG_DRIVER_ADC0", "CONFIG_DRIVER_ADC1",
 				"CONFIG_DRIVER_PWM2", "CONFIG_DRIVER_CAN0", "CONFIG_DRIVER_CAN1",
-				"CONFIG_DRIVER_CONSOLE", "CONFIG_DRIVER_UART2"
+				"CONFIG_DRIVER_CONSOLE", "CONFIG_DRIVER_UART2", "CONFIG_DRIVER_RST"
 			}
 			for key in sorted(enabled):
 				if key.startswith("CONFIG_DRIVER_") and key not in probe_drivers:
