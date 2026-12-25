@@ -104,14 +104,19 @@ def check_config(fname):
 
 	module_prefixes = ("CONFIG_CPU_", "CONFIG_TASK_", "CONFIG_DRIVER_", "CONFIG_LIB_")
 	features = {"CONFIG_CANIF", "CONFIG_DBC", "CONFIG_EVB_RTE", "CONFIG_ISOTP",
-	            "CONFIG_UDS", "CONFIG_FLASH_NVM", "CONFIG_ADC_SCOPE", "CONFIG_DBC_BENCH"}
+	            "CONFIG_UDS", "CONFIG_FLASH_NVM", "CONFIG_ADC_SCOPE", "CONFIG_DBC_BENCH",
+	            "CONFIG_EVB_BODY_DEMO_COLD_PROBE"}
 	# Make 用 y 选源，cfgc.py 把 y 写成 1，关闭时不生成宏。
 	# 非 EVB 的历史预设仍允许用 1 开启模块。
 	evb_task = "CONFIG_TASK_CVM0146_EVB"
 	lamp_task = "CONFIG_TASK_TURN_LAMP"
 	body_task = "CONFIG_TASK_EVB_BODY_DEMO"
+	cold_probe = "CONFIG_EVB_BODY_DEMO_COLD_PROBE"
+	if cold_probe in enabled and body_task not in enabled:
+		raise ValueError(cold_probe + " requires EVB Body Demo")
 	if any(settings.get(task, "n") != "n" for task in (evb_task, lamp_task, body_task)):
-		for key in sorted(read_build_switches()):
+		build_switches = read_build_switches()
+		for key in sorted(build_switches):
 			value = settings.get(key, "n")
 			if value not in ("y", "n"):
 				raise ValueError("Expected y or n for EVB build switch: " + key)
@@ -153,7 +158,37 @@ def check_config(fname):
 		            "DRIVER_CAN1", "CANIF", "DBC", "SYS_TIMER"):
 			if "CONFIG_" + key not in enabled:
 				raise ValueError("EVB Body Demo requires CONFIG_" + key)
+		if cold_probe in enabled:
+			for key in ("CONFIG_CAN_MANAGED", "CONFIG_DRIVER_CONSOLE",
+			            "CONFIG_CONSOLE_UART2", "CONFIG_DRIVER_UART2", "CONFIG_IAR_REDIRECT"):
+				if key not in enabled:
+					raise ValueError("EVB Body Demo cold probe requires " + key)
+			# Keep the approved Demo watchdog interval, including its C-side value.
+			if (settings.get("CONFIG_IWDG_INTERVAL") != "4000"
+			        or header_values.get("CONFIG_IWDG_INTERVAL") != "4000"):
+				raise ValueError("EVB Body Demo cold probe requires CONFIG_IWDG_INTERVAL=4000")
+			# Only the independent probe can add this UART2 console, never
+			# a second console or a storage/command/extra-driver workload.
+			probe_drivers = {
+				"CONFIG_DRIVER_GPIO", "CONFIG_DRIVER_ADC0", "CONFIG_DRIVER_ADC1",
+				"CONFIG_DRIVER_PWM2", "CONFIG_DRIVER_CAN0", "CONFIG_DRIVER_CAN1",
+				"CONFIG_DRIVER_CONSOLE", "CONFIG_DRIVER_UART2"
+			}
+			for key in sorted(enabled):
+				if key.startswith("CONFIG_DRIVER_") and key not in probe_drivers:
+					raise ValueError("EVB Body Demo cold probe does not support " + key)
+				# All declared console switches except UART2 are disallowed;
+				# the numeric baud setting is not a boolean build switch.
+				if key.startswith("CONFIG_CONSOLE_") and key in build_switches:
+					if key != "CONFIG_CONSOLE_UART2":
+						raise ValueError("EVB Body Demo cold probe does not support " + key)
+				if key.startswith("CONFIG_LIB_") or "CMD" in key:
+					raise ValueError("EVB Body Demo cold probe does not support " + key)
+				if key in ("CONFIG_SYS_LOWPOWER", "CONFIG_WITH_RTOS", "CONFIG_FLASH_NVM"):
+					raise ValueError("EVB Body Demo cold probe does not support " + key)
 		for key in enabled:
+			if key == cold_probe:
+				continue
 			if key.startswith("CONFIG_EVB_") or key in (
 			        "CONFIG_DBC_BENCH", "CONFIG_UDS", "CONFIG_ISOTP",
 			        "CONFIG_DRIVER_CAN2", "CONFIG_DRIVER_CAN3",

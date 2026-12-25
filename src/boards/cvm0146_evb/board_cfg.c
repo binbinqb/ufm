@@ -9,6 +9,9 @@
  *   -> transceiver normal.
  *   Returned failure -> discard software ownership and request standby.
  * Product policy selects required ports; optional failures stay inspectable.
+ * A2 probe: CHECK -> pin/bus identity only; START -> POR + standby pad + controller.
+ * ENABLE checks normal pad and actual status; CanSM then qualifies the new epoch.
+ * After owned failure, CONTAIN -> one standby request + checked pad (not stop proof).
  */
 #include "ulp/sys.h"
 #include "ulp/gpio.h"
@@ -19,6 +22,9 @@
 #include "board_cfg.h"
 #if CONFIG_CAN_MANAGED == 1
 #include "ulp/can_sm.h"
+#endif
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+#include <stdio.h>
 #endif
 
 #if CONFIG_DRIVER_GPIO != 1
@@ -198,50 +204,247 @@ int evb_can_init(unsigned required_ports)
 }
 
 #if CONFIG_CAN_MANAGED == 1
-/* No approved cold-reset or old-mailbox isolation proof is available on this
- * board yet. CHECK validates the physical identity without touching any GPIO,
- * transceiver or controller; START must remain fail closed until A2. */
-can_sm_prepare_result_t can_sm_port_prepare(const can_sm_cfg_t *cfg, can_sm_prepare_action_t action)
+static bool managed_identity(const can_sm_cfg_t *cfg)
 {
-	if (cfg == NULL)
-		return CAN_SM_PREPARE_FAILED;
-	const can_bus_t *actual = NULL;
+	if (cfg == NULL || cfg->bus == NULL)
+		return false;
 	switch (cfg->channel) {
 #if CONFIG_DRIVER_CAN0 == 1
-	case 0: actual = &can0; break;
+	case 0: return cfg->bus == &can0;
 #endif
 #if CONFIG_DRIVER_CAN1 == 1
-	case 1: actual = &can1; break;
+	case 1: return cfg->bus == &can1;
 #endif
 #if CONFIG_DRIVER_CAN2 == 1
-	case 2: actual = &can2; break;
+	case 2: return cfg->bus == &can2;
 #endif
 #if CONFIG_DRIVER_CAN3 == 1
-	case 3: actual = &can3; break;
+	case 3: return cfg->bus == &can3;
 #endif
-	default: return CAN_SM_PREPARE_FAILED;
+	default: return false;
 	}
-	if (actual != cfg->bus)
+}
+
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+typedef struct {
+	gpio_t *stb;
+	int stb_handle, rx, tx;
+} probe_pins_t;
+
+typedef struct {
+	bool attempted; /**< @brief Consumed before first side effect; never retried. */
+	bool owned;     /**< @brief COLD_PROVEN returned; CanSM owns later cleanup. */
+	bool contained; /**< @brief One cleanup attempt, even on failure. */
+} probe_port_t;
+
+static probe_port_t cold_ports[2];
+
+static bool probe_pins(const can_sm_cfg_t *cfg, probe_pins_t *pins)
+{
+	if (!managed_identity(cfg))
+		return false;
+	switch (cfg->channel) {
+#if CONFIG_DRIVER_CAN0 == 1
+	case 0:
+		*pins = (probe_pins_t){&gpio_CAN0_STB, GPIO_HANDLE(CAN0_STB),
+			GPIO_HANDLE(CAN0_RX), GPIO_HANDLE(CAN0_TX)};
+		return true;
+#endif
+#if CONFIG_DRIVER_CAN1 == 1
+	case 1:
+		*pins = (probe_pins_t){&gpio_CAN1_STB, GPIO_HANDLE(CAN1_STB),
+			GPIO_HANDLE(CAN1_RX), GPIO_HANDLE(CAN1_TX)};
+		return true;
+#endif
+	default:
+		return false;
+	}
+}
+
+static uint32_t latest_reset_sources(void)
+{
+	uint32_t flags = 0U;
+	for (unsigned i = 0; i < (unsigned)RESETDRV_SOURCE_NUM; ++i) {
+		if (ResetDrv_IsResetCaused(&cvm_mcu.resetDrv, (ResetDrv_SourceType)i))
+			flags |= 1UL << i;
+	}
+	return flags;
+}
+
+static bool cold_reset(uint32_t flags)
+{
+	/* RM V2.5 pp249-250 and the existing EVB reset-image policy.
+	 * This is the recent RST_FLAG, not sticky history or mailbox proof. */
+	const uint32_t por = 1UL << RESETDRV_SOURCE_POR;
+	const uint32_t power_on_image = por | (1UL << RESETDRV_SOURCE_LVR)
+		| (1UL << RESETDRV_SOURCE_PIN);
+	return flags == por || flags == power_on_image;
+}
+
+static void probe_log(unsigned ch, const char *stage, unsigned result, int pad,
+	const can_status_t *status)
+{
+	if (status == NULL) {
+		printf("A2 ch=%u %s result=%u pad=%d status=unknown\n", ch, stage, result, pad);
+		return;
+	}
+	printf("A2 ch=%u %s result=%u pad=%d state=%u generation=%lu\n",
+		ch, stage, result, pad, (unsigned)status->state,
+		(unsigned long)status->bus_off_generation);
+}
+
+/* One attempt only. A cached STANDBY command cannot stand in for actual pad HIGH. */
+static can_sm_quiesce_result_t probe_contain(unsigned ch, const probe_pins_t *pins)
+{
+	probe_port_t *port = &cold_ports[ch];
+	if (!port->attempted || port->contained)
+		return CAN_SM_QUIESCE_UNKNOWN;
+	port->contained = true;
+	cantrcv_t *trcv = &can_trcv[ch].base;
+	int rc;
+	if (trcv->state == CAN_TRCV_STATE_UNINIT || trcv->state == CAN_TRCV_STATE_UNKNOWN)
+		rc = cantrcv_cfg(trcv);
+	else
+		rc = cantrcv_set(trcv, CAN_TRCV_STATE_STANDBY);
+	int pad = gpio_read_checked(pins->stb);
+	can_sm_quiesce_result_t result = CAN_SM_QUIESCE_UNKNOWN;
+	if (rc == CAN_TRCV_OK && pad == 1)
+		result = CAN_SM_QUIESCE_STANDBY_PAD_HIGH;
+	probe_log(ch, "contain", (unsigned)result, pad, NULL);
+	return result;
+}
+
+static can_sm_prepare_result_t probe_start(const can_sm_cfg_t *cfg, const probe_pins_t *pins)
+{
+	unsigned ch = cfg->channel;
+	probe_port_t *port = &cold_ports[ch];
+	uint32_t flags = latest_reset_sources();
+	printf("A2 ch=%u reset_sources=%08lx\n", ch, (unsigned long)flags);
+
+	/* The isolated firmware owns this path from sys_init to comm_init;
+	 * a prior board attempt or already consumed proof cannot be reused. */
+	if (!cold_reset(flags) || can_init_status[ch] != EVB_CAN_NOT_STARTED || port->attempted) {
+		probe_log(ch, "prepare", CAN_SM_PREPARE_UNPROVEN, -1, NULL);
+		return CAN_SM_PREPARE_UNPROVEN;
+	}
+	port->attempted = true;
+	cantrcv_tja1042_t *trcv = &can_trcv[ch];
+	int pad = -1;
+	can_status_t status;
+	const can_status_t *sample = NULL;
+	if (cantrcv_tja1042_init(trcv, pins->stb_handle) != CAN_TRCV_OK) {
+		probe_log(ch, "trcv_init", CAN_SM_PREPARE_FAILED, pad, NULL);
 		return CAN_SM_PREPARE_FAILED;
+	}
+	const char *stage = "trcv_cfg";
+	if (cantrcv_cfg(&trcv->base) != CAN_TRCV_OK)
+		goto failed;
+	stage = "standby_pad";
+	pad = gpio_read_checked(pins->stb);
+	if (pad != 1)
+		goto failed;
+	stage = "rx_pin";
+	if (gpio_cfg_h(pins->rx) != 0)
+		goto failed;
+	stage = "tx_pin";
+	if (gpio_cfg_h(pins->tx) != 0)
+		goto failed;
+	/* The original Configure sequence clears CAN RAM; POR alone does not. */
+	cfg->bus->init(&cfg->can_cfg);
+	stage = "controller_status";
+	if (cfg->bus->status(&status) != 0)
+		goto failed;
+	sample = &status;
+	stage = "standby_pad_after_config";
+	pad = gpio_read_checked(pins->stb);
+	if (pad != 1)
+		goto failed;
+	stage = "controller_active";
+	if (status.state != CAN_NODE_ERROR_ACTIVE)
+		goto failed;
+	port->owned = true;
+	probe_log(ch, "prepare", CAN_SM_PREPARE_COLD_PROVEN, pad, &status);
+	return CAN_SM_PREPARE_COLD_PROVEN;
+
+failed:
+	/* START has not transferred ownership. The board cleans up exactly once. */
+	probe_log(ch, stage, CAN_SM_PREPARE_FAILED, pad, sample);
+	(void)probe_contain(ch, pins);
+	return CAN_SM_PREPARE_FAILED;
+}
+#endif /* CONFIG_EVB_BODY_DEMO_COLD_PROBE */
+
+can_sm_prepare_result_t can_sm_port_prepare(const can_sm_cfg_t *cfg, can_sm_prepare_action_t action)
+{
+	if (!managed_identity(cfg))
+		return CAN_SM_PREPARE_FAILED;
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+	probe_pins_t pins;
+	if (!probe_pins(cfg, &pins))
+		return CAN_SM_PREPARE_FAILED;
+#endif
+	/* CHECK performs no CAN hardware operation, even on rejected POR. */
 	if (action == CAN_SM_PREPARE_CHECK)
 		return CAN_SM_PREPARE_CHECK_OK;
-	if (action == CAN_SM_PREPARE_START)
-		return CAN_SM_PREPARE_UNPROVEN;
-	return CAN_SM_PREPARE_FAILED;
+	if (action != CAN_SM_PREPARE_START)
+		return CAN_SM_PREPARE_FAILED;
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+	return probe_start(cfg, &pins);
+#else
+	return CAN_SM_PREPARE_UNPROVEN;
+#endif
 }
 
 can_sm_enable_result_t can_sm_port_enable(const can_sm_cfg_t *cfg)
 {
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+	probe_pins_t pins;
+	if (!probe_pins(cfg, &pins))
+		return CAN_SM_ENABLE_FAILED;
+	unsigned ch = cfg->channel;
+	probe_port_t *port = &cold_ports[ch];
+	if (!port->owned || port->contained)
+		return CAN_SM_ENABLE_FAILED;
+	/* After COLD_PROVEN only CanSM may request CONTAIN after failure. */
+	if (cantrcv_set(&can_trcv[ch].base, CAN_TRCV_STATE_NORMAL) != CAN_TRCV_OK) {
+		probe_log(ch, "enable", CAN_SM_ENABLE_FAILED, -1, NULL);
+		return CAN_SM_ENABLE_FAILED;
+	}
+	int pad = gpio_read_checked(pins.stb);
+	can_status_t status;
+	if (cfg->bus->status(&status) != 0) {
+		probe_log(ch, "enable", CAN_SM_ENABLE_FAILED, pad, NULL);
+		return CAN_SM_ENABLE_FAILED;
+	}
+	can_sm_enable_result_t result = CAN_SM_ENABLE_FAILED;
+	if (pad == 0 && status.state == CAN_NODE_ERROR_ACTIVE)
+		result = CAN_SM_ENABLE_OK;
+	probe_log(ch, "enable", (unsigned)result, pad, &status);
+	return result;
+#else
 	(void)cfg;
-	/* No successful preparation exists on the real EVB in A1. */
 	return CAN_SM_ENABLE_FAILED;
+#endif
 }
 
 can_sm_quiesce_result_t can_sm_port_quiesce(const can_sm_cfg_t *cfg,
 	can_sm_quiesce_action_t action, const can_sm_stop_guard_t *guard)
 {
-	(void)cfg;
 	(void)guard;
+	if (action == CAN_SM_QUIESCE_CONTAIN) {
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+		probe_pins_t pins;
+		if (!probe_pins(cfg, &pins))
+			return CAN_SM_QUIESCE_UNKNOWN;
+		if (!cold_ports[cfg->channel].owned)
+			return CAN_SM_QUIESCE_UNKNOWN;
+		return probe_contain(cfg->channel, &pins);
+#else
+		(void)cfg;
+		return CAN_SM_QUIESCE_UNSUPPORTED;
+#endif
+	}
+	(void)cfg;
 	if (action == CAN_SM_QUIESCE_PREPARE)
 		return CAN_SM_QUIESCE_UNSUPPORTED;
 	/* No actual stop or preparation has begun. Never assert restoration. */

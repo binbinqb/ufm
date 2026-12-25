@@ -23,6 +23,8 @@ typedef struct {
     can_sm_enable_result_t enable;
     can_sm_quiesce_result_t result[4];
     unsigned check, start, enables, action[4];
+    unsigned contain_count;
+    can_sm_quiesce_result_t contain_result;
     bool generation_on_enable;
     bool inject_prepare;
     bool inject_commit;
@@ -77,8 +79,14 @@ can_sm_enable_result_t can_sm_port_enable(const can_sm_cfg_t *cfg)
 can_sm_quiesce_result_t can_sm_port_quiesce(const can_sm_cfg_t *cfg,
     can_sm_quiesce_action_t action, const can_sm_stop_guard_t *guard)
 {
-    assert(mapped(cfg) && guard);
+    assert(mapped(cfg));
     role_t *p = &role[cfg->channel];
+    if (action == CAN_SM_QUIESCE_CONTAIN) {
+        assert(guard == NULL);
+        ++p->contain_count;
+        return p->contain_result;
+    }
+    assert(guard && (unsigned)action < 4U);
     ++p->action[action];
     if (action == CAN_SM_QUIESCE_PREPARE && p->inject_prepare) {
         p->inject_prepare = false;
@@ -167,6 +175,7 @@ static void defaults(void)
 {
     for (unsigned ch = 0; ch < 2U; ++ch) {
         role[ch].proof = CAN_SM_PREPARE_COLD_PROVEN;
+        role[ch].contain_result = CAN_SM_QUIESCE_UNSUPPORTED;
         role[ch].result[CAN_SM_QUIESCE_PREPARE] = CAN_SM_QUIESCE_UNSUPPORTED;
         role[ch].result[CAN_SM_QUIESCE_ABORT] = CAN_SM_QUIESCE_RESTORED;
         role[ch].result[CAN_SM_QUIESCE_COMMIT] = CAN_SM_QUIESCE_STOP_CONFIRMED;
@@ -566,6 +575,9 @@ static void test_identity(void)
     assert(!role[0].start && !role[1].start && !status_count[0] && !status_count[1]);
 }
 
+#ifdef TEST_COLD_PROBE_FIXTURE
+#define main managed_fixture_main
+#endif
 int main(int argc, char **argv)
 {
     assert(argc == 2);

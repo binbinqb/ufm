@@ -74,11 +74,16 @@ static void clear_stop(can_sm_port_t *port)
 static void fail_port(unsigned i, can_sm_reason_t reason)
 {
 	can_sm_port_t *port = &ports[i];
-	(void)canif_managed_set_gate(config[i].channel, CANIF_GATE_CLOSED);
+	const bool contain = port->board_owned;
+	port->board_owned = false;
+	int closed = canif_managed_set_gate(config[i].channel, CANIF_GATE_CLOSED);
 	port->epoch_valid = false;
 	port->phase = CAN_SM_FAULT_UNKNOWN;
 	port->reason = reason;
-	/* Unknown hardware/producer ownership is never treated as a normal stop. */
+	/* The role owns physical evidence; consume this opportunity even on failure.
+	 * A checked STB HIGH is not a confirmed hardware stop. */
+	if (contain && closed == 0)
+		(void)can_sm_port_quiesce(&config[i], CAN_SM_QUIESCE_CONTAIN, NULL);
 }
 
 static int observe(unsigned i, canif_managed_obs_t *obs)
@@ -123,6 +128,9 @@ static void start_port(unsigned i)
 		fail_port(i, CAN_SM_REASON_START);
 		return;
 	}
+	/* START handed over ownership. Subsequent attach/enable/open failures
+	 * use one CanSM CONTAIN; failed START was cleaned by the board itself. */
+	port->board_owned = true;
 	if (canif_managed_set_observable(cfg->channel, true) != 0)
 		goto failed;
 	if (canif_managed_attach(cfg->channel) != 0)
@@ -277,16 +285,19 @@ static void finish_stop(unsigned i)
 static void committed(unsigned i, can_sm_quiesce_result_t result)
 {
 	can_sm_port_t *port = &ports[i];
+	/* The board's COMMIT result is already committed or ambiguous.
+	 * Never issue a separate CONTAIN, even if software gate closure fails. */
+	port->board_owned = false;
 	if (result != CAN_SM_QUIESCE_COMMITTED_PENDING && result != CAN_SM_QUIESCE_STOP_CONFIRMED) {
-		fail_port(i, CAN_SM_REASON_STOP);
-		return;
-	}
-	if (canif_managed_set_gate(config[i].channel, CANIF_GATE_CLOSED) != 0) {
 		fail_port(i, CAN_SM_REASON_STOP);
 		return;
 	}
 	port->epoch_valid = false;
 	port->phase = CAN_SM_STOPPING;
+	if (canif_managed_set_gate(config[i].channel, CANIF_GATE_CLOSED) != 0) {
+		fail_port(i, CAN_SM_REASON_STOP);
+		return;
+	}
 	if (result == CAN_SM_QUIESCE_STOP_CONFIRMED)
 		finish_stop(i);
 }

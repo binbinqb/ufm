@@ -1,0 +1,69 @@
+"""Run actual EVB managed board roles and TJA1042 with the SDK reset API mocked."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class ManagedBoardTest(unittest.TestCase):
+    def test_cold_and_containment(self):
+        if shutil.which("gcc") is None:
+            self.fail("GCC is required for the managed board contract")
+        with tempfile.TemporaryDirectory() as folder:
+            tmp = Path(folder)
+            (tmp / "ulp").mkdir()
+            (tmp / "ulp/sys.h").write_text(
+                "#pragma once\n#include <stdint.h>\n#include <stdbool.h>\n"
+                "#include <stddef.h>\n#include <stdio.h>\n#include \"reset_drv.h\"\n"
+                "typedef struct {ResetDrvType resetDrv;} McuType;\n"
+                "extern McuType cvm_mcu;\n", encoding="ascii")
+            (tmp / "ulp/adc.h").touch()
+            (tmp / "ulp/gpio.h").write_text(
+                "#pragma once\n"
+                "typedef const struct {int handle;} gpio_t;\n"
+                "enum {ID_CAN0_STB, ID_CAN0_RX, ID_CAN0_TX, ID_CAN1_STB, ID_CAN1_RX, ID_CAN1_TX};\n"
+                "#define GPIO_NONE (-1)\n#define GPIO_DECLARE_INV(...)\n"
+                "#define GPIO_DECLARE_AF3(...)\n#define GPIO_DECLARE_AF5(...)\n"
+                "#define GPIO_DECLARE(mode, binding, name) gpio_t gpio_##name = {ID_##name};\n"
+                "#define GPIO_HANDLE(name) ID_##name\n"
+                "int gpio_cfg_h(int gpio);\nint gpio_set_h(int gpio, int high);\n"
+                "int gpio_read_checked(gpio_t *pin);\n", encoding="ascii")
+            # Source numbering is the SDK public enum in reset_drv.h, verified by the fixture.
+            por = 1 << 13
+            triple = por | (1 << 12) | (1 << 3)
+            masks = sorted({0, por, triple, (1 << 14) - 1} |
+                           {1 << n for n in range(14)} |
+                           {por | (1 << n) for n in range(14)} |
+                           {triple | (1 << n) for n in range(14)})
+            start_faults = ("cfg", "high", "pad-low", "pad-error", "rx", "tx", "status", "passive")
+            contain_cases = ("cached-low", "cached-error", "cached-high", "normal", "contain-fail",
+                             "enable-write-fail", "enable-pad-fail", "enable-status-fail", "enable-passive")
+            for short in (False, True):
+                for probe in (0, 1):
+                    with self.subTest(short_enum=short, probe=probe):
+                        exe = tmp / f"board-{short}-{probe}.exe"
+                        compiler = ["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic"]
+                        if short:
+                            compiler.append("-fshort-enums")
+                        subprocess.run([
+                            *compiler, "-DCONFIG_CAN_MANAGED=1", "-DCONFIG_CPU_CVM0146=1",
+                            "-DCONFIG_DRIVER_GPIO=1", "-DCONFIG_DRIVER_CAN0=1", "-DCONFIG_DRIVER_CAN1=1",
+                            f"-DCONFIG_EVB_BODY_DEMO_COLD_PROBE={probe}", "-I", tmp,
+                            "-I", ROOT / "src/include", "-I", ROOT / "src/boards/cvm0146_evb",
+                            "-I", ROOT / "src/cpu/cvm0146/sdk/drivers/reset",
+                            ROOT / "scripts/tests/evb_managed_board.c",
+                            ROOT / "src/boards/cvm0146_evb/board_cfg.c",
+                            ROOT / "src/drivers/can_trcv/can_trcv_tja1042.c", "-o", exe,
+                        ], cwd=tmp, check=True)
+                        for mask in masks:
+                            with self.subTest(mask=mask):
+                                subprocess.run([exe, "mask", str(mask)], cwd=tmp, check=True, timeout=5)
+                        if probe:
+                            subprocess.run([exe, "legacy", "owned"], cwd=tmp, check=True, timeout=5)
+                            for action, cases in (("start", start_faults), ("contain", contain_cases)):
+                                for case in cases:
+                                    with self.subTest(action=action, case=case):
+                                        subprocess.run([exe, action, case], cwd=tmp, check=True, timeout=5)

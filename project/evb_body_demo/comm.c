@@ -37,6 +37,9 @@
 #include "ulp/com_m.h"
 #include "ulp/can_sm.h"
 #endif
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+#include <stdio.h>
+#endif
 
 enum { PORT_COUNT = 2 };
 
@@ -73,6 +76,9 @@ static const can_sm_cfg_t lifecycle[PORT_COUNT] = {
 static com_m_port_t users[PORT_COUNT];
 static can_sm_port_t channels[PORT_COUNT];
 static unsigned off_groups;
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+static unsigned probe_available, probe_fault;
+#endif
 #else
 static uint32_t observed_generation[PORT_COUNT];
 #endif
@@ -92,6 +98,10 @@ void comm_reset(void)
     rx_now_ms = 0;
 #if CONFIG_CAN_MANAGED == 1
     off_groups = 0U;
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+    probe_available = 0U;
+    probe_fault = 0U;
+#endif
 #endif
     for (unsigned i = 0; i < PORT_COUNT; ++i) {
 #if CONFIG_CAN_MANAGED != 1
@@ -176,6 +186,35 @@ static void managed_invalidate(unsigned channel)
     dbc_bind_enable_tx(node, false);
 }
 
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+/* Each real probe port reports initial admission and first fault at most once.
+ * There are no periodic or interrupt prints and no additional hardware sample. */
+static void probe_report(unsigned channel)
+{
+    unsigned bit = 1U << channel;
+    if ((probe_available & bit) != 0U && (probe_fault & bit) != 0U)
+        return;
+    can_sm_view_t view;
+    canif_managed_obs_t obs;
+    if (can_sm_get(channel, &view) != 0 || canif_managed_observe(channel, &obs) != 0)
+        return;
+    unsigned *reported;
+    if (view.phase == CAN_SM_AVAILABLE)
+        reported = &probe_available;
+    else if (view.phase == CAN_SM_FAULT_UNKNOWN)
+        reported = &probe_fault;
+    else
+        return;
+    if ((*reported & bit) != 0U)
+        return;
+    *reported |= bit;
+    printf("A2 ch=%u phase=%u reason=%u gate=%u epoch=%lu valid=%u status_known=%u state=%u generation=%lu\n",
+           channel, (unsigned)view.phase, (unsigned)view.reason, (unsigned)view.gate,
+           (unsigned long)view.epoch, (unsigned)view.epoch_valid, (unsigned)obs.status_known,
+           (unsigned)obs.state, (unsigned long)obs.bus_off_generation);
+}
+#endif
+
 static void managed_sync(unsigned channel)
 {
     DbcComm_CanNodeType node = (DbcComm_CanNodeType)channel;
@@ -203,6 +242,11 @@ static void managed_prepare(uint32_t now_ms)
             (void)can_sm_prepare(i, now_ms, request.requested, request.allowed);
         managed_sync(i);
     }
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+    /* Preserve the business gate order before low-frequency bench diagnostics. */
+    for (unsigned i = 0; i < PORT_COUNT; ++i)
+        probe_report(i);
+#endif
 }
 
 unsigned comm_finalize(uint32_t now_ms)
@@ -214,6 +258,12 @@ unsigned comm_finalize(uint32_t now_ms)
             managed_sync(i);
         }
     }
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+    if (ready) {
+        for (unsigned i = 0; i < PORT_COUNT; ++i)
+            probe_report(i);
+    }
+#endif
     unsigned groups = off_groups;
     off_groups = 0U;
     return groups;
@@ -277,6 +327,16 @@ bool comm_init(void)
         return false;
     if (can_sm_init(lifecycle, channels, PORT_COUNT) != 0)
         return false;
+#if CONFIG_EVB_BODY_DEMO_COLD_PROBE == 1
+    /* This dedicated bench preset is the only automatic test request source.
+     * Static binding has succeeded; the next foreground pass performs START. */
+    for (unsigned i = 0; i < PORT_COUNT; ++i) {
+        if (com_m_allow(i, true) != 0)
+            return false;
+        if (com_m_request(i, COM_M_USER_APP, true) != 0)
+            return false;
+    }
+#endif
     ready = true;
 #else
     /* Bindings must be valid before irreversible CanIf registration. */

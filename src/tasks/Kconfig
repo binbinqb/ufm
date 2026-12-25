@@ -72,6 +72,12 @@ mainmenu_option next_comment
 endmenu
 fi
 
+if [ "$CONFIG_TASK_EVB_BODY_DEMO" = "y" ]; then
+	if [ "$CONFIG_CAN_MANAGED" = "y" ]; then
+		bool "Isolated EVB Body Demo POR cold probe" CONFIG_EVB_BODY_DEMO_COLD_PROBE
+	fi
+fi
+
 if [ "$CONFIG_TASK_CVM0146_EVB" = "y" ]; then
 	source src/tasks/cvm0146_evb/Kconfig
 fi

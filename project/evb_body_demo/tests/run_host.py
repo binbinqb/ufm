@@ -25,7 +25,8 @@ def run(argv, cwd, log):
             "stdout": proc.stdout.decode("utf-8", "replace").strip()}
 
 
-def verify(root, group, requested_cases=None, managed=False):
+def verify(root, group, requested_cases=None, managed=False, cold_probe=False):
+    managed = managed or cold_probe
     root = root.resolve()
     prod = root / "project/evb_body_demo"
     src = root / "src"
@@ -33,6 +34,8 @@ def verify(root, group, requested_cases=None, managed=False):
     preset = root / "configs/evb_body_demo.config"
     if managed:
         preset = root / "configs/evb_body_demo_managed.config"
+    if cold_probe:
+        preset = root / "configs/evb_body_demo_cold_probe.config"
     target_config = gen / "ulp/config.h"
     cases = ["authority", "timeouts", "bus0", "bus1", "gen0", "gen1", "tx0", "tx1",
              "txg0", "txg1", "io", "analog", "unready", "pwm_failure", "event_queue", "blink",
@@ -42,6 +45,11 @@ def verify(root, group, requested_cases=None, managed=False):
         cases = ["identity", "owners", "cold", "enable", "open-race", "passive",
                  "late-release", "late-disallow", "late-policy", "local", "generation", "late-event", "zero-gap", "stop-overflow", "abort",
                  "abort-fail", "commit-rx", "commit-wake", "prepare-rx", "committed", "committed-status"]
+    if cold_probe:
+        cases = ["probe-start", "probe-unproven", "probe-prepare-fail", "probe-attach-status",
+                 "probe-enable-fail", "probe-open-race", "probe-contain-unknown", "probe-gen0",
+                 "probe-busoff1", "probe-tx-status", "probe-tx-gen", "probe-nonfault", "probe-committed",
+                 "probe-close-error", "probe-commit-close-error"]
     if requested_cases:
         assert all(case in cases for case in requested_cases), requested_cases
         cases = requested_cases
@@ -65,6 +73,8 @@ def verify(root, group, requested_cases=None, managed=False):
                  "CONFIG_CANIF_TX_QUEUE_SIZE"]
         if managed:
             names.append("CONFIG_CAN_MANAGED")
+        if cold_probe:
+            names.append("CONFIG_EVB_BODY_DEMO_COLD_PROBE")
         selected = {}
         for name in names:
             val = re.search(rf"^{name}=(y|[0-9]+)$", cfg, re.M)
@@ -93,6 +103,10 @@ def verify(root, group, requested_cases=None, managed=False):
         codes += [src / "mid/can_sm/can_sm.c", src / "mid/com_m/com_m.c"]
         wrappers += ["-Wl,--wrap=body_app_step", "-Wl,--wrap=board_io_apply",
                      "-Wl,--wrap=demo_publish", "-Wl,--wrap=body_events_publish"]
+    if cold_probe:
+        supporting.append(harness)
+        harness = prod / "tests/test_cold_probe.c"
+        wrappers.append("-Wl,--wrap=canif_managed_set_gate")
     inputs = {str(f): sha(f) for f in [*codes, harness, preset, *supporting]}
     result["source_sha256"] = inputs
     gcc = shutil.which("gcc")
@@ -135,6 +149,7 @@ def main():
     parser.add_argument("--output", type=Path, help="new directory for retained logs and executables")
     parser.add_argument("--case", action="append", help="restrict the run to named scenarios")
     parser.add_argument("--managed", action="store_true", help="run A1 managed Demo cases")
+    parser.add_argument("--cold-probe", action="store_true", help="run A2 cold-probe role scenarios")
     args = parser.parse_args()
     if args.output is not None:
         args.output.mkdir(parents=True, exist_ok=False)
@@ -142,7 +157,7 @@ def main():
     else:
         workspace = tempfile.TemporaryDirectory(prefix="ufm-body-demo-host-")
     with workspace as folder:
-        verify(args.root, Path(folder), args.case, args.managed)
+        verify(args.root, Path(folder), args.case, args.managed, args.cold_probe)
 
 
 if __name__ == "__main__":

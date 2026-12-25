@@ -44,7 +44,7 @@ typedef enum {
 
 typedef enum {
 	CAN_SM_QUIESCE_PREPARE = 0, CAN_SM_QUIESCE_ABORT,
-	CAN_SM_QUIESCE_COMMIT, CAN_SM_QUIESCE_POLL
+	CAN_SM_QUIESCE_COMMIT, CAN_SM_QUIESCE_POLL, CAN_SM_QUIESCE_CONTAIN
 } can_sm_quiesce_action_t;
 
 typedef enum {
@@ -52,7 +52,7 @@ typedef enum {
 	CAN_SM_QUIESCE_ACTIVITY, CAN_SM_QUIESCE_UNSUPPORTED,
 	CAN_SM_QUIESCE_RESTORED, CAN_SM_QUIESCE_ABORT_PENDING,
 	CAN_SM_QUIESCE_COMMITTED_PENDING, CAN_SM_QUIESCE_STOP_CONFIRMED,
-	CAN_SM_QUIESCE_UNKNOWN
+	CAN_SM_QUIESCE_UNKNOWN, CAN_SM_QUIESCE_STANDBY_PAD_HIGH
 } can_sm_quiesce_result_t;
 
 typedef struct {
@@ -67,6 +67,7 @@ typedef struct {
 	uint32_t epoch;
 	uint32_t stop_start_ms, last_action_ms;
 	bool epoch_valid;
+	bool board_owned; /**< @brief START handed over containment responsibility; cleared before commit or fault. */
 	bool quiesce_started, aborting, unsupported;
 	bool stop_timer, action_seen;
 } can_sm_port_t;
@@ -104,6 +105,9 @@ can_sm_enable_result_t can_sm_port_enable(const can_sm_cfg_t *cfg);
  * @brief Advance the named board transaction; the guard is only a preliminary snapshot.
  * @note The port must protect the producer and recheck real RX, hardware and wake facts
  *       at COMMIT. No actual irreversible action: never report COMMITTED_PENDING or STOP_CONFIRMED.
+ *       CONTAIN is the one-shot exception after a successful START handed over ownership;
+ *       called only after software CLOSED, guard may be NULL. STANDBY_PAD_HIGH confirms a
+ *       checked control pad only, never controller isolation, cancellation or physical stop.
  */
 can_sm_quiesce_result_t can_sm_port_quiesce(const can_sm_cfg_t *cfg,
 	can_sm_quiesce_action_t action, const can_sm_stop_guard_t *guard);

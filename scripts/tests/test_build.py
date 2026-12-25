@@ -214,3 +214,50 @@ class BuildTest(unittest.TestCase):
                 self.assertEqual(obj in objects, shell, obj)
             self.assertIn("can0_cvm0146.o", objects)
             self.assertIn("cvm0146_uart2.o", objects)
+
+
+    def test_cold_probe_product_scope(self):
+        generated = self.work / "project/evb_body_demo/generated"
+        shutil.copytree(ROOT / "project/evb_body_demo/generated", generated)
+        presets = ROOT / "configs"
+        cold = (presets / "evb_body_demo_cold_probe.config").read_text(encoding="utf-8")
+        for name in ("evb_body_demo.config", "evb_body_demo_managed.config",
+                     "evb_body_demo_cold_probe.config"):
+            with self.subTest(preset=name):
+                self.configure((presets / name).read_text(encoding="utf-8"))
+                self.run_script("prj.py", "check", ".config")
+
+        for key in ("CONFIG_CAN_MANAGED", "CONFIG_DRIVER_CONSOLE", "CONFIG_CONSOLE_UART2",
+                    "CONFIG_DRIVER_UART2", "CONFIG_IAR_REDIRECT"):
+            with self.subTest(missing=key):
+                self.configure(cold.replace(f"{key}=y", f"{key}=n"))
+                msg = self.run_script("prj.py", "check", ".config", success=False)
+                self.assertIn(key, msg)
+
+        for key in ("CONFIG_LIB_SHELL", "CONFIG_DRIVER_FLASH", "CONFIG_FLASH_NVM",
+                    "CONFIG_CONSOLE_UART0", "CONFIG_CONSOLE_UART1", "CONFIG_CAN_CMD",
+                    "CONFIG_DRIVER_I2C0", "CONFIG_CONSOLE_NONE", "CONFIG_CONSOLE_MULTI",
+                    "CONFIG_CONSOLE_LAST_ACTIVE", "CONFIG_CONSOLE_BRIDGE", "CONFIG_CONSOLE_FIFO",
+                    "CONFIG_CONSOLE_NET", "CONFIG_CONSOLE_CAN"):
+            with self.subTest(forbidden=key):
+                self.configure(cold + f"\n{key}=y\n")
+                msg = self.run_script("prj.py", "check", ".config", success=False)
+                self.assertIn(key, msg)
+
+        for watchdog in ("", "CONFIG_IWDG_INTERVAL=0", "CONFIG_IWDG_INTERVAL=3999"):
+            with self.subTest(watchdog=watchdog):
+                self.configure(cold.replace("CONFIG_IWDG_INTERVAL=4000", watchdog))
+                msg = self.run_script("prj.py", "check", ".config", success=False)
+                self.assertIn("CONFIG_IWDG_INTERVAL", msg)
+        self.configure(cold)
+        header = self.header.read_text().replace("#define CONFIG_IWDG_INTERVAL 4000",
+                                                 "#define CONFIG_IWDG_INTERVAL 0")
+        self.header.write_text(header)
+        msg = self.run_script("prj.py", "check", ".config", success=False)
+        self.assertIn("CONFIG_IWDG_INTERVAL", msg)
+
+        for other in ("CONFIG_TASK_TEST", "CONFIG_TASK_TURN_LAMP", "CONFIG_TASK_CVM0146_EVB"):
+            with self.subTest(other=other):
+                self.configure(cold.replace("CONFIG_TASK_EVB_BODY_DEMO=y", f"{other}=y"))
+                msg = self.run_script("prj.py", "check", ".config", success=False)
+                self.assertIn("COLD_PROBE", msg)
