@@ -79,3 +79,11 @@ unsigned can_rx_position(const can_rx_buf_t *buf)
 {
 	return atomic_load_explicit(&buf->head, memory_order_acquire);
 }
+
+#if CONFIG_CAN_MANAGED == 1
+bool can_rx_pending(const can_rx_buf_t *buf)
+{
+	const unsigned tail = atomic_load_explicit(&buf->tail, memory_order_relaxed);
+	return tail != atomic_load_explicit(&buf->head, memory_order_acquire);
+}
+#endif

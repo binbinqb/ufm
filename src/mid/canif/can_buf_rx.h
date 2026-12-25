@@ -69,4 +69,9 @@ bool can_rx_pop(can_rx_buf_t *buf, can_msg_t *msg, uint32_t *received_ms, unsign
 /** @brief Foreground: snapshot the next write position of a non-null queue, not a frame count. */
 unsigned can_rx_position(const can_rx_buf_t *buf);
 
+#if CONFIG_CAN_MANAGED == 1
+/** @brief Foreground: test the software queue, not hardware RX mailboxes. */
+bool can_rx_pending(const can_rx_buf_t *buf);
+#endif
+
 #endif /* ULP_CAN_BUF_RX_H */

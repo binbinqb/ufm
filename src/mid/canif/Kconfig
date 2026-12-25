@@ -1,5 +1,8 @@
 bool "Classic CAN interface" CONFIG_CANIF
 if [ "$CONFIG_CANIF" = "y" ]; then
+	if [ "$CONFIG_CPU_CVM0146" = "y" ]; then
+		bool "Managed CanIf channels (opt-in)" CONFIG_CAN_MANAGED
+	fi
 	int "RX frames per bus" CONFIG_CANIF_RX_QUEUE_SIZE 32
 	int "TX frames per bus" CONFIG_CANIF_TX_QUEUE_SIZE 16
 	if [ "$CONFIG_LIB_SHELL" = "y" ]; then

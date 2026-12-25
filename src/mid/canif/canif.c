@@ -45,12 +45,35 @@ Driver 中断      → receive() 回调（由 canif_init 安装）
 
 */
 
+/*
+ * Managed preset only (the original canif_init path stays unmanaged):
+ *   bind -> static lookup; attach installs receive while ingress is CLOSED.
+ *   open_epoch -> software fence -> final status sample -> release FULL.
+ *   receive checks gate before RX push; dispatch checks gate before routing.
+ *   sample_managed: controller fault -> CLOSED -> discard unsubmitted TX.
+ *   An ISR that already passed the gate still owns its slot. Never reset a
+ *   live queue or assume callback removal means physical mailboxes are empty.
+ */
 #include "canif.h"
 
 static canif_channel_t *ports;
 static unsigned port_count;
 static const canif_route_t *route_table;
 static unsigned route_total;
+#if CONFIG_CAN_MANAGED == 1
+/* A residual callback keeps its static lookup table alive after failed bind. */
+static bool binding_failed;
+
+static canif_gate_t read_gate(const canif_channel_t *port)
+{
+	return (canif_gate_t)atomic_load_explicit(&port->managed.gate, memory_order_acquire);
+}
+
+static void publish_gate(canif_channel_t *port, canif_gate_t gate)
+{
+	atomic_store_explicit(&port->managed.gate, (unsigned)gate, memory_order_release);
+}
+#endif
 
 /*
  * 中断和 Shell 已知驱动对象，发送和接收开关只知道物理通道号。
@@ -111,12 +134,20 @@ static void receive(const can_bus_t *bus, can_msg_t *msg)
 	canif_channel_t *port = canif_find(bus);
 	if (!port)
 		return;
+#if CONFIG_CAN_MANAGED == 1
+	if (read_gate(port) == CANIF_GATE_CLOSED)
+		return;
+#endif
 	if (!valid_frame(msg)) {
 		++port->rx_drop;
 		return;
 	}
 	unsigned depth = can_rx_push(&port->rx_buf, msg, time_now_ms());
 	if (depth == 0) {
+#if CONFIG_CAN_MANAGED == 1
+		if (port->owner == CANIF_MANAGED)
+			atomic_store_explicit(&port->managed.queue_loss, 1U, memory_order_release);
+#endif
 		++port->rx_drop;
 		return;
 	}
@@ -125,14 +156,70 @@ static void receive(const can_bus_t *bus, can_msg_t *msg)
 		port->rx_peak = depth;
 }
 
+#if CONFIG_CAN_MANAGED == 1
+static void init_control(canif_channel_t *port, bool mixed)
+{
+	if (!mixed)
+		port->owner = CANIF_UNMANAGED;
+	atomic_init(&port->managed.gate, CANIF_GATE_CLOSED);
+	atomic_init(&port->managed.queue_loss, 0U);
+	port->managed.ingress_fence.armed = false;
+	port->managed.attached = CANIF_DETACHED;
+	port->managed.state = CAN_NODE_ERROR_ACTIVE;
+	port->managed.epoch = 0U;
+	port->managed.faults = 0U;
+	port->managed.tx_discarded = 0U;
+	port->managed.epoch_seen = false;
+	port->managed.epoch_valid = false;
+	port->managed.observable = false;
+	port->managed.status_known = false;
+	port->managed.generation_known = false;
+	port->managed.hardware_loss = false;
+	if (!mixed) {
+		port->managed.observable = true;
+		publish_gate(port, CANIF_GATE_FULL);
+	}
+}
+
+/* Mixed bind keeps every ingress CLOSED until all registrations succeed.
+ * Even the failing installation may have stored its callback: unwind it first. */
+static bool release_mixed_registrations(unsigned failed)
+{
+	bool released = true;
+	for (unsigned n = failed + 1U; n != 0U; --n) {
+		canif_channel_t *port = &ports[n - 1U];
+		if (port->owner != CANIF_UNMANAGED)
+			continue;
+		int rc = port->bus->ioctl(CAN_IOCTL_ISR_RX0, (can_rx_handler_t)0);
+		if (rc == 0) {
+			port->managed.attached = CANIF_DETACHED;
+		} else {
+			port->managed.attached = CANIF_ATTACH_UNKNOWN;
+			released = false;
+		}
+	}
+	return released;
+}
+
+static int bind_ports(canif_channel_t *channels, unsigned count,
+		const canif_route_t *routes, unsigned route_count, bool mixed)
+#else
 int canif_init(canif_channel_t *channels, unsigned count,
 		const canif_route_t *routes, unsigned route_count)
+#endif
 {
 	if (ports || !channels || count == 0)
 		return -1;
 	if (route_count && !routes)
 		return -1;
 	for (unsigned i = 0; i < count; ++i) {
+#if CONFIG_CAN_MANAGED == 1
+		if (mixed) {
+			canif_owner_t owner = channels[i].owner;
+			if (owner != CANIF_UNMANAGED && owner != CANIF_MANAGED)
+				return CANIF_CTRL_INVALID;
+		}
+#endif
 		if (!channels[i].bus || !channels[i].bus->ioctl || !channels[i].bus->send)
 			return -1;
 		for (unsigned j = 0; j < i; ++j) {
@@ -142,6 +229,15 @@ int canif_init(canif_channel_t *channels, unsigned count,
 	}
 	for (unsigned i = 0; i < route_count; ++i) {
 		const canif_route_t *route = &routes[i];
+#if CONFIG_CAN_MANAGED == 1
+		/* One writable fence cannot hold queue positions for two channels. */
+		if (mixed && route->rx_fence != NULL) {
+			for (unsigned k = 0; k < i; ++k) {
+				if (routes[k].rx_fence == route->rx_fence && routes[k].channel != route->channel)
+					return CANIF_CTRL_INVALID;
+			}
+		}
+#endif
 		if (!route->receive)
 			return -1;
 		unsigned j = 0;
@@ -154,6 +250,9 @@ int canif_init(canif_channel_t *channels, unsigned count,
 	/* 上次注册可能中途失败。先清掉旧队列，再开放接收中断。 */
 	for (unsigned i = 0; i < count; ++i) {
 		canif_channel_t *port = &channels[i];
+#if CONFIG_CAN_MANAGED == 1
+		init_control(port, mixed);
+#endif
 		can_rx_init(&port->rx_buf);
 		can_tx_init(&port->tx_buf);
 		port->rx_peak = 0;
@@ -181,12 +280,27 @@ int canif_init(canif_channel_t *channels, unsigned count,
 	route_table = routes;
 	route_total = route_count;
 	for (unsigned i = 0; i < count; ++i) {
+#if CONFIG_CAN_MANAGED == 1
+		if (ports[i].owner == CANIF_MANAGED)
+			continue;
+#endif
 		if (ports[i].bus->ioctl(CAN_IOCTL_ISR_RX0, receive)) {
+#if CONFIG_CAN_MANAGED == 1
+			if (mixed) {
+				if (!release_mixed_registrations(i)) {
+					binding_failed = true;
+					return CANIF_CTRL_IO;
+				}
+			} else {
+#endif
 			/* 只撤销已经成功注册的通道，下一次初始化从空表开始。 */
 			while (i > 0) {
 				--i;
 				ports[i].bus->ioctl(CAN_IOCTL_ISR_RX0, (can_rx_handler_t)0);
 			}
+#if CONFIG_CAN_MANAGED == 1
+			}
+#endif
 			route_table = NULL;
 			route_total = 0;
 			port_count = 0;
@@ -194,6 +308,15 @@ int canif_init(canif_channel_t *channels, unsigned count,
 			return -1;
 		}
 	}
+#if CONFIG_CAN_MANAGED == 1
+	for (unsigned i = 0; i < count; ++i) {
+		if (ports[i].owner == CANIF_UNMANAGED) {
+			ports[i].managed.attached = CANIF_ATTACHED;
+			ports[i].managed.observable = true;
+			publish_gate(&ports[i], CANIF_GATE_FULL);
+		}
+	}
+#endif
 	/* All queues are empty: establish the generation before admitting the first frame. */
 	canif_status_run();
 	return 0;
@@ -205,12 +328,30 @@ int canif_init(canif_channel_t *channels, unsigned count,
  *   旧周期帧 -> 主动帧           新状态必须排在主动帧后面
  * 该规则由 can_tx_push_latest 执行；CanIf 只负责结果翻译与统计。
  */
+#if CONFIG_CAN_MANAGED == 1
+int canif_init(canif_channel_t *channels, unsigned count,
+		const canif_route_t *routes, unsigned route_count)
+{
+	return bind_ports(channels, count, routes, route_count, false);
+}
+
+int canif_bind_managed(canif_channel_t *channels, unsigned count,
+		const canif_route_t *routes, unsigned route_count)
+{
+	return bind_ports(channels, count, routes, route_count, true);
+}
+#endif
+
 static canif_tx_result_t queue_tx(unsigned channel, const can_msg_t *msg, bool latest)
 {
 	canif_channel_t *port = find_port(NULL, channel);
 	if (!port || !valid_frame(msg))
 		return CANIF_TX_INVALID;
 
+#if CONFIG_CAN_MANAGED == 1
+	if (read_gate(port) != CANIF_GATE_FULL)
+		return CANIF_TX_OFFLINE;
+#endif
 	if (port->bus_off || port->status_error) {
 		++port->tx_drop;
 		return CANIF_TX_OFFLINE;
@@ -303,6 +444,10 @@ static void dispatch(canif_channel_t *port)
 {
 	const unsigned channel = port->channel;
 	for (unsigned budget = CONFIG_CANIF_RX_QUEUE_SIZE; budget; --budget) {
+#if CONFIG_CAN_MANAGED == 1
+		if (read_gate(port) == CANIF_GATE_CLOSED)
+			break;
+#endif
 		can_msg_t msg;
 		uint32_t received_ms;
 		unsigned frame_slot;
@@ -310,10 +455,22 @@ static void dispatch(canif_channel_t *port)
 		if (!can_rx_pop(&port->rx_buf, &msg, &received_ms, &frame_slot))
 			break;
 
+#if CONFIG_CAN_MANAGED == 1
+		/* The port fence also protects routes that have no optional protocol fence. */
+		if (port->managed.ingress_fence.armed) {
+			if (frame_slot != port->managed.ingress_fence.first_new)
+				continue;
+			port->managed.ingress_fence.armed = false;
+		}
+#endif
 		const canif_route_t *match = select_route(channel, frame_slot, &msg);
 		if (match)
 			match->receive(channel, &msg, received_ms);
 #if CONFIG_LIB_SHELL == 1 && CONFIG_CAN_CMD == 1
+#if CONFIG_CAN_MANAGED == 1
+		if (read_gate(port) == CANIF_GATE_CLOSED)
+			break;
+#endif
 		if (port->observer)
 			port->observer(port->bus, &msg);
 #endif
@@ -334,6 +491,235 @@ static void observe_busy(canif_channel_t *port, bool busy)
 	port->tx_busy = busy;
 }
 
+#if CONFIG_CAN_MANAGED == 1
+static canif_channel_t *managed_port(unsigned channel)
+{
+	canif_channel_t *port = find_port(NULL, channel);
+	if (binding_failed || port == NULL)
+		return NULL;
+	if (port->owner != CANIF_MANAGED)
+		return NULL;
+	return port;
+}
+
+/* Foreground owns the TX queue; publish the gate before disposing of its contents. */
+static void restrict_gate(canif_channel_t *port, canif_gate_t gate)
+{
+	publish_gate(port, gate);
+	if (gate == CANIF_GATE_CLOSED)
+		port->managed.epoch_valid = false;
+	observe_busy(port, false);
+	unsigned dropped = can_tx_clear(&port->tx_buf);
+	port->managed.tx_discarded += dropped;
+	port->tx_drop += dropped;
+}
+
+static int sample_managed(canif_channel_t *port, can_status_t *sample)
+{
+	uint32_t faults = 0U;
+	port->managed.status_known = false;
+	port->status_error = true;
+	if (port->bus->status == NULL) {
+		faults = CANIF_FAULT_STATUS;
+	} else if (port->bus->status(sample) != 0) {
+		faults = CANIF_FAULT_STATUS;
+	} else {
+		port->managed.status_known = true;
+		port->status_error = false;
+		port->managed.state = sample->state;
+		port->bus_off = sample->state >= CAN_NODE_BUS_OFF;
+		if (port->bus_off)
+			faults |= CANIF_FAULT_BUS_OFF;
+		if (port->managed.generation_known && sample->bus_off_generation != port->bus_off_generation)
+			faults |= CANIF_FAULT_GEN_GAP;
+		port->bus_off_generation = sample->bus_off_generation;
+		port->managed.generation_known = true;
+		if ((sample->events & CAN_ERR_OVERFLOW) != 0U)
+			port->managed.hardware_loss = true;
+	}
+	if (faults != 0U) {
+		port->managed.faults |= faults;
+		restrict_gate(port, CANIF_GATE_CLOSED);
+		return CANIF_CTRL_IO;
+	}
+	return CANIF_CTRL_OK;
+}
+
+int canif_managed_set_observable(unsigned channel, bool configured)
+{
+	canif_channel_t *port = managed_port(channel);
+	if (port == NULL)
+		return CANIF_CTRL_INVALID;
+	if (!configured) {
+		if (read_gate(port) != CANIF_GATE_CLOSED || port->managed.attached != CANIF_DETACHED)
+			return CANIF_CTRL_STATE;
+		port->managed.status_known = false;
+		port->managed.generation_known = false;
+	}
+	port->managed.observable = configured;
+	return CANIF_CTRL_OK;
+}
+
+int canif_managed_attach(unsigned channel)
+{
+	canif_channel_t *port = managed_port(channel);
+	if (port == NULL)
+		return CANIF_CTRL_INVALID;
+	if (!port->managed.observable || read_gate(port) != CANIF_GATE_CLOSED)
+		return CANIF_CTRL_STATE;
+	if (port->managed.attached != CANIF_DETACHED)
+		return CANIF_CTRL_STATE;
+	can_status_t sample;
+	if (sample_managed(port, &sample) != CANIF_CTRL_OK)
+		return CANIF_CTRL_IO;
+	if (port->bus->ioctl(CAN_IOCTL_ISR_RX0, receive) != 0) {
+		if (port->bus->ioctl(CAN_IOCTL_ISR_RX0, (can_rx_handler_t)0) != 0)
+			port->managed.attached = CANIF_ATTACH_UNKNOWN;
+		return CANIF_CTRL_IO;
+	}
+	port->managed.attached = CANIF_ATTACHED;
+	return CANIF_CTRL_OK;
+}
+
+int canif_managed_detach(unsigned channel)
+{
+	canif_channel_t *port = managed_port(channel);
+	if (port == NULL)
+		return CANIF_CTRL_INVALID;
+	if (read_gate(port) != CANIF_GATE_CLOSED || port->managed.epoch_valid)
+		return CANIF_CTRL_STATE;
+	if (port->managed.attached == CANIF_DETACHED)
+		return CANIF_CTRL_OK;
+	if (port->bus->ioctl(CAN_IOCTL_ISR_RX0, (can_rx_handler_t)0) != 0) {
+		port->managed.attached = CANIF_ATTACH_UNKNOWN;
+		return CANIF_CTRL_IO;
+	}
+	port->managed.attached = CANIF_DETACHED;
+	/* Do not reset SPSC indices. Unregister alone cannot prove an old ISR has returned. */
+	return CANIF_CTRL_OK;
+}
+
+static int qualify_open(canif_channel_t *port, uint32_t expected_generation, can_status_t *sample)
+{
+	if (!port->managed.observable || port->managed.attached != CANIF_ATTACHED)
+		return CANIF_CTRL_STATE;
+	if (sample_managed(port, sample) != CANIF_CTRL_OK)
+		return CANIF_CTRL_IO;
+	if (port->managed.faults != 0U || sample->state != CAN_NODE_ERROR_ACTIVE)
+		return CANIF_CTRL_STATE;
+	if (sample->bus_off_generation != expected_generation)
+		return CANIF_CTRL_STATE;
+	return CANIF_CTRL_OK;
+}
+
+/* All route fences use one ingress snapshot: positions compare only within this port. */
+static void arm_epoch_fences(canif_channel_t *port)
+{
+	canif_rx_fence_t boundary;
+	boundary.first_new = can_rx_position(&port->rx_buf);
+	boundary.armed = true;
+	port->managed.ingress_fence = boundary;
+	for (unsigned i = 0; i < route_total; ++i) {
+		const canif_route_t *route = &route_table[i];
+		if (route->channel == port->channel && route->rx_fence != NULL)
+			*route->rx_fence = boundary;
+	}
+}
+
+int canif_managed_open_epoch(unsigned channel, uint32_t token, uint32_t expected_generation)
+{
+	canif_channel_t *port = managed_port(channel);
+	if (port == NULL)
+		return CANIF_CTRL_INVALID;
+	if (read_gate(port) != CANIF_GATE_CLOSED)
+		return CANIF_CTRL_STATE;
+	if (port->managed.epoch_seen && token == port->managed.epoch)
+		return CANIF_CTRL_STATE;
+	if (port->managed.attached != CANIF_ATTACHED)
+		return CANIF_CTRL_STATE;
+	arm_epoch_fences(port);
+	can_status_t sample;
+	int rc = qualify_open(port, expected_generation, &sample);
+	if (rc != CANIF_CTRL_OK)
+		return rc;
+	/* The owner proved old producers isolated. A still-latched driver overflow
+	 * remains visible; never acknowledge a shared controller latch here. */
+	atomic_store_explicit(&port->managed.queue_loss, 0U, memory_order_release);
+	port->managed.hardware_loss = (sample.events & CAN_ERR_OVERFLOW) != 0U;
+	port->managed.epoch = token;
+	port->managed.epoch_seen = true;
+	port->managed.epoch_valid = true;
+	publish_gate(port, CANIF_GATE_FULL);
+	return CANIF_CTRL_OK;
+}
+
+int canif_managed_set_gate(unsigned channel, canif_gate_t gate)
+{
+	canif_channel_t *port = managed_port(channel);
+	if (port == NULL)
+		return CANIF_CTRL_INVALID;
+	switch (gate) {
+	case CANIF_GATE_CLOSED:
+		restrict_gate(port, CANIF_GATE_CLOSED);
+		return CANIF_CTRL_OK;
+	case CANIF_GATE_RX_ONLY:
+		if (!port->managed.epoch_valid)
+			return CANIF_CTRL_STATE;
+		restrict_gate(port, CANIF_GATE_RX_ONLY);
+		return CANIF_CTRL_OK;
+	case CANIF_GATE_FULL: {
+		if (!port->managed.epoch_valid)
+			return CANIF_CTRL_STATE;
+		if (read_gate(port) == CANIF_GATE_FULL)
+			return CANIF_CTRL_OK;
+		can_status_t sample;
+		int rc = qualify_open(port, port->bus_off_generation, &sample);
+		if (rc != CANIF_CTRL_OK)
+			return rc;
+		publish_gate(port, CANIF_GATE_FULL);
+		return CANIF_CTRL_OK;
+	}
+	default:
+		return CANIF_CTRL_INVALID;
+	}
+}
+
+int canif_managed_observe(unsigned channel, canif_managed_obs_t *out)
+{
+	const canif_channel_t *port = find_port(NULL, channel);
+	if (port == NULL || out == NULL)
+		return CANIF_CTRL_INVALID;
+	if (port->owner != CANIF_MANAGED && !binding_failed)
+		return CANIF_CTRL_INVALID;
+	out->gate = read_gate(port);
+	out->attached = port->managed.attached;
+	out->epoch = port->managed.epoch;
+	out->faults = port->managed.faults;
+	out->bus_off_generation = port->bus_off_generation;
+	out->state = port->managed.state;
+	out->tx_pending = can_tx_count(&port->tx_buf);
+	out->tx_discarded = port->managed.tx_discarded;
+	out->epoch_valid = port->managed.epoch_valid;
+	out->observable = port->managed.observable;
+	out->status_known = port->managed.status_known;
+	out->rx_pending = can_rx_pending(&port->rx_buf);
+	out->rx_queue_loss = atomic_load_explicit(&port->managed.queue_loss, memory_order_acquire) != 0U;
+	out->rx_hardware_loss = port->managed.hardware_loss;
+	out->rx_loss = out->rx_queue_loss || out->rx_hardware_loss;
+	return CANIF_CTRL_OK;
+}
+
+int canif_managed_take_fault(unsigned channel, uint32_t *out)
+{
+	canif_channel_t *port = managed_port(channel);
+	if (port == NULL || out == NULL)
+		return CANIF_CTRL_INVALID;
+	*out = port->managed.faults;
+	port->managed.faults = 0U;
+	return CANIF_CTRL_OK;
+}
+#endif
+
 #if CONFIG_CPU_CVM0146 == 1
 /**
  * @brief Invalidate pending software TX on an unreadable, offline or newly recovered port.
@@ -341,6 +727,15 @@ static void observe_busy(canif_channel_t *port, bool busy)
  */
 static void sync_tx_status(canif_channel_t *port)
 {
+#if CONFIG_CAN_MANAGED == 1
+	if (!port->managed.observable)
+		return;
+	if (port->owner == CANIF_MANAGED) {
+		can_status_t sample;
+		(void)sample_managed(port, &sample);
+		return;
+	}
+#endif
 	can_status_t status;
 	bool discard = true;
 
@@ -391,6 +786,10 @@ void canif_tx_run(void)
 		sync_tx_status(port);
 #endif
 		for (;;) {
+#if CONFIG_CAN_MANAGED == 1
+			if (read_gate(port) != CANIF_GATE_FULL)
+				break;
+#endif
 			if (port->bus_off || port->status_error)
 				break;
 			const can_msg_t *msg = can_tx_peek(&port->tx_buf);

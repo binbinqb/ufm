@@ -104,3 +104,46 @@ uint32_t time_now_ms(void);
                 SRC / "mid/canif/can_buf_tx.c", HERE / "canif_faults.c", "-o", exe
             ], check=True)
             subprocess.run([exe], check=True, timeout=5)
+
+    def test_managed_channel_contract(self):
+        cases = (
+            "cold-bind", "mixed-healthy", "mixed-clean-rollback", "mixed-rollback",
+            "attach-detach", "gates-fences", "open-qualification", "status-faults",
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "ulp").mkdir()
+            (root / "ulp/sys.h").write_text(
+                "#pragma once\n#include <stddef.h>\n#include <stdint.h>\n"
+                "#define CONFIG_CPU_CVM0146 1\n#define CONFIG_CAN_MANAGED 1\n"
+                "#define CONFIG_CANIF_TX_QUEUE_SIZE 5\n"
+                "uint32_t time_now_ms(void);\n",
+                encoding="ascii",
+            )
+            canif = SRC / "mid/canif"
+            for short_enums in (False, True):
+                compiler = ["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic"]
+                if short_enums:
+                    compiler.append("-fshort-enums")
+                options = ["-I", root, "-I", SRC / "include", "-I", canif]
+                sources = [canif / name for name in ("canif.c", "can_buf_rx.c", "can_buf_tx.c")]
+                for capacity in (1, 2, 8):
+                    with self.subTest(short_enums=short_enums, capacity=capacity):
+                        exe = root / f"managed_{short_enums}_{capacity}.exe"
+                        subprocess.run([
+                            *compiler, *options, *sources, HERE / "canif_managed.c",
+                            f"-DCONFIG_CANIF_RX_QUEUE_SIZE={capacity}", "-o", exe,
+                        ], check=True)
+                        for case in cases:
+                            with self.subTest(case=case):
+                                subprocess.run([exe, case], check=True, timeout=5)
+
+                # The original entry point must behave as before in an opt-in binary.
+                with self.subTest(short_enums=short_enums, entry="legacy"):
+                    legacy = root / f"legacy_{short_enums}.exe"
+                    subprocess.run([
+                        *compiler, *options, *sources, HERE / "canif_faults.c",
+                        "-DCONFIG_CANIF_RX_QUEUE_SIZE=2", "-DCONFIG_LIB_SHELL=1",
+                        "-DCONFIG_CAN_CMD=1", "-o", legacy,
+                    ], check=True)
+                    subprocess.run([legacy], check=True, timeout=5)
