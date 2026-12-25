@@ -1,0 +1,933 @@
+{
+  "schema": "EVB Body Demo V0.2 hand-wire goldens",
+  "frames": [
+    {
+      "bus": 0,
+      "id": 288,
+      "name": "LampCommand",
+      "dlc": 6,
+      "dir": "rx",
+      "period": 50,
+      "timeout": 200,
+      "fields": [
+        {
+          "name": "RedRequest",
+          "start": 0,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "GreenRequest",
+          "start": 2,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "BlueRequest",
+          "start": 4,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "CommandTag",
+          "start": 8,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 255,
+          "scale": 1
+        },
+        {
+          "name": "BlinkPeriodMs",
+          "start": 16,
+          "width": 16,
+          "endian": "I",
+          "minimum_raw": 100,
+          "maximum_raw": 2000,
+          "scale": 1
+        },
+        {
+          "name": "BlinkOnMs",
+          "start": 32,
+          "width": 16,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 2000,
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "bus": 0,
+      "id": 384,
+      "name": "LampState",
+      "dlc": 6,
+      "dir": "tx",
+      "period": 50,
+      "fields": [
+        {
+          "name": "RedRequest",
+          "start": 0,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "GreenRequest",
+          "start": 2,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "BlueRequest",
+          "start": 4,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "RedApplied",
+          "start": 8,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "GreenApplied",
+          "start": 10,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "BlueApplied",
+          "start": 12,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "RedPad",
+          "start": 16,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "GreenPad",
+          "start": 18,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "BluePad",
+          "start": 20,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "ControlSource",
+          "start": 24,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "CommandQuality",
+          "start": 26,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "Authority",
+          "start": 28,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "TagValid",
+          "start": 30,
+          "width": 1,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 1,
+          "scale": 1
+        },
+        {
+          "name": "Can0Online",
+          "start": 31,
+          "width": 1,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 1,
+          "scale": 1
+        },
+        {
+          "name": "CommandTag",
+          "start": 32,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 255,
+          "scale": 1
+        },
+        {
+          "name": "GenerationLow",
+          "start": 40,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 255,
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "bus": 0,
+      "id": 385,
+      "name": "ButtonEvent",
+      "dlc": 6,
+      "dir": "tx",
+      "period": 0,
+      "fields": [
+        {
+          "name": "ButtonId",
+          "start": 0,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "Action",
+          "start": 2,
+          "width": 1,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 1,
+          "scale": 1
+        },
+        {
+          "name": "OccurrenceSeq",
+          "start": 8,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 255,
+          "scale": 1
+        },
+        {
+          "name": "AtMs",
+          "start": 16,
+          "width": 32,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 4294967295,
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "bus": 0,
+      "id": 386,
+      "name": "ButtonState",
+      "dlc": 2,
+      "dir": "tx",
+      "period": 100,
+      "fields": [
+        {
+          "name": "S2State",
+          "start": 0,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "S3State",
+          "start": 2,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "S4State",
+          "start": 4,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "SelectedMode",
+          "start": 6,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "OccurrenceSeq",
+          "start": 8,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 255,
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "bus": 1,
+      "id": 544,
+      "name": "RemoteAuthority",
+      "dlc": 2,
+      "dir": "rx",
+      "period": 100,
+      "timeout": 300,
+      "fields": [
+        {
+          "name": "Permit",
+          "start": 0,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "PermitTag",
+          "start": 8,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 255,
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "bus": 1,
+      "id": 545,
+      "name": "RgbCommand",
+      "dlc": 8,
+      "dir": "rx",
+      "period": 100,
+      "timeout": 300,
+      "fields": [
+        {
+          "name": "Mode",
+          "start": 0,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "RedDuty",
+          "start": 8,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 100,
+          "scale": 1
+        },
+        {
+          "name": "GreenDuty",
+          "start": 16,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 100,
+          "scale": 1
+        },
+        {
+          "name": "BlueDuty",
+          "start": 24,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 100,
+          "scale": 1
+        },
+        {
+          "name": "BlinkPeriodMs",
+          "start": 32,
+          "width": 16,
+          "endian": "I",
+          "minimum_raw": 100,
+          "maximum_raw": 2000,
+          "scale": 1
+        },
+        {
+          "name": "BlinkOnMs",
+          "start": 48,
+          "width": 16,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 2000,
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "bus": 1,
+      "id": 640,
+      "name": "RgbState",
+      "dlc": 8,
+      "dir": "tx",
+      "period": 100,
+      "fields": [
+        {
+          "name": "ControlSource",
+          "start": 0,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "RequestedMode",
+          "start": 2,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "CommandQuality",
+          "start": 4,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "PotFresh",
+          "start": 6,
+          "width": 1,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 1,
+          "scale": 1
+        },
+        {
+          "name": "Can1Online",
+          "start": 7,
+          "width": 1,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 1,
+          "scale": 1
+        },
+        {
+          "name": "RedRequested",
+          "start": 8,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 100,
+          "scale": 1
+        },
+        {
+          "name": "GreenRequested",
+          "start": 16,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 100,
+          "scale": 1
+        },
+        {
+          "name": "BlueRequested",
+          "start": 24,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 100,
+          "scale": 1
+        },
+        {
+          "name": "RedApplied",
+          "start": 32,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 255,
+          "scale": 1
+        },
+        {
+          "name": "GreenApplied",
+          "start": 40,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 255,
+          "scale": 1
+        },
+        {
+          "name": "BlueApplied",
+          "start": 48,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 255,
+          "scale": 1
+        },
+        {
+          "name": "RedQuality",
+          "start": 56,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "GreenQuality",
+          "start": 58,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "BlueQuality",
+          "start": 60,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "bus": 1,
+      "id": 641,
+      "name": "AnalogState",
+      "dlc": 7,
+      "dir": "tx",
+      "period": 100,
+      "fields": [
+        {
+          "name": "Pot1Voltage",
+          "start": 0,
+          "width": 16,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 65535,
+          "scale": 0.001
+        },
+        {
+          "name": "Pot2Voltage",
+          "start": 23,
+          "width": 16,
+          "endian": "M",
+          "minimum_raw": 0,
+          "maximum_raw": 65535,
+          "scale": 0.001
+        },
+        {
+          "name": "VbatVoltage",
+          "start": 32,
+          "width": 16,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 65535,
+          "scale": 0.001
+        },
+        {
+          "name": "Pot1Quality",
+          "start": 48,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "Pot2Quality",
+          "start": 50,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "VbatQuality",
+          "start": 52,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "bus": 1,
+      "id": 642,
+      "name": "Heartbeat",
+      "dlc": 8,
+      "dir": "tx",
+      "period": 500,
+      "fields": [
+        {
+          "name": "UptimeMs",
+          "start": 0,
+          "width": 32,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 4294967295,
+          "scale": 1
+        },
+        {
+          "name": "Can0State",
+          "start": 32,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "Can1State",
+          "start": 34,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "SelectedMode",
+          "start": 36,
+          "width": 2,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 3,
+          "scale": 1
+        },
+        {
+          "name": "EventRejectCount",
+          "start": 40,
+          "width": 16,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 65535,
+          "scale": 1
+        },
+        {
+          "name": "OccurrenceSeq",
+          "start": 56,
+          "width": 8,
+          "endian": "I",
+          "minimum_raw": 0,
+          "maximum_raw": 255,
+          "scale": 1
+        }
+      ]
+    }
+  ],
+  "vectors": [
+    {
+      "case": "lamp_request",
+      "bus": 0,
+      "id": "0x120",
+      "frame": "LampCommand",
+      "dlc": 6,
+      "raw": {
+        "RedRequest": 1,
+        "GreenRequest": 2,
+        "BlueRequest": 3,
+        "CommandTag": 42,
+        "BlinkPeriodMs": 500,
+        "BlinkOnMs": 250
+      },
+      "payload": "39 2A F4 01 FA 00",
+      "note": "design example; legal INVALID on blue"
+    },
+    {
+      "case": "lamp_state_layout",
+      "bus": 0,
+      "id": "0x180",
+      "frame": "LampState",
+      "dlc": 6,
+      "raw": {
+        "RedRequest": 1,
+        "GreenRequest": 2,
+        "BlueRequest": 3,
+        "RedApplied": 0,
+        "GreenApplied": 1,
+        "BlueApplied": 2,
+        "RedPad": 3,
+        "GreenPad": 2,
+        "BluePad": 1,
+        "ControlSource": 1,
+        "CommandQuality": 1,
+        "Authority": 2,
+        "TagValid": 1,
+        "Can0Online": 1,
+        "CommandTag": 42,
+        "GenerationLow": 254
+      },
+      "payload": "39 24 1B E5 2A FE",
+      "note": "codec-only distinct values; not an asserted product physical state"
+    },
+    {
+      "case": "button_event_stamp",
+      "bus": 0,
+      "id": "0x181",
+      "frame": "ButtonEvent",
+      "dlc": 6,
+      "raw": {
+        "ButtonId": 2,
+        "Action": 1,
+        "OccurrenceSeq": 255,
+        "AtMs": 305419896
+      },
+      "payload": "06 FF 78 56 34 12",
+      "note": "S4 press, sequence wrap predecessor, independent timestamp"
+    },
+    {
+      "case": "button_state_layout",
+      "bus": 0,
+      "id": "0x182",
+      "frame": "ButtonState",
+      "dlc": 2,
+      "raw": {
+        "S2State": 0,
+        "S3State": 1,
+        "S4State": 2,
+        "SelectedMode": 1,
+        "OccurrenceSeq": 128
+      },
+      "payload": "64 80",
+      "note": "S2 released/S3 pressed/S4 invalid/mode REMOTE"
+    },
+    {
+      "case": "authority_allow",
+      "bus": 1,
+      "id": "0x220",
+      "frame": "RemoteAuthority",
+      "dlc": 2,
+      "raw": {
+        "Permit": 2,
+        "PermitTag": 17
+      },
+      "payload": "02 11",
+      "note": "design example"
+    },
+    {
+      "case": "rgb_request",
+      "bus": 1,
+      "id": "0x221",
+      "frame": "RgbCommand",
+      "dlc": 8,
+      "raw": {
+        "Mode": 1,
+        "RedDuty": 25,
+        "GreenDuty": 50,
+        "BlueDuty": 100,
+        "BlinkPeriodMs": 500,
+        "BlinkOnMs": 250
+      },
+      "payload": "01 19 32 64 F4 01 FA 00",
+      "note": "design example"
+    },
+    {
+      "case": "rgb_state_accepted",
+      "bus": 1,
+      "id": "0x280",
+      "frame": "RgbState",
+      "dlc": 8,
+      "raw": {
+        "ControlSource": 1,
+        "RequestedMode": 2,
+        "CommandQuality": 1,
+        "PotFresh": 0,
+        "Can1Online": 1,
+        "RedRequested": 25,
+        "GreenRequested": 50,
+        "BlueRequested": 100,
+        "RedApplied": 25,
+        "GreenApplied": 50,
+        "BlueApplied": 100,
+        "RedQuality": 1,
+        "GreenQuality": 1,
+        "BlueQuality": 1
+      },
+      "payload": "99 19 32 64 19 32 64 15",
+      "note": "codec-only; remote BLINK active, three accepted duties"
+    },
+    {
+      "case": "rgb_state_quality_layout",
+      "bus": 1,
+      "id": "0x280",
+      "frame": "RgbState",
+      "dlc": 8,
+      "raw": {
+        "ControlSource": 2,
+        "RequestedMode": 3,
+        "CommandQuality": 3,
+        "PotFresh": 0,
+        "Can1Online": 1,
+        "RedRequested": 0,
+        "GreenRequested": 0,
+        "BlueRequested": 0,
+        "RedApplied": 0,
+        "GreenApplied": 255,
+        "BlueApplied": 0,
+        "RedQuality": 3,
+        "GreenQuality": 2,
+        "BlueQuality": 3
+      },
+      "payload": "BE 00 00 00 00 FF 00 3B",
+      "note": "codec-only mixed fallback quality and sentinel"
+    },
+    {
+      "case": "analog_motorola",
+      "bus": 1,
+      "id": "0x281",
+      "frame": "AnalogState",
+      "dlc": 7,
+      "raw": {
+        "Pot1Voltage": 1234,
+        "Pot2Voltage": 4660,
+        "VbatVoltage": 12000,
+        "Pot1Quality": 1,
+        "Pot2Quality": 1,
+        "VbatQuality": 1
+      },
+      "payload": "D2 04 12 34 E0 2E 15",
+      "note": "design example; Motorola 0x1234 at byte2 MSB then byte3 LSB"
+    },
+    {
+      "case": "analog_sentinel_layout",
+      "bus": 1,
+      "id": "0x281",
+      "frame": "AnalogState",
+      "dlc": 7,
+      "raw": {
+        "Pot1Voltage": 65535,
+        "Pot2Voltage": 258,
+        "VbatVoltage": 65535,
+        "Pot1Quality": 3,
+        "Pot2Quality": 1,
+        "VbatQuality": 2
+      },
+      "payload": "FF FF 01 02 FF FF 27",
+      "note": "invalid Pot1 and stale VBAT sentinel; Pot2 Motorola 0x0102"
+    },
+    {
+      "case": "heartbeat_layout",
+      "bus": 1,
+      "id": "0x282",
+      "frame": "Heartbeat",
+      "dlc": 8,
+      "raw": {
+        "UptimeMs": 2309737967,
+        "Can0State": 2,
+        "Can1State": 1,
+        "SelectedMode": 1,
+        "EventRejectCount": 4660,
+        "OccurrenceSeq": 255
+      },
+      "payload": "EF CD AB 89 16 34 12 FF",
+      "note": "wrap-safe timestamp field and counter layout"
+    }
+  ],
+  "rx_invalid_range_predicates": [
+    [
+      288,
+      "BlinkPeriodMs",
+      99
+    ],
+    [
+      288,
+      "BlinkPeriodMs",
+      2001
+    ],
+    [
+      288,
+      "BlinkOnMs",
+      2001
+    ],
+    [
+      545,
+      "RedDuty",
+      101
+    ],
+    [
+      545,
+      "GreenDuty",
+      255
+    ],
+    [
+      545,
+      "BlueDuty",
+      101
+    ],
+    [
+      545,
+      "BlinkPeriodMs",
+      99
+    ],
+    [
+      545,
+      "BlinkOnMs",
+      2001
+    ]
+  ]
+}

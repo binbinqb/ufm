@@ -1,0 +1,79 @@
+VERSION "1.0"
+
+NS_ :
+
+BS_:
+
+BU_: Demo Tester
+
+BO_ 544 RemoteAuthority: 2 Tester
+ SG_ Permit : 0|2@1+ (1,0) [0|3] "" Demo
+ SG_ PermitTag : 8|8@1+ (1,0) [0|255] "" Demo
+
+BO_ 545 RgbCommand: 8 Tester
+ SG_ Mode : 0|2@1+ (1,0) [0|3] "" Demo
+ SG_ RedDuty : 8|8@1+ (1,0) [0|100] "%" Demo
+ SG_ GreenDuty : 16|8@1+ (1,0) [0|100] "%" Demo
+ SG_ BlueDuty : 24|8@1+ (1,0) [0|100] "%" Demo
+ SG_ BlinkPeriodMs : 32|16@1+ (1,0) [100|2000] "ms" Demo
+ SG_ BlinkOnMs : 48|16@1+ (1,0) [0|2000] "ms" Demo
+
+BO_ 640 RgbState: 8 Demo
+ SG_ ControlSource : 0|2@1+ (1,0) [0|3] "" Tester
+ SG_ RequestedMode : 2|2@1+ (1,0) [0|3] "" Tester
+ SG_ CommandQuality : 4|2@1+ (1,0) [0|3] "" Tester
+ SG_ PotFresh : 6|1@1+ (1,0) [0|1] "" Tester
+ SG_ Can1Online : 7|1@1+ (1,0) [0|1] "" Tester
+ SG_ RedRequested : 8|8@1+ (1,0) [0|100] "%" Tester
+ SG_ GreenRequested : 16|8@1+ (1,0) [0|100] "%" Tester
+ SG_ BlueRequested : 24|8@1+ (1,0) [0|100] "%" Tester
+ SG_ RedApplied : 32|8@1+ (1,0) [0|255] "%" Tester
+ SG_ GreenApplied : 40|8@1+ (1,0) [0|255] "%" Tester
+ SG_ BlueApplied : 48|8@1+ (1,0) [0|255] "%" Tester
+ SG_ RedQuality : 56|2@1+ (1,0) [0|3] "" Tester
+ SG_ GreenQuality : 58|2@1+ (1,0) [0|3] "" Tester
+ SG_ BlueQuality : 60|2@1+ (1,0) [0|3] "" Tester
+
+BO_ 641 AnalogState: 7 Demo
+ SG_ Pot1Voltage : 0|16@1+ (0.001,0) [0|65.535] "V" Tester
+ SG_ Pot2Voltage : 23|16@0+ (0.001,0) [0|65.535] "V" Tester
+ SG_ VbatVoltage : 32|16@1+ (0.001,0) [0|65.535] "V" Tester
+ SG_ Pot1Quality : 48|2@1+ (1,0) [0|3] "" Tester
+ SG_ Pot2Quality : 50|2@1+ (1,0) [0|3] "" Tester
+ SG_ VbatQuality : 52|2@1+ (1,0) [0|3] "" Tester
+
+BO_ 642 Heartbeat: 8 Demo
+ SG_ UptimeMs : 0|32@1+ (1,0) [0|4294967295] "ms" Tester
+ SG_ Can0State : 32|2@1+ (1,0) [0|3] "" Tester
+ SG_ Can1State : 34|2@1+ (1,0) [0|3] "" Tester
+ SG_ SelectedMode : 36|2@1+ (1,0) [0|3] "" Tester
+ SG_ EventRejectCount : 40|16@1+ (1,0) [0|65535] "" Tester
+ SG_ OccurrenceSeq : 56|8@1+ (1,0) [0|255] "" Tester
+
+CM_ SG_ 640 RedApplied "Raw 0..100 percent, 101..254 reserved, 255 unknown";
+CM_ SG_ 640 GreenApplied "Raw 0..100 percent, 101..254 reserved, 255 unknown";
+CM_ SG_ 640 BlueApplied "Raw 0..100 percent, 101..254 reserved, 255 unknown";
+CM_ SG_ 641 Pot1Voltage "Raw 0..5000 mV nominal, 5001..65534 reserved, 65535 unavailable";
+CM_ SG_ 641 Pot2Voltage "Raw 0..5000 mV nominal, 5001..65534 reserved, 65535 unavailable";
+CM_ SG_ 641 VbatVoltage "Raw 0..21740 mV nominal, 21741..65534 reserved, 65535 unavailable";
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 65535;
+BA_DEF_DEF_ "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 544 100;
+BA_ "GenMsgCycleTime" BO_ 545 100;
+BA_ "GenMsgCycleTime" BO_ 640 100;
+BA_ "GenMsgCycleTime" BO_ 641 100;
+BA_ "GenMsgCycleTime" BO_ 642 500;
+VAL_ 544 Permit 0 "UNKNOWN" 1 "DENY" 2 "ALLOW" 3 "INVALID";
+VAL_ 545 Mode 0 "OFF" 1 "SOLID" 2 "BLINK" 3 "INVALID";
+VAL_ 640 ControlSource 0 "LOCAL" 1 "REMOTE" 2 "SAFE_OFF" 3 "UNKNOWN";
+VAL_ 640 RequestedMode 0 "OFF" 1 "SOLID" 2 "BLINK" 3 "INVALID";
+VAL_ 640 CommandQuality 0 "NEVER" 1 "FRESH" 2 "STALE" 3 "POLICY_INVALID";
+VAL_ 640 RedQuality 0 "UNKNOWN" 1 "ACCEPTED" 2 "FAILED" 3 "SAFE_OFF";
+VAL_ 640 GreenQuality 0 "UNKNOWN" 1 "ACCEPTED" 2 "FAILED" 3 "SAFE_OFF";
+VAL_ 640 BlueQuality 0 "UNKNOWN" 1 "ACCEPTED" 2 "FAILED" 3 "SAFE_OFF";
+VAL_ 641 Pot1Quality 0 "NEVER" 1 "VALID" 2 "STALE" 3 "ERROR";
+VAL_ 641 Pot2Quality 0 "NEVER" 1 "VALID" 2 "STALE" 3 "ERROR";
+VAL_ 641 VbatQuality 0 "NEVER" 1 "VALID" 2 "STALE" 3 "ERROR";
+VAL_ 642 Can0State 0 "UNREADY" 1 "ONLINE" 2 "BUS_OFF" 3 "STATUS_ERROR";
+VAL_ 642 Can1State 0 "UNREADY" 1 "ONLINE" 2 "BUS_OFF" 3 "STATUS_ERROR";
+VAL_ 642 SelectedMode 0 "LOCAL" 1 "REMOTE" 2 "UNKNOWN" 3 "INVALID";

@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "output": "../generated",
+  "app_bindings": "bindings.json",
+  "buses": [
+    {
+      "channel": 0,
+      "dbc": "can0.dbc",
+      "node": "Demo",
+      "reserved_ids": [
+        2015,
+        2016,
+        2024
+      ],
+      "messages": {
+        "LampCommand": {
+          "timeout_ms": 200
+        }
+      }
+    },
+    {
+      "channel": 1,
+      "dbc": "can1.dbc",
+      "node": "Demo",
+      "reserved_ids": [
+        2015,
+        2016,
+        2024
+      ],
+      "messages": {
+        "RemoteAuthority": {
+          "timeout_ms": 300
+        },
+        "RgbCommand": {
+          "timeout_ms": 300
+        }
+      }
+    }
+  ]
+}

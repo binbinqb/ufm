@@ -1,0 +1,559 @@
+{
+  "version": 1,
+  "signals": {
+    "lamp_cmd_red_request": {
+      "type": "enum",
+      "enum_group": "lamp_request",
+      "values": [
+        "OFF",
+        "ON",
+        "BLINK",
+        "INVALID"
+      ],
+      "default": 3
+    },
+    "lamp_cmd_green_request": {
+      "type": "enum",
+      "enum_group": "lamp_request",
+      "values": [
+        "OFF",
+        "ON",
+        "BLINK",
+        "INVALID"
+      ],
+      "default": 3
+    },
+    "lamp_cmd_blue_request": {
+      "type": "enum",
+      "enum_group": "lamp_request",
+      "values": [
+        "OFF",
+        "ON",
+        "BLINK",
+        "INVALID"
+      ],
+      "default": 3
+    },
+    "lamp_cmd_tag": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "lamp_cmd_period_ms": {
+      "type": "uint32_t",
+      "default": 100
+    },
+    "lamp_cmd_on_ms": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "lamp_state_red_request": {
+      "type": "enum",
+      "enum_group": "lamp_request",
+      "values": [
+        "OFF",
+        "ON",
+        "BLINK",
+        "INVALID"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_green_request": {
+      "type": "enum",
+      "enum_group": "lamp_request",
+      "values": [
+        "OFF",
+        "ON",
+        "BLINK",
+        "INVALID"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_blue_request": {
+      "type": "enum",
+      "enum_group": "lamp_request",
+      "values": [
+        "OFF",
+        "ON",
+        "BLINK",
+        "INVALID"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_red_applied": {
+      "type": "enum",
+      "enum_group": "lamp_applied",
+      "values": [
+        "UNKNOWN",
+        "OFF",
+        "ON",
+        "FAULT"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_green_applied": {
+      "type": "enum",
+      "enum_group": "lamp_applied",
+      "values": [
+        "UNKNOWN",
+        "OFF",
+        "ON",
+        "FAULT"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_blue_applied": {
+      "type": "enum",
+      "enum_group": "lamp_applied",
+      "values": [
+        "UNKNOWN",
+        "OFF",
+        "ON",
+        "FAULT"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_red_pad": {
+      "type": "enum",
+      "enum_group": "pad_state",
+      "values": [
+        "UNKNOWN",
+        "OFF",
+        "ON",
+        "MISMATCH"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_green_pad": {
+      "type": "enum",
+      "enum_group": "pad_state",
+      "values": [
+        "UNKNOWN",
+        "OFF",
+        "ON",
+        "MISMATCH"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_blue_pad": {
+      "type": "enum",
+      "enum_group": "pad_state",
+      "values": [
+        "UNKNOWN",
+        "OFF",
+        "ON",
+        "MISMATCH"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_source": {
+      "type": "enum",
+      "enum_group": "control_source",
+      "values": [
+        "LOCAL",
+        "REMOTE",
+        "SAFE_OFF",
+        "UNKNOWN"
+      ],
+      "default": 3,
+      "status": "valid"
+    },
+    "lamp_state_quality": {
+      "type": "enum",
+      "enum_group": "command_quality",
+      "values": [
+        "NEVER",
+        "FRESH",
+        "STALE",
+        "POLICY_INVALID"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_authority": {
+      "type": "enum",
+      "enum_group": "authority",
+      "values": [
+        "UNKNOWN",
+        "DENY",
+        "ALLOW",
+        "INVALID"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_tag_valid": {
+      "type": "uint8_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_online": {
+      "type": "uint8_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_tag": {
+      "type": "uint8_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "lamp_state_generation": {
+      "type": "uint8_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "button_event_id": {
+      "type": "enum",
+      "enum_group": "button_id",
+      "values": [
+        "S2",
+        "S3",
+        "S4",
+        "INVALID"
+      ],
+      "default": 3,
+      "status": "valid"
+    },
+    "button_event_action": {
+      "type": "enum",
+      "enum_group": "button_action",
+      "values": [
+        "RELEASE",
+        "PRESS"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "button_event_seq": {
+      "type": "uint8_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "button_event_at_ms": {
+      "type": "uint32_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "button_s2_state": {
+      "type": "enum",
+      "enum_group": "button_state",
+      "values": [
+        "RELEASED",
+        "PRESSED",
+        "INVALID",
+        "QUALIFYING"
+      ],
+      "default": 3,
+      "status": "valid"
+    },
+    "button_s3_state": {
+      "type": "enum",
+      "enum_group": "button_state",
+      "values": [
+        "RELEASED",
+        "PRESSED",
+        "INVALID",
+        "QUALIFYING"
+      ],
+      "default": 3,
+      "status": "valid"
+    },
+    "button_s4_state": {
+      "type": "enum",
+      "enum_group": "button_state",
+      "values": [
+        "RELEASED",
+        "PRESSED",
+        "INVALID",
+        "QUALIFYING"
+      ],
+      "default": 3,
+      "status": "valid"
+    },
+    "button_selected_mode": {
+      "type": "enum",
+      "enum_group": "selected_mode",
+      "values": [
+        "LOCAL",
+        "REMOTE",
+        "UNKNOWN",
+        "INVALID"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "button_state_seq": {
+      "type": "uint8_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "authority_permit": {
+      "type": "enum",
+      "enum_group": "authority",
+      "values": [
+        "UNKNOWN",
+        "DENY",
+        "ALLOW",
+        "INVALID"
+      ],
+      "default": 0
+    },
+    "authority_tag": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "rgb_cmd_mode": {
+      "type": "enum",
+      "enum_group": "rgb_mode",
+      "values": [
+        "OFF",
+        "SOLID",
+        "BLINK",
+        "INVALID"
+      ],
+      "default": 3
+    },
+    "rgb_cmd_red_duty": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "rgb_cmd_green_duty": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "rgb_cmd_blue_duty": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "rgb_cmd_period_ms": {
+      "type": "uint32_t",
+      "default": 100
+    },
+    "rgb_cmd_on_ms": {
+      "type": "uint32_t",
+      "default": 0
+    },
+    "rgb_state_source": {
+      "type": "enum",
+      "enum_group": "control_source",
+      "values": [
+        "LOCAL",
+        "REMOTE",
+        "SAFE_OFF",
+        "UNKNOWN"
+      ],
+      "default": 3,
+      "status": "valid"
+    },
+    "rgb_state_mode": {
+      "type": "enum",
+      "enum_group": "rgb_mode",
+      "values": [
+        "OFF",
+        "SOLID",
+        "BLINK",
+        "INVALID"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "rgb_state_quality": {
+      "type": "enum",
+      "enum_group": "command_quality",
+      "values": [
+        "NEVER",
+        "FRESH",
+        "STALE",
+        "POLICY_INVALID"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "rgb_state_pot_fresh": {
+      "type": "uint8_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "rgb_state_online": {
+      "type": "uint8_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "rgb_state_red_requested": {
+      "type": "uint8_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "rgb_state_green_requested": {
+      "type": "uint8_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "rgb_state_blue_requested": {
+      "type": "uint8_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "rgb_state_red_applied": {
+      "type": "uint8_t",
+      "default": 255,
+      "status": "valid"
+    },
+    "rgb_state_green_applied": {
+      "type": "uint8_t",
+      "default": 255,
+      "status": "valid"
+    },
+    "rgb_state_blue_applied": {
+      "type": "uint8_t",
+      "default": 255,
+      "status": "valid"
+    },
+    "rgb_state_red_quality": {
+      "type": "enum",
+      "enum_group": "pwm_quality",
+      "values": [
+        "UNKNOWN",
+        "ACCEPTED",
+        "FAILED",
+        "SAFE_OFF"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "rgb_state_green_quality": {
+      "type": "enum",
+      "enum_group": "pwm_quality",
+      "values": [
+        "UNKNOWN",
+        "ACCEPTED",
+        "FAILED",
+        "SAFE_OFF"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "rgb_state_blue_quality": {
+      "type": "enum",
+      "enum_group": "pwm_quality",
+      "values": [
+        "UNKNOWN",
+        "ACCEPTED",
+        "FAILED",
+        "SAFE_OFF"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "analog_pot1_mv": {
+      "type": "uint16_t",
+      "default": 65535,
+      "status": "valid"
+    },
+    "analog_pot2_mv": {
+      "type": "uint16_t",
+      "default": 65535,
+      "status": "valid"
+    },
+    "analog_vbat_mv": {
+      "type": "uint16_t",
+      "default": 65535,
+      "status": "valid"
+    },
+    "analog_pot1_quality": {
+      "type": "enum",
+      "enum_group": "analog_quality",
+      "values": [
+        "NEVER",
+        "VALID",
+        "STALE",
+        "ERROR"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "analog_pot2_quality": {
+      "type": "enum",
+      "enum_group": "analog_quality",
+      "values": [
+        "NEVER",
+        "VALID",
+        "STALE",
+        "ERROR"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "analog_vbat_quality": {
+      "type": "enum",
+      "enum_group": "analog_quality",
+      "values": [
+        "NEVER",
+        "VALID",
+        "STALE",
+        "ERROR"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "heartbeat_uptime_ms": {
+      "type": "uint32_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "heartbeat_can0_state": {
+      "type": "enum",
+      "enum_group": "port_state",
+      "values": [
+        "UNREADY",
+        "ONLINE",
+        "BUS_OFF",
+        "STATUS_ERROR"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "heartbeat_can1_state": {
+      "type": "enum",
+      "enum_group": "port_state",
+      "values": [
+        "UNREADY",
+        "ONLINE",
+        "BUS_OFF",
+        "STATUS_ERROR"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "heartbeat_selected_mode": {
+      "type": "enum",
+      "enum_group": "selected_mode",
+      "values": [
+        "LOCAL",
+        "REMOTE",
+        "UNKNOWN",
+        "INVALID"
+      ],
+      "default": 0,
+      "status": "valid"
+    },
+    "heartbeat_event_reject_count": {
+      "type": "uint16_t",
+      "default": 0,
+      "status": "valid"
+    },
+    "heartbeat_event_seq": {
+      "type": "uint8_t",
+      "default": 0,
+      "status": "valid"
+    }
+  }
+}

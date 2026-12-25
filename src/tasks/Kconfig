@@ -9,6 +9,7 @@ string "board name" CONFIG_BOARD_NAME "ULP"
 
 choice 'tasks configuration'	" \
 	TURN_LAMP       CONFIG_TASK_TURN_LAMP \
+	EVB_BODY_DEMO   CONFIG_TASK_EVB_BODY_DEMO \
 	CVM0146_EVB     CONFIG_TASK_CVM0146_EVB \
 	TEST            CONFIG_TASK_TEST \
 	NCL103          CONFIG_TASK_NCL103\

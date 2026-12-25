@@ -109,7 +109,8 @@ def check_config(fname):
 	# 非 EVB 的历史预设仍允许用 1 开启模块。
 	evb_task = "CONFIG_TASK_CVM0146_EVB"
 	lamp_task = "CONFIG_TASK_TURN_LAMP"
-	if any(settings.get(task, "n") != "n" for task in (evb_task, lamp_task)):
+	body_task = "CONFIG_TASK_EVB_BODY_DEMO"
+	if any(settings.get(task, "n") != "n" for task in (evb_task, lamp_task, body_task)):
 		for key in sorted(read_build_switches()):
 			value = settings.get(key, "n")
 			if value not in ("y", "n"):
@@ -143,6 +144,33 @@ def check_config(fname):
 			path = Path("project/turn_lamp/generated") / name
 			if not path.is_file():
 				raise ValueError("Missing turn lamp file: " + str(path))
+	elif body_task in enabled:
+		tasks = [key for key in enabled if key.startswith("CONFIG_TASK_")]
+		if len(tasks) != 1 or duplicate:
+			raise ValueError("EVB Body Demo needs one task and no duplicate keys")
+		for key in ("CPU_CVM0146", "DRIVER_GPIO", "DRIVER_ADC0", "DRIVER_ADC1",
+		            "ADC0_DMA", "ADC1_DMA", "DRIVER_PWM2", "DRIVER_CAN0",
+		            "DRIVER_CAN1", "CANIF", "DBC", "SYS_TIMER"):
+			if "CONFIG_" + key not in enabled:
+				raise ValueError("EVB Body Demo requires CONFIG_" + key)
+		for key in enabled:
+			if key.startswith("CONFIG_EVB_") or key in (
+			        "CONFIG_DBC_BENCH", "CONFIG_UDS", "CONFIG_ISOTP",
+			        "CONFIG_DRIVER_CAN2", "CONFIG_DRIVER_CAN3",
+			        "CONFIG_DRIVER_FLASH", "CONFIG_FLASH_NVM",
+			        "CONFIG_UART_WITH_LIN", "CONFIG_UART_CMD_WITH_LIN", "CONFIG_LIB_SHELL"):
+				raise ValueError("EVB Body Demo does not support " + key)
+		for name in ("Makefile", "dbc_generated_can0.c", "dbc_generated_can0.h",
+		             "dbc_binding_can0.c", "dbc_binding_can0.h",
+		             "dbc_generated_can1.c", "dbc_generated_can1.h",
+		             "dbc_binding_can1.c", "dbc_binding_can1.h",
+		             "dbc_bindings.c", "dbc_bindings.h", "comm_signals.c",
+		             "comm_signals.h", "rte_comm.c", "rte_comm.h",
+		             "rte/Makefile", "rte/app_signals.c", "rte/app_signals.h",
+		             "rte/rte_types.h", "rte/rte_internal.h"):
+			path = Path("project/evb_body_demo/generated") / name
+			if not path.is_file():
+				raise ValueError("Missing EVB Body Demo generated file: " + str(path))
 	elif evb_task not in enabled:
 		if enabled.intersection({"CONFIG_EVB_RTE", "CONFIG_DBC_BENCH"}):
 			raise ValueError("EVB matrix and Bench commands require the EVB product")

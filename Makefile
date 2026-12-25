@@ -102,6 +102,9 @@ prj_add:
 ifeq ($(M)$(CONFIG_TASK_TURN_LAMP),src/y)
 	@$(MAKE) -s M=project/turn_lamp/ prj_add
 endif
+ifeq ($(M)$(CONFIG_TASK_EVB_BODY_DEMO),src/y)
+	@$(MAKE) -s M=project/evb_body_demo/ prj_add
+endif
 	@echo $@ M=$(M): obj-y = $(obj-y) inc-y = $(inc-y) def-y = $(def-y) icf-y = $(icf-y) bin-y = $(bin-y)
 	@set -e; for dir in $(inc-y); do\
 		if [ -d $(M)$$dir ];\

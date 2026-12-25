@@ -1,0 +1,68 @@
+/**
+ * @file    main.c
+ * @brief   Run the body demo on the bare-metal EVB foreground clock.
+ * @details Application entry: sys_init -> body_demo_init; each pass drains RX,
+ *          samples the board, decides outputs, publishes them, then services TX.
+ * @par File type
+ * Product foreground implementation.
+ * @author  binbina <qingbinjia@qq.com>
+ * @date    2026-12-25
+ */
+#include "body_demo.h"
+#include "app_signals.h"
+#include "board_cfg.h"
+#include "board_io.h"
+#include "body_app.h"
+#include "comm.h"
+#include "demo_signals.h"
+#include "ulp/sys.h"
+
+static uint32_t last_ms;
+static bool connected;
+
+void body_demo_init(void)
+{
+    last_ms = time_now_ms();
+    board_io_init(last_ms);
+    body_app_init();
+    app_signal_init();
+    comm_reset();
+    connected = false;
+    if (evb_can_init(3U) == 0)
+        connected = comm_init();
+    last_ms = time_now_ms();
+}
+
+void body_demo_run(uint32_t now_ms)
+{
+    uint32_t elapsed_ms = now_ms - last_ms;
+
+    last_ms = now_ms;
+    app_signal_tick(now_ms);
+    if (connected)
+        comm_rx_run(now_ms, elapsed_ms);
+
+    /* RX -> decision -> physical write -> publish -> TX. Zero-tick passes
+     * still drain both queues and preserve observed link/permission gaps. */
+    if (elapsed_ms != 0U) {
+        const body_state_t *state;
+        board_io_sample(now_ms);
+        state = body_app_step(now_ms);
+        board_io_apply(state->level, state->duty, now_ms);
+        body_events_publish(now_ms);
+        demo_publish(state, board_io_state(), now_ms);
+    }
+    if (connected)
+        comm_tx_run(elapsed_ms);
+}
+
+int main(void)
+{
+    sys_init();
+    body_demo_init();
+    for (;;) {
+        sys_update();
+        body_demo_run(time_now_ms());
+        sys_feed();
+    }
+}

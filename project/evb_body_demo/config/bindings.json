@@ -1,0 +1,482 @@
+{
+  "version": 1,
+  "model": "signals.json",
+  "signals": [
+    {
+      "name": "lamp_cmd_red_request",
+      "direction": "in",
+      "channel": 0,
+      "message": "LampCommand",
+      "signal": "RedRequest"
+    },
+    {
+      "name": "lamp_cmd_green_request",
+      "direction": "in",
+      "channel": 0,
+      "message": "LampCommand",
+      "signal": "GreenRequest"
+    },
+    {
+      "name": "lamp_cmd_blue_request",
+      "direction": "in",
+      "channel": 0,
+      "message": "LampCommand",
+      "signal": "BlueRequest"
+    },
+    {
+      "name": "lamp_cmd_tag",
+      "direction": "in",
+      "channel": 0,
+      "message": "LampCommand",
+      "signal": "CommandTag"
+    },
+    {
+      "name": "lamp_cmd_period_ms",
+      "direction": "in",
+      "channel": 0,
+      "message": "LampCommand",
+      "signal": "BlinkPeriodMs"
+    },
+    {
+      "name": "lamp_cmd_on_ms",
+      "direction": "in",
+      "channel": 0,
+      "message": "LampCommand",
+      "signal": "BlinkOnMs"
+    },
+    {
+      "name": "lamp_state_red_request",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "RedRequest"
+    },
+    {
+      "name": "lamp_state_green_request",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "GreenRequest"
+    },
+    {
+      "name": "lamp_state_blue_request",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "BlueRequest"
+    },
+    {
+      "name": "lamp_state_red_applied",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "RedApplied"
+    },
+    {
+      "name": "lamp_state_green_applied",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "GreenApplied"
+    },
+    {
+      "name": "lamp_state_blue_applied",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "BlueApplied"
+    },
+    {
+      "name": "lamp_state_red_pad",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "RedPad"
+    },
+    {
+      "name": "lamp_state_green_pad",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "GreenPad"
+    },
+    {
+      "name": "lamp_state_blue_pad",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "BluePad"
+    },
+    {
+      "name": "lamp_state_source",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "ControlSource"
+    },
+    {
+      "name": "lamp_state_quality",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "CommandQuality"
+    },
+    {
+      "name": "lamp_state_authority",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "Authority"
+    },
+    {
+      "name": "lamp_state_tag_valid",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "TagValid",
+      "raw": true
+    },
+    {
+      "name": "lamp_state_online",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "Can0Online",
+      "raw": true
+    },
+    {
+      "name": "lamp_state_tag",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "CommandTag",
+      "raw": true
+    },
+    {
+      "name": "lamp_state_generation",
+      "direction": "out",
+      "channel": 0,
+      "message": "LampState",
+      "signal": "GenerationLow",
+      "raw": true
+    },
+    {
+      "name": "button_event_id",
+      "direction": "out",
+      "channel": 0,
+      "message": "ButtonEvent",
+      "signal": "ButtonId"
+    },
+    {
+      "name": "button_event_action",
+      "direction": "out",
+      "channel": 0,
+      "message": "ButtonEvent",
+      "signal": "Action"
+    },
+    {
+      "name": "button_event_seq",
+      "direction": "out",
+      "channel": 0,
+      "message": "ButtonEvent",
+      "signal": "OccurrenceSeq",
+      "raw": true
+    },
+    {
+      "name": "button_event_at_ms",
+      "direction": "out",
+      "channel": 0,
+      "message": "ButtonEvent",
+      "signal": "AtMs",
+      "raw": true
+    },
+    {
+      "name": "button_s2_state",
+      "direction": "out",
+      "channel": 0,
+      "message": "ButtonState",
+      "signal": "S2State"
+    },
+    {
+      "name": "button_s3_state",
+      "direction": "out",
+      "channel": 0,
+      "message": "ButtonState",
+      "signal": "S3State"
+    },
+    {
+      "name": "button_s4_state",
+      "direction": "out",
+      "channel": 0,
+      "message": "ButtonState",
+      "signal": "S4State"
+    },
+    {
+      "name": "button_selected_mode",
+      "direction": "out",
+      "channel": 0,
+      "message": "ButtonState",
+      "signal": "SelectedMode"
+    },
+    {
+      "name": "button_state_seq",
+      "direction": "out",
+      "channel": 0,
+      "message": "ButtonState",
+      "signal": "OccurrenceSeq",
+      "raw": true
+    },
+    {
+      "name": "authority_permit",
+      "direction": "in",
+      "channel": 1,
+      "message": "RemoteAuthority",
+      "signal": "Permit"
+    },
+    {
+      "name": "authority_tag",
+      "direction": "in",
+      "channel": 1,
+      "message": "RemoteAuthority",
+      "signal": "PermitTag"
+    },
+    {
+      "name": "rgb_cmd_mode",
+      "direction": "in",
+      "channel": 1,
+      "message": "RgbCommand",
+      "signal": "Mode"
+    },
+    {
+      "name": "rgb_cmd_red_duty",
+      "direction": "in",
+      "channel": 1,
+      "message": "RgbCommand",
+      "signal": "RedDuty"
+    },
+    {
+      "name": "rgb_cmd_green_duty",
+      "direction": "in",
+      "channel": 1,
+      "message": "RgbCommand",
+      "signal": "GreenDuty"
+    },
+    {
+      "name": "rgb_cmd_blue_duty",
+      "direction": "in",
+      "channel": 1,
+      "message": "RgbCommand",
+      "signal": "BlueDuty"
+    },
+    {
+      "name": "rgb_cmd_period_ms",
+      "direction": "in",
+      "channel": 1,
+      "message": "RgbCommand",
+      "signal": "BlinkPeriodMs"
+    },
+    {
+      "name": "rgb_cmd_on_ms",
+      "direction": "in",
+      "channel": 1,
+      "message": "RgbCommand",
+      "signal": "BlinkOnMs"
+    },
+    {
+      "name": "rgb_state_source",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "ControlSource"
+    },
+    {
+      "name": "rgb_state_mode",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "RequestedMode"
+    },
+    {
+      "name": "rgb_state_quality",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "CommandQuality"
+    },
+    {
+      "name": "rgb_state_pot_fresh",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "PotFresh",
+      "raw": true
+    },
+    {
+      "name": "rgb_state_online",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "Can1Online",
+      "raw": true
+    },
+    {
+      "name": "rgb_state_red_requested",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "RedRequested",
+      "raw": true
+    },
+    {
+      "name": "rgb_state_green_requested",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "GreenRequested",
+      "raw": true
+    },
+    {
+      "name": "rgb_state_blue_requested",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "BlueRequested",
+      "raw": true
+    },
+    {
+      "name": "rgb_state_red_applied",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "RedApplied",
+      "raw": true
+    },
+    {
+      "name": "rgb_state_green_applied",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "GreenApplied",
+      "raw": true
+    },
+    {
+      "name": "rgb_state_blue_applied",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "BlueApplied",
+      "raw": true
+    },
+    {
+      "name": "rgb_state_red_quality",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "RedQuality"
+    },
+    {
+      "name": "rgb_state_green_quality",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "GreenQuality"
+    },
+    {
+      "name": "rgb_state_blue_quality",
+      "direction": "out",
+      "channel": 1,
+      "message": "RgbState",
+      "signal": "BlueQuality"
+    },
+    {
+      "name": "analog_pot1_mv",
+      "direction": "out",
+      "channel": 1,
+      "message": "AnalogState",
+      "signal": "Pot1Voltage",
+      "raw": true
+    },
+    {
+      "name": "analog_pot2_mv",
+      "direction": "out",
+      "channel": 1,
+      "message": "AnalogState",
+      "signal": "Pot2Voltage",
+      "raw": true
+    },
+    {
+      "name": "analog_vbat_mv",
+      "direction": "out",
+      "channel": 1,
+      "message": "AnalogState",
+      "signal": "VbatVoltage",
+      "raw": true
+    },
+    {
+      "name": "analog_pot1_quality",
+      "direction": "out",
+      "channel": 1,
+      "message": "AnalogState",
+      "signal": "Pot1Quality"
+    },
+    {
+      "name": "analog_pot2_quality",
+      "direction": "out",
+      "channel": 1,
+      "message": "AnalogState",
+      "signal": "Pot2Quality"
+    },
+    {
+      "name": "analog_vbat_quality",
+      "direction": "out",
+      "channel": 1,
+      "message": "AnalogState",
+      "signal": "VbatQuality"
+    },
+    {
+      "name": "heartbeat_uptime_ms",
+      "direction": "out",
+      "channel": 1,
+      "message": "Heartbeat",
+      "signal": "UptimeMs",
+      "raw": true
+    },
+    {
+      "name": "heartbeat_can0_state",
+      "direction": "out",
+      "channel": 1,
+      "message": "Heartbeat",
+      "signal": "Can0State"
+    },
+    {
+      "name": "heartbeat_can1_state",
+      "direction": "out",
+      "channel": 1,
+      "message": "Heartbeat",
+      "signal": "Can1State"
+    },
+    {
+      "name": "heartbeat_selected_mode",
+      "direction": "out",
+      "channel": 1,
+      "message": "Heartbeat",
+      "signal": "SelectedMode"
+    },
+    {
+      "name": "heartbeat_event_reject_count",
+      "direction": "out",
+      "channel": 1,
+      "message": "Heartbeat",
+      "signal": "EventRejectCount",
+      "raw": true
+    },
+    {
+      "name": "heartbeat_event_seq",
+      "direction": "out",
+      "channel": 1,
+      "message": "Heartbeat",
+      "signal": "OccurrenceSeq",
+      "raw": true
+    }
+  ]
+}

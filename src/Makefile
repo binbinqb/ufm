@@ -4,7 +4,7 @@ obj-y				+= drivers/
 obj-y				+= lib/
 obj-y				+= tasks/
 
-ifneq ($(filter y,$(CONFIG_TASK_CVM0146_EVB) $(CONFIG_TASK_TURN_LAMP)),)
+ifneq ($(filter y,$(CONFIG_TASK_CVM0146_EVB) $(CONFIG_TASK_TURN_LAMP) $(CONFIG_TASK_EVB_BODY_DEMO)),)
 	inc-y += boards/cvm0146_evb/
 	obj-y += boards/cvm0146_evb/
 endif
