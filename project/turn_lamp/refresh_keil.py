@@ -6,7 +6,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from platform_config import read_header, check_header_platform, check_keil_target
+from platform_config import (read_header, check_header_platform, check_header_clock,
+                             check_keil_target)
 
 
 def relative(path):
@@ -23,8 +24,9 @@ def refresh(build):
     header = header_path.read_bytes()
     values, duplicates = read_header(header_path)
     check_header_platform(values, duplicates, "CONFIG_TASK_TURN_LAMP")
+    memory_sizes = check_header_clock(values, duplicates)
     tree = ET.parse(build / "project.uvprojx")
-    check_keil_target(tree)
+    check_keil_target(tree, memory_sizes)
     for item in tree.findall(".//FilePath"):
         item.text = relative(item.text)
         if not (product / item.text.replace("\\", "/")).is_file():

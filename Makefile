@@ -39,6 +39,11 @@ ifneq ($(abspath $(ENV_FILE)),$(abspath make.env))
   $(error ENV_FILE must be make.env)
 endif
 
+# Reject external compiler definitions before an included += can hide their origin.
+ifneq ($(filter command environment,$(origin def-y)),)
+  $(error Unsupported external compiler definitions: def-y)
+endif
+
 #create project file according to the result of 'make xconfig'
 -include $(AUTOCONFIG_MAKE_FILE)
 -include $(ENV_FILE)

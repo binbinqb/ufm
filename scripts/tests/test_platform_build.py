@@ -134,6 +134,83 @@ class PlatformConfigTest(unittest.TestCase):
         self.assertIn("#define CONFIG_IAR_REDIRECT 1", self.header.read_text())
         self.assertIn("#define CONFIG_CORE_MHZ 120", self.header.read_text())
 
+    def test_clock_and_memory_config_contract(self):
+        (self.work / "configs").mkdir()
+        selected = self.work / "configs/selected.config"
+        selected.write_text(EVB, encoding="utf-8")
+        self.env_file.write_text("AUTOCONFIG_FILE = configs/selected.config\n")
+        fixed = {"CONFIG_HSE_VALUE": "16000000", "CONFIG_LSE_VALUE": "32768",
+                 "CONFIG_CORE_MHZ": "120"}
+        memory = {"CONFIG_STACK_SIZE": "800", "CONFIG_HEAP_SIZE": "1000"}
+        variants = []
+        for key, value in fixed.items():
+            for invalid in ("", "60", value + " ", value + "+0", value + ",_USE_EXT_OSC_"):
+                variants.append((key, EVB.replace(key + "=" + value, key + "=" + invalid)))
+            variants.extend(((key, EVB.replace(key + "=" + value, "")),
+                             (key, EVB + f"\n{key}={value}\n")))
+        for key in ("CONFIG_WITH_HSE", "CONFIG_WITH_LSE"):
+            for invalid in ("y", "0", "1", "bad", "n "):
+                variants.append((key, EVB + f"\n{key}={invalid}\n"))
+            variants.append((key, EVB + f"\n{key}=n\n{key}=n\n"))
+        for key, value in memory.items():
+            for invalid in ("", "0x800", "0x1000", "xyz", "8 00", value + " ",
+                            value + ",_USE_EXT_OSC_", value + "+0"):
+                variants.append((key, EVB.replace(key + "=" + value, key + "=" + invalid)))
+            variants.extend(((key, EVB.replace(key + "=" + value, "")),
+                             (key, EVB + f"\n{key}={value}\n")))
+        for key, data in variants:
+            with self.subTest(key=key, data=data):
+                self.configure(EVB)
+                self.config.write_text(data, encoding="utf-8")
+                before = self.active_files()
+                self.assertIn(key, self.cli("prj.py", "check", ".config", success=False))
+                self.assertEqual(before, self.active_files())
+                before_preset = selected.read_bytes()
+                self.cli("prj.py", "save-config", ".config", success=False)
+                self.assertEqual(before_preset, selected.read_bytes())
+                self.configure(EVB)
+                bad = self.work / "configs/bad.config"
+                bad.write_text(data, encoding="utf-8")
+                before = self.active_files()
+                self.assertIn(key, self.select("bad.config", success=False))
+                self.assertEqual(before, self.active_files())
+
+        # Exercise both legitimate numeric header formats without changing capacity.
+        for key, value in fixed.items() | memory.items():
+            for invalid in ("", "60", value + "+0", value + ",_USE_EXT_OSC_",
+                            value + "\n#define " + key + " " + value):
+                with self.subTest(key=key, header=invalid):
+                    self.configure(EVB)
+                    text = self.header.read_text().replace("#define " + key + " " + value,
+                                                           "#define " + key + " " + invalid)
+                    self.header.write_text(text, encoding="utf-8")
+                    self.assertIn(key, self.cli("prj.py", "check", ".config", success=False))
+            self.configure(EVB)
+            self.header.write_text(self.header.read_text().replace("#define " + key + " " + value, ""),
+                                   encoding="utf-8")
+            self.cli("prj.py", "check", ".config", success=False)
+        for key in ("CONFIG_WITH_HSE", "CONFIG_WITH_LSE"):
+            for value in ("0", "1"):
+                self.configure(EVB)
+                with self.header.open("a") as file:
+                    file.write(f"#define {key} {value}\n")
+                self.cli("prj.py", "check", ".config", success=False)
+
+        # Tk uses a separating space before its parentheses; a function-like
+        # macro with the same apparent value is not a valid generated literal.
+        for key, value in (("CONFIG_CORE_MHZ", "120"), ("CONFIG_HSE_VALUE", "16000000")):
+            self.configure(EVB)
+            text = self.header.read_text().replace(f"#define {key} {value}", f"#define {key}({value})")
+            self.header.write_text(text, encoding="utf-8")
+            self.assertIn(key, self.cli("prj.py", "check", ".config", success=False))
+
+        data = EVB.replace("CONFIG_STACK_SIZE=800", "CONFIG_STACK_SIZE=9a0")
+        data = data.replace("CONFIG_HEAP_SIZE=1000", "CONFIG_HEAP_SIZE=1B00")
+        self.configure(data + "\nCONFIG_WITH_HSE=n\nCONFIG_WITH_LSE=n\n")
+        self.cli("prj.py", "check", ".config")
+        self.cli("prj.py", "save-config", ".config")
+        self.assertEqual(selected.read_bytes(), self.config.read_bytes())
+
     def test_header_platform_consistency(self):
         for key in PLATFORM:
             for invalid in ("", f"#define {key} 0", f"#define {key} 1 + 1",
@@ -320,6 +397,10 @@ class NativePlatformTest(unittest.TestCase):
             ("prj", "CONFIG_TASK_BCM=y"), ("prj", "CONFIG_CORE_CM4=y"),
             ("prj", "CONFIG_DRIVER_CAN0=n"), ("prj", "CONFIG_CAN_MANAGED=y"),
             ("prj", "CONFIG_IAR_REDIRECT=n"), ("prj", "CONFIG_DRIVER_RST=y"),
+            ("prj", "CONFIG_HSE_VALUE=8000000"), ("prj", "CONFIG_LSE_VALUE=32000"),
+            ("prj", "CONFIG_CORE_MHZ=60"), ("prj", "CONFIG_WITH_HSE=y"),
+            ("prj", "CONFIG_WITH_LSE=y"), ("prj", "def-y=_USE_EXT_OSC_"),
+            ("prj", "def-y="),
             ("prj", "M=src/cpu/stm8l/"), ("prj", "TARGET=SRC"),
             ("prj", "AUTOCONFIG_MAKE_FILE=other.config"),
             ("prj", "AUTOCONFIG_HEAD_FILE=other.h"),
@@ -349,6 +430,16 @@ class NativePlatformTest(unittest.TestCase):
             with self.subTest(environment_override=key):
                 self.make("-e", "prj", success=False, env=dict(self.native_env, **{key: val}))
                 self.assertEqual(baseline, digest_tree(build))
+        for option in ((), ("-e",)):
+            for value in ("", "_USE_EXT_OSC_"):
+                self.make(*option, "prj", success=False,
+                          env=dict(self.native_env, **{"def-y": value}))
+                self.assertEqual(baseline, digest_tree(build))
+        for key, value in (("CONFIG_HSE_VALUE", "8000000"), ("CONFIG_LSE_VALUE", "32000"),
+                           ("CONFIG_CORE_MHZ", "60"), ("CONFIG_WITH_HSE", "y"),
+                           ("CONFIG_WITH_LSE", "y")):
+            self.make("-e", "prj", success=False, env=dict(self.native_env, **{key: value}))
+            self.assertEqual(baseline, digest_tree(build))
         config = self.work / ".config"
         header = self.work / "autoconfig.h"
         config.write_bytes(OLD_DEFAULT.read_bytes())
@@ -414,11 +505,25 @@ class NativePlatformTest(unittest.TestCase):
                     enabled = preset == PRESETS[-1]
                     self.assertEqual("CONFIG_DRIVER_RST=y" in config.splitlines(), enabled)
                     self.assertEqual("#define CONFIG_DRIVER_RST 1" in header.splitlines(), enabled)
+                    for key, value in (("CONFIG_HSE_VALUE", "16000000"),
+                                       ("CONFIG_LSE_VALUE", "32768"), ("CONFIG_CORE_MHZ", "120")):
+                        self.assertIn(f"{key}={value}", config.splitlines())
+                        self.assertIn(f"#define {key} ({value})", header.splitlines())
+                    for key in ("CONFIG_WITH_HSE", "CONFIG_WITH_LSE"):
+                        self.assertNotIn(f"{key}=y", config.splitlines())
+                        self.assertFalse(any(line.startswith(f"#define {key} ") for line in header.splitlines()))
                     self.tool("prj.py", "check", ".config")
                     self.make("prj")
                     target = self.work / "build/project.uvprojx"
+                    tree = ET.parse(target)
+                    for language in ("Cads", "Aads"):
+                        defines = tree.findtext(f".//{language}/VariousControls/Define").split(",")
+                        for macro in ("HSE_VALUE=16000000", "LSE_VALUE=32768", "CORE_MHZ=120"):
+                            self.assertEqual(defines.count(macro), 1)
+                        self.assertFalse(any("_USE_EXT_OSC_" in macro for macro in defines))
                     files = [p.text.replace("\\", "/").lower()
-                             for p in ET.parse(target).findall(".//FilePath")]
+                             for p in tree.findall(".//FilePath")]
+                    self.assertFalse(any(p.endswith("/system_m014x.c") for p in files))
                     self.assertEqual(any(p.endswith("/rst/rst_cvm0146.c") for p in files), enabled)
         finally:
             os.chdir(prior_cwd)
@@ -455,7 +560,8 @@ class NativePlatformTest(unittest.TestCase):
             self.configure(preset)
             header = fixture / "ulp/config.h"
             original_header = (self.work / "autoconfig.h").read_text()
-            original_tree = ET.parse(self.work / "templates/cvm0146-uv5/Project.uvprojx")
+            self.make("prj")
+            original_tree = ET.parse(self.work / "build/project.uvprojx")
             project = fixture / "project.uvprojx"
             output = self.work / "project" / product
             result = output / (product + ".uvprojx")
@@ -490,8 +596,62 @@ class NativePlatformTest(unittest.TestCase):
             tree.write(project, encoding="utf-8", xml_declaration=True)
             check_run(self, command, self.work, success=False)
             self.assertEqual(original, [p.read_bytes() for p in files])
-            # Positive native XML transformation is also tested on the five actual
-            # target projects; this minimal real template checks header handoff.
+            for language in ("Cads", "Aads"):
+                for field, value in (("Define", "_USE_EXT_OSC_"),
+                                     ("Define", "_USE_EXT_OSC_=0"),
+                                     ("Define", "_USE_EXT_OSC_()=0"),
+                                     ("Define", "CORE_MHZ=60"),
+                                     ("Define", "CORE_MHZ=120"),
+                                     ("Undefine", "CORE_MHZ"),
+                                     ("MiscControls", "-D_USE_EXT_OSC_=0"),
+                                     ("MiscControls", '-D "_USE_EXT_OSC_()=0"'),
+                                     ("MiscControls", '-D "_USE_EXT_OSC_=0"'),
+                                     ("MiscControls", '-U "CORE_MHZ"'),
+                                     ("MiscControls", "-UCORE_MHZ")):
+                    with self.subTest(product=product, language=language, field=field, value=value):
+                        tree = deepcopy(original_tree)
+                        node = tree.find(f".//{language}/VariousControls/{field}")
+                        if field == "Define":
+                            node.text = node.text + "," + value
+                        else:
+                            node.text = value
+                        tree.write(project, encoding="utf-8", xml_declaration=True)
+                        header.write_text(original_header, encoding="utf-8")
+                        check_run(self, command, self.work, success=False)
+                        self.assertEqual(original, [p.read_bytes() for p in files])
+                for field in ("Define", "Undefine", "MiscControls", "VariousControls"):
+                    tree = deepcopy(original_tree)
+                    scope = tree.find(f".//{language}")
+                    control = scope.find("VariousControls")
+                    if field == "VariousControls":
+                        duplicate = ET.SubElement(scope, field)
+                        ET.SubElement(duplicate, "Define").text = "_USE_EXT_OSC_=0"
+                    else:
+                        ET.SubElement(control, field).text = "_USE_EXT_OSC_=0"
+                    tree.write(project, encoding="utf-8", xml_declaration=True)
+                    check_run(self, command, self.work, success=False)
+                    self.assertEqual(original, [p.read_bytes() for p in files])
+                # File-level compiler options must not override the target.
+                tree = deepcopy(original_tree)
+                file_node = tree.find(".//File")
+                option = ET.SubElement(file_node, "FileOption")
+                arm = ET.SubElement(option, "FileArmAds")
+                scope = ET.SubElement(arm, language)
+                control = ET.SubElement(scope, "VariousControls")
+                ET.SubElement(control, "Define").text = "_USE_EXT_OSC_=0"
+                tree.write(project, encoding="utf-8", xml_declaration=True)
+                check_run(self, command, self.work, success=False)
+                self.assertEqual(original, [p.read_bytes() for p in files])
+                for macro in ("HSE_VALUE=16000000", "LSE_VALUE=32768", "CORE_MHZ=120",
+                              "STACK_SIZE=0x800", "HEAP_SIZE=0x1000"):
+                    tree = deepcopy(original_tree)
+                    node = tree.find(f".//{language}/VariousControls/Define")
+                    if macro in node.text.split(","):
+                        node.text = ",".join(item for item in node.text.split(",") if item != macro)
+                        tree.write(project, encoding="utf-8", xml_declaration=True)
+                        check_run(self, command, self.work, success=False)
+                        self.assertEqual(original, [p.read_bytes() for p in files])
+            # Positive refresh uses the actual native generated XML, not an empty template.
             header.write_text(original_header, encoding="utf-8")
             original_tree.write(project, encoding="utf-8", xml_declaration=True)
             check_run(self, command, self.work)

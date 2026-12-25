@@ -9,9 +9,11 @@ comment 'CVM0146 (Cortex-M4)'
 define_bool CONFIG_CORE_CM4 y
 define_bool CONFIG_CPU_CVM0146 y
 
-bool "Use HSE" CONFIG_WITH_HSE
-bool "Use LSE" CONFIG_WITH_LSE
-
-int "high speed external clk freq?" CONFIG_HSE_VALUE 16000000
-int "low speed external clk freq?" CONFIG_LSE_VALUE 32768
-int "core clk freq(unit: MHz)" CONFIG_CORE_MHZ 120
+# Production profile: FIRC PLL, nominal 120 MHz; no external clock selection.
+comment 'Fixed FIRC PLL (120 MHz nominal)'
+define_bool CONFIG_WITH_HSE n
+define_bool CONFIG_WITH_LSE n
+# Retain the existing reference values and generated macro names.
+define_int CONFIG_HSE_VALUE 16000000
+define_int CONFIG_LSE_VALUE 32768
+define_int CONFIG_CORE_MHZ 120

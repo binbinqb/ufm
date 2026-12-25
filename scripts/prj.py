@@ -13,7 +13,7 @@ from iar import cmd_list as iar_cmd_list
 from uv5 import cmd_list as uv5_cmd_list
 from src import cmd_list as src_cmd_list
 from platform_config import (check_platform, check_header_platform, check_keil_target,
-                             read_config, read_header)
+                             read_config, read_header, check_clock_config, check_header_clock)
 
 top_dir = os.getcwd()
 
@@ -32,7 +32,9 @@ def do_cfg(fname):
 	path_dst = os.path.join(top_dir, ".config")
 	path_env = os.path.join(top_dir, "make.env")
 	path_src = bio.file_search_by_name_recursive(fname, root_dir)
-	check_platform(*read_config(path_src))
+	settings, duplicates = read_config(path_src)
+	check_platform(settings, duplicates)
+	check_clock_config(settings, duplicates)
 	# A new preset needs a new header, even if xconfig is cancelled.
 	header = os.path.join(top_dir, "autoconfig.h")
 	if os.path.isfile(header):
@@ -68,7 +70,9 @@ def save_config(fname):
 	preset = Path(path).resolve()
 	if not preset.is_relative_to(Path("configs").resolve()) or not preset.is_file():
 		raise ValueError("Expected an existing preset under configs/")
-	check_platform(*read_config(preset))
+	settings, duplicates = read_config(preset)
+	check_platform(settings, duplicates)
+	check_clock_config(settings, duplicates)
 	shutil.copyfile(fname, preset)
 
 
@@ -107,11 +111,13 @@ def check_config(fname):
 	queue_sizes = ("CONFIG_CANIF_RX_QUEUE_SIZE", "CONFIG_CANIF_TX_QUEUE_SIZE")
 	settings, duplicate = read_config(fname)
 	task = check_platform(settings, duplicate)
+	check_clock_config(settings, duplicate)
 	read_make_env()
 	enabled = {key for key, value in settings.items() if value.rstrip() in ("y", "1")}
 
 	header_values, header_duplicates = read_header("autoconfig.h")
 	check_header_platform(header_values, header_duplicates, task)
+	check_header_clock(header_values, header_duplicates, settings)
 	defined = {key for key, value in header_values.items() if value == "1"}
 
 	module_prefixes = ("CONFIG_CPU_", "CONFIG_TASK_", "CONFIG_DRIVER_", "CONFIG_LIB_")
