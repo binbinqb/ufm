@@ -1,5 +1,7 @@
 # 目录、构建、生成与交付
 
+> 当前目标入口以 [UFM 单平台构建与历史平台归档](UFM单平台构建与历史平台归档.md) 为准：CVM0146 / Keil UV5 / ARM Compiler 6。本文以下内容保留原构建与历史迁移说明；旧平台与 IAR 目标流程不再属于当前受支持入口。验收见 [S0—S2 单平台专项](../07-评审与验证/平台收缩验收/S0-S2-CVM0146单平台验收.md)。
+
 ## 现有入口
 
 [根 Makefile](../../Makefile) 读取当前 .config、make.env、[源码清单](../../src/Makefile) 和 [模板选择](../../templates/Makefile)。[配置脚本](../../scripts/prj.py) 在 configs 下按文件名查找预设。[主菜单](../../src/Kconfig) 使用仓库自己的 tkconfig。不能假设 Linux Kconfig 的所有语法都可用。
