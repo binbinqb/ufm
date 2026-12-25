@@ -11,6 +11,7 @@
 #ifndef UFM_BODY_APP_H
 #define UFM_BODY_APP_H
 #include "rte_types.h"
+#include "ulp/config.h"
 
 typedef struct {
     rte_lamp_request_t lamp[3]; /**< Arbitrated modes, not observed pad levels. */
@@ -38,6 +39,10 @@ typedef struct {
 void body_app_init(void);
 /** @brief Debounce keys, arbitrate requests and update current-phase targets. */
 const body_state_t *body_app_step(uint32_t now_ms);
+#if CONFIG_CAN_MANAGED == 1
+/** @brief Revalidate affected remote groups in the same owned state; never rescan keys or advance phases. */
+const body_state_t *body_app_finalize_remote(unsigned groups);
+#endif
 /** @brief Publish this sample's confirmed edges once, in S2/S3/S4 order. */
 void body_events_publish(uint32_t now_ms);
 #endif

@@ -28,8 +28,12 @@ void body_demo_init(void)
     app_signal_init();
     comm_reset();
     connected = false;
+#if CONFIG_CAN_MANAGED == 1
+    connected = comm_init();
+#else
     if (evb_can_init(3U) == 0)
         connected = comm_init();
+#endif
     last_ms = time_now_ms();
 }
 
@@ -44,6 +48,22 @@ void body_demo_run(uint32_t now_ms)
 
     /* RX -> decision -> physical write -> publish -> TX. Zero-tick passes
      * still drain both queues and preserve observed link/permission gaps. */
+#if CONFIG_CAN_MANAGED == 1
+    const body_state_t *state = NULL;
+    if (elapsed_ms != 0U) {
+        board_io_sample(now_ms);
+        state = body_app_step(now_ms);
+    }
+    unsigned groups = comm_finalize(now_ms);
+    if (groups != 0U)
+        state = body_app_finalize_remote(groups);
+    if (state != NULL) {
+        board_io_apply(state->level, state->duty, now_ms);
+        if (elapsed_ms != 0U)
+            body_events_publish(now_ms);
+        demo_publish(state, board_io_state(), now_ms);
+    }
+#else
     if (elapsed_ms != 0U) {
         const body_state_t *state;
         board_io_sample(now_ms);
@@ -52,6 +72,7 @@ void body_demo_run(uint32_t now_ms)
         body_events_publish(now_ms);
         demo_publish(state, board_io_state(), now_ms);
     }
+#endif
     if (connected)
         comm_tx_run(elapsed_ms);
 }

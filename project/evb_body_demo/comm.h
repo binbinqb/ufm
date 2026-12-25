@@ -13,6 +13,7 @@
 #define EVB_BODY_DEMO_COMM_H
 
 #include "rte_types.h"
+#include "ulp/config.h"
 
 /** @brief Clear startup state before the board initializes CAN; not a runtime restart. */
 void comm_reset(void);
@@ -29,6 +30,12 @@ bool comm_init(void);
  * @param[in] elapsed_ms Time since the previous call; zero still observes and dispatches.
  */
 void comm_rx_run(uint32_t now_ms, uint32_t elapsed_ms);
+#if CONFIG_CAN_MANAGED == 1
+#define COMM_LAMP_GROUP (1U << 0) /**< @brief Lamp targets must be revalidated after a gate change. */
+#define COMM_RGB_GROUP  (1U << 1) /**< @brief RGB targets and shared authority need revalidation. */
+/** @brief Apply final demand before event/TX; return groups invalidated this pass. */
+unsigned comm_finalize(uint32_t now_ms);
+#endif
 
 /**
  * @brief Enqueue periodic TX, service CanIf and retain newly observed port faults.

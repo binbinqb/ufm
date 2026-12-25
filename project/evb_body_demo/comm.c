@@ -24,20 +24,32 @@
  *   Next RX step -> disable node -> arm fence on recovery -> enable node
  * CAN1 also latches permit_gap; CAN0 does not revoke CAN1 (RGB) authority.
  * Fault observed only during TX is retained even if the next RX poll is healthy.
+ * Managed preset: RX -> CanSM prepare -> business gate -> DBC -> dispatch;
+ * APP decision -> comm_finalize -> CanSM finalize -> business gate -> output/publish.
+ * CanSM owns lifecycle, ComM owns requests, this adapter owns DBC eligibility.
  */
 
 #include "comm.h"
 #include "app_signals.h"
 #include "canif.h"
 #include "dbc_bindings.h"
+#if CONFIG_CAN_MANAGED == 1
+#include "ulp/com_m.h"
+#include "ulp/can_sm.h"
+#endif
 
 enum { PORT_COUNT = 2 };
 
 static void receive(unsigned channel, const can_msg_t *msg, uint32_t received_ms);
 
 static canif_channel_t ports[PORT_COUNT] = {
+#if CONFIG_CAN_MANAGED == 1
+    {.bus = &can0, .channel = 0, .owner = CANIF_MANAGED},
+    {.bus = &can1, .channel = 1, .owner = CANIF_MANAGED},
+#else
     {.bus = &can0, .channel = 0},
     {.bus = &can1, .channel = 1},
+#endif
 };
 
 static canif_rx_fence_t fences[PORT_COUNT];
@@ -48,7 +60,22 @@ static const canif_route_t routes[PORT_COUNT] = {
      .receive = receive, .rx_fence = &fences[1]},
 };
 
+#if CONFIG_CAN_MANAGED == 1
+/* One static product table per module, identical channel/bus set.
+ * 100 ms is an A1 Host transaction limit, not a measured EVB stop time. */
+static const com_m_cfg_t requests[PORT_COUNT] = {
+    {.channel = 0, .bus = &can0}, {.channel = 1, .bus = &can1},
+};
+static const can_sm_cfg_t lifecycle[PORT_COUNT] = {
+    {.channel = 0, .bus = &can0, .can_cfg = CAN_CFG_DEF, .stop_budget_ms = 100U},
+    {.channel = 1, .bus = &can1, .can_cfg = CAN_CFG_DEF, .stop_budget_ms = 100U},
+};
+static com_m_port_t users[PORT_COUNT];
+static can_sm_port_t channels[PORT_COUNT];
+static unsigned off_groups;
+#else
 static uint32_t observed_generation[PORT_COUNT];
+#endif
 static bool port_gap[PORT_COUNT];
 static uint32_t rx_now_ms;
 static bool ready;
@@ -63,8 +90,13 @@ void comm_reset(void)
     lamp_seen = false;
     rgb_seen = false;
     rx_now_ms = 0;
+#if CONFIG_CAN_MANAGED == 1
+    off_groups = 0U;
+#endif
     for (unsigned i = 0; i < PORT_COUNT; ++i) {
+#if CONFIG_CAN_MANAGED != 1
         observed_generation[i] = 0;
+#endif
         port_gap[i] = false;
     }
 }
@@ -74,12 +106,23 @@ rte_port_state_t comm_port_state(unsigned channel)
     if (!ready || channel >= PORT_COUNT)
         return RTE_PORT_STATE_UNREADY;
 
+#if CONFIG_CAN_MANAGED == 1
+    canif_managed_obs_t obs;
+    if (canif_managed_observe(channel, &obs) != 0 || !obs.observable)
+        return RTE_PORT_STATE_UNREADY;
+    if (!obs.status_known)
+        return RTE_PORT_STATE_STATUS_ERROR;
+    if (obs.state >= CAN_NODE_BUS_OFF)
+        return RTE_PORT_STATE_BUS_OFF;
+    return RTE_PORT_STATE_ONLINE;
+#else
     const canif_channel_t *port = &ports[channel];
     if (port->status_error)
         return RTE_PORT_STATE_STATUS_ERROR;
     if (port->bus_off)
         return RTE_PORT_STATE_BUS_OFF;
     return RTE_PORT_STATE_ONLINE;
+#endif
 }
 
 static DbcComm_TxResult send_frame(DbcComm_CanNodeType node,
@@ -107,6 +150,75 @@ static void observe_permit(void)
         permit_gap = true;
 }
 
+#if CONFIG_CAN_MANAGED == 1
+static bool business_open(unsigned channel)
+{
+    com_m_view_t request;
+    can_sm_view_t actual;
+    if (com_m_get(channel, &request) != 0 || can_sm_get(channel, &actual) != 0)
+        return false;
+    if (!request.requested || !request.allowed)
+        return false;
+    return actual.epoch_valid && actual.gate == CANIF_GATE_FULL;
+}
+
+static void managed_invalidate(unsigned channel)
+{
+    DbcComm_CanNodeType node = (DbcComm_CanNodeType)channel;
+    if (dbc_bind_rx_enabled(node)) {
+        dbc_bind_enable_rx(node, false);
+        off_groups |= COMM_LAMP_GROUP;
+        if (channel == 1) {
+            off_groups |= COMM_RGB_GROUP;
+            permit_gap = true;
+        }
+    }
+    dbc_bind_enable_tx(node, false);
+}
+
+static void managed_sync(unsigned channel)
+{
+    DbcComm_CanNodeType node = (DbcComm_CanNodeType)channel;
+    if (!business_open(channel)) {
+        managed_invalidate(channel);
+        return;
+    }
+    if (port_gap[channel]) {
+        dbc_bind_enable_rx(node, false);
+        port_gap[channel] = false;
+    }
+    if (!dbc_bind_rx_enabled(node)) {
+        if (!canif_rx_fence_arm(channel, &fences[channel]))
+            return;
+        dbc_bind_enable_rx(node, true);
+    }
+    dbc_bind_enable_tx(node, true);
+}
+
+static void managed_prepare(uint32_t now_ms)
+{
+    for (unsigned i = 0; i < PORT_COUNT; ++i) {
+        com_m_view_t request;
+        if (com_m_get(i, &request) == 0)
+            (void)can_sm_prepare(i, now_ms, request.requested, request.allowed);
+        managed_sync(i);
+    }
+}
+
+unsigned comm_finalize(uint32_t now_ms)
+{
+    for (unsigned i = 0; i < PORT_COUNT; ++i) {
+        com_m_view_t request;
+        if (ready && com_m_get(i, &request) == 0) {
+            (void)can_sm_finalize(i, now_ms, request.requested, request.allowed, false);
+            managed_sync(i);
+        }
+    }
+    unsigned groups = off_groups;
+    off_groups = 0U;
+    return groups;
+}
+#else
 static void observe_ports(void)
 {
     for (unsigned i = 0; i < PORT_COUNT; ++i) {
@@ -141,12 +253,32 @@ static void refresh_rx(unsigned channel)
     if (canif_rx_fence_arm(channel, &fences[channel]))
         dbc_bind_enable_rx(node, true);
 }
+#endif
 
 bool comm_init(void)
 {
     if (!dbc_bind_init(send_frame, NULL))
         return false;
 
+#if CONFIG_CAN_MANAGED == 1
+    /* All managed ports bind statically; no CAN hardware is touched by initialization. */
+    for (unsigned i = 0; i < PORT_COUNT; ++i) {
+        DbcComm_CanNodeType node = (DbcComm_CanNodeType)i;
+        dbc_bind_enable_rx(node, false);
+        dbc_bind_enable_tx(node, false);
+        if (requests[i].channel != lifecycle[i].channel || requests[i].bus != lifecycle[i].bus)
+            return false;
+        if (ports[i].channel != lifecycle[i].channel || ports[i].bus != lifecycle[i].bus)
+            return false;
+    }
+    if (canif_bind_managed(ports, PORT_COUNT, routes, PORT_COUNT) != 0)
+        return false;
+    if (com_m_init(requests, users, PORT_COUNT) != 0)
+        return false;
+    if (can_sm_init(lifecycle, channels, PORT_COUNT) != 0)
+        return false;
+    ready = true;
+#else
     /* Bindings must be valid before irreversible CanIf registration. */
     if (canif_init(ports, PORT_COUNT, routes, PORT_COUNT) != 0)
         return false;
@@ -160,6 +292,7 @@ bool comm_init(void)
         refresh_rx(i);
         dbc_bind_enable_tx((DbcComm_CanNodeType)i, true);
     }
+#endif
     return true;
 }
 
@@ -207,9 +340,13 @@ void comm_rx_run(uint32_t now_ms, uint32_t elapsed_ms)
      */
     if (elapsed_ms > 0U)
         canif_status_run();
+#if CONFIG_CAN_MANAGED == 1
+    managed_prepare(now_ms);
+#else
     observe_ports();
     for (unsigned i = 0; i < PORT_COUNT; ++i)
         refresh_rx(i);
+#endif
     dbc_bind_rx_elapsed(elapsed_ms);
     observe_permit();
     canif_rx_run();
@@ -221,7 +358,9 @@ void comm_tx_run(uint32_t elapsed_ms)
         return;
     dbc_bind_tx_elapsed(elapsed_ms);
     canif_tx_run();
+#if CONFIG_CAN_MANAGED != 1
     observe_ports();
+#endif
 }
 
 void comm_enter_remote(void)
@@ -233,7 +372,11 @@ void comm_enter_remote(void)
     /* Fence both nodes so pre-transition frames cannot become remote inputs. */
     for (unsigned i = 0; i < PORT_COUNT; ++i) {
         port_gap[i] = true;
+#if CONFIG_CAN_MANAGED == 1
+        managed_sync(i);
+#else
         refresh_rx(i);
+#endif
     }
 }
 

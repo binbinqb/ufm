@@ -348,6 +348,61 @@ const body_state_t *body_app_step(uint32_t now_ms)
     return &state;
 }
 
+#if CONFIG_CAN_MANAGED == 1
+const body_state_t *body_app_finalize_remote(unsigned groups)
+{
+    if ((groups & COMM_RGB_GROUP) != 0U) {
+        /* CAN1 authority spans both groups; permission reacquisition needs new commands. */
+        (void)comm_take_permit_gap();
+        permitted = false;
+        wait_lamp = true;
+        wait_rgb = true;
+        if (!app_signal_read_authority_permit(&state.authority, NULL))
+            state.authority = RTE_AUTHORITY_UNKNOWN;
+        groups |= COMM_LAMP_GROUP;
+    }
+    lamp_cmd_t lamp;
+    rgb_cmd_t rgb;
+    read_commands(&lamp, &rgb);
+    if ((groups & COMM_LAMP_GROUP) != 0U) {
+        state.lamp_quality = command_quality(comm_lamp_seen(), lamp.stamp.valid);
+        /* A CAN1 authority cut can leave a fresh CAN0 command: its policy
+         * validity does not change merely because the output is inhibited. */
+        if (lamp.stamp.valid && lamp.on > lamp.period) {
+            for (unsigned i = 0; i < CHANNELS; ++i) {
+                if (lamp.request[i] == RTE_LAMP_REQUEST_BLINK)
+                    state.lamp_quality = RTE_COMMAND_QUALITY_POLICY_INVALID;
+            }
+        }
+        state.tag_valid = lamp.stamp.valid;
+        state.tag = 0U;
+        if (state.tag_valid)
+            state.tag = (uint8_t)lamp.tag;
+        state.generation = (uint8_t)lamp.stamp.generation;
+        if (state.mode == RTE_SELECTED_MODE_REMOTE) {
+            state.lamp_source = RTE_CONTROL_SOURCE_SAFE_OFF;
+            for (unsigned i = 0; i < CHANNELS; ++i) {
+                state.lamp[i] = RTE_LAMP_REQUEST_OFF;
+                state.level[i] = false;
+            }
+            lamp_phase.active = false;
+        }
+    }
+    if ((groups & COMM_RGB_GROUP) != 0U) {
+        state.rgb_quality = command_quality(comm_rgb_seen(), rgb.stamp.valid);
+        if (rgb.stamp.valid && rgb.mode == RTE_RGB_MODE_BLINK && rgb.on > rgb.period)
+            state.rgb_quality = RTE_COMMAND_QUALITY_POLICY_INVALID;
+        if (state.mode == RTE_SELECTED_MODE_REMOTE) {
+            state.rgb_source = RTE_CONTROL_SOURCE_SAFE_OFF;
+            state.rgb_mode = RTE_RGB_MODE_OFF;
+            memset(state.duty, 0, sizeof(state.duty));
+            rgb_phase.active = false;
+        }
+    }
+    return &state;
+}
+#endif
+
 void body_events_publish(uint32_t now_ms)
 {
     for (unsigned i = 0; i < CHANNELS; ++i) {

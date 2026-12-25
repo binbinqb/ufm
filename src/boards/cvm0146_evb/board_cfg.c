@@ -17,6 +17,9 @@
 #include "ulp/can_trcv.h"
 #include "ulp/can_trcv_tja1042.h"
 #include "board_cfg.h"
+#if CONFIG_CAN_MANAGED == 1
+#include "ulp/can_sm.h"
+#endif
 
 #if CONFIG_DRIVER_GPIO != 1
 #error "CVM0146 EVB requires CONFIG_DRIVER_GPIO"
@@ -193,3 +196,55 @@ int evb_can_init(unsigned required_ports)
 		return -1;
 	return 0;
 }
+
+#if CONFIG_CAN_MANAGED == 1
+/* No approved cold-reset or old-mailbox isolation proof is available on this
+ * board yet. CHECK validates the physical identity without touching any GPIO,
+ * transceiver or controller; START must remain fail closed until A2. */
+can_sm_prepare_result_t can_sm_port_prepare(const can_sm_cfg_t *cfg, can_sm_prepare_action_t action)
+{
+	if (cfg == NULL)
+		return CAN_SM_PREPARE_FAILED;
+	const can_bus_t *actual = NULL;
+	switch (cfg->channel) {
+#if CONFIG_DRIVER_CAN0 == 1
+	case 0: actual = &can0; break;
+#endif
+#if CONFIG_DRIVER_CAN1 == 1
+	case 1: actual = &can1; break;
+#endif
+#if CONFIG_DRIVER_CAN2 == 1
+	case 2: actual = &can2; break;
+#endif
+#if CONFIG_DRIVER_CAN3 == 1
+	case 3: actual = &can3; break;
+#endif
+	default: return CAN_SM_PREPARE_FAILED;
+	}
+	if (actual != cfg->bus)
+		return CAN_SM_PREPARE_FAILED;
+	if (action == CAN_SM_PREPARE_CHECK)
+		return CAN_SM_PREPARE_CHECK_OK;
+	if (action == CAN_SM_PREPARE_START)
+		return CAN_SM_PREPARE_UNPROVEN;
+	return CAN_SM_PREPARE_FAILED;
+}
+
+can_sm_enable_result_t can_sm_port_enable(const can_sm_cfg_t *cfg)
+{
+	(void)cfg;
+	/* No successful preparation exists on the real EVB in A1. */
+	return CAN_SM_ENABLE_FAILED;
+}
+
+can_sm_quiesce_result_t can_sm_port_quiesce(const can_sm_cfg_t *cfg,
+	can_sm_quiesce_action_t action, const can_sm_stop_guard_t *guard)
+{
+	(void)cfg;
+	(void)guard;
+	if (action == CAN_SM_QUIESCE_PREPARE)
+		return CAN_SM_QUIESCE_UNSUPPORTED;
+	/* No actual stop or preparation has begun. Never assert restoration. */
+	return CAN_SM_QUIESCE_UNKNOWN;
+}
+#endif

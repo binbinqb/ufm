@@ -16,6 +16,7 @@ endif
 ifeq ($(CONFIG_CANIF),y)
 	inc-y += mid/canif/
 	obj-y += mid/canif/
+	obj-$(CONFIG_CAN_MANAGED) += mid/can_sm/ mid/com_m/
 	obj-$(CONFIG_DBC) += mid/dbc/
 	obj-$(CONFIG_ISOTP) += mid/isotp/
 	obj-$(CONFIG_UDS) += mid/uds/

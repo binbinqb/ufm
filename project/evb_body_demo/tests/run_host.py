@@ -25,17 +25,23 @@ def run(argv, cwd, log):
             "stdout": proc.stdout.decode("utf-8", "replace").strip()}
 
 
-def verify(root, group, requested_cases=None):
+def verify(root, group, requested_cases=None, managed=False):
     root = root.resolve()
     prod = root / "project/evb_body_demo"
     src = root / "src"
     gen = prod / "generated"
     preset = root / "configs/evb_body_demo.config"
+    if managed:
+        preset = root / "configs/evb_body_demo_managed.config"
     target_config = gen / "ulp/config.h"
     cases = ["authority", "timeouts", "bus0", "bus1", "gen0", "gen1", "tx0", "tx1",
              "txg0", "txg1", "io", "analog", "unready", "pwm_failure", "event_queue", "blink",
              "event_partial", "adc0_unready", "adc1_unready", "remote_fence",
              "pwm_pin0_fail", "pwm_pin1_fail", "pwm_pin2_fail", "txp0", "txp1", "zero_poll"]
+    if managed:
+        cases = ["identity", "owners", "cold", "enable", "open-race", "passive",
+                 "late-release", "late-disallow", "late-policy", "local", "generation", "late-event", "zero-gap", "stop-overflow", "abort",
+                 "abort-fail", "commit-rx", "commit-wake", "prepare-rx", "committed", "committed-status"]
     if requested_cases:
         assert all(case in cases for case in requested_cases), requested_cases
         cases = requested_cases
@@ -49,7 +55,7 @@ def verify(root, group, requested_cases=None):
         "uint32_t time_now_ms(void);\n"
         "void sys_init(void);\nvoid sys_update(void);\nvoid sys_feed(void);\n#endif\n",
         encoding="ascii")
-    if target_config.is_file():
+    if target_config.is_file() and not managed:
         cfg = target_config.read_text(encoding="utf-8-sig")
         (shim / "config.h").write_text(cfg, encoding="utf-8")
         result["config_source"] = str(target_config)
@@ -57,6 +63,8 @@ def verify(root, group, requested_cases=None):
         cfg = preset.read_text(encoding="utf-8-sig")
         names = ["CONFIG_CPU_CVM0146", "CONFIG_DRIVER_PWM2", "CONFIG_CANIF_RX_QUEUE_SIZE",
                  "CONFIG_CANIF_TX_QUEUE_SIZE"]
+        if managed:
+            names.append("CONFIG_CAN_MANAGED")
         selected = {}
         for name in names:
             val = re.search(rf"^{name}=(y|[0-9]+)$", cfg, re.M)
@@ -76,7 +84,16 @@ def verify(root, group, requested_cases=None):
     codes += [src / "mid/dbc" / f for f in ("dbc_comm.c", "dbc_rx.c", "dbc_tx.c")]
     codes += sorted(gen.rglob("*.c"))
     harness = HERE / "test_demo.c"
-    inputs = {str(f): sha(f) for f in [*codes, harness, preset]}
+    supporting = []
+    wrappers = ["-Wl,--wrap=app_signal_write_button_event_action"]
+    if managed:
+        harness = prod / "tests/test_managed.c"
+        supporting = [prod / "tests/test_demo.c", src / "include/ulp/can_sm.h",
+                      src / "include/ulp/com_m.h", src / "include/ulp/canif_managed.h"]
+        codes += [src / "mid/can_sm/can_sm.c", src / "mid/com_m/com_m.c"]
+        wrappers += ["-Wl,--wrap=body_app_step", "-Wl,--wrap=board_io_apply",
+                     "-Wl,--wrap=demo_publish", "-Wl,--wrap=body_events_publish"]
+    inputs = {str(f): sha(f) for f in [*codes, harness, preset, *supporting]}
     result["source_sha256"] = inputs
     gcc = shutil.which("gcc")
     if gcc is None:
@@ -90,7 +107,7 @@ def verify(root, group, requested_cases=None):
         build_main = run([*common, "-Dmain=body_demo_firmware_main", "-c", codes[0],
                           "-o", folder / "firmware_main.o"], folder, folder / "main-build.log")
         build = run([*common, "-Wno-pointer-to-int-cast", *codes[1:], harness,
-                     folder / "firmware_main.o", "-Wl,--wrap=app_signal_write_button_event_action", "-o", exe],
+                     folder / "firmware_main.o", *wrappers, "-o", exe],
                     folder, folder / "build.log") if build_main["rc"] == 0 else None
         rows = {}
         if build and build["rc"] == 0:
@@ -117,6 +134,7 @@ def main():
     parser.add_argument("--root", type=Path, default=HERE.parents[2])
     parser.add_argument("--output", type=Path, help="new directory for retained logs and executables")
     parser.add_argument("--case", action="append", help="restrict the run to named scenarios")
+    parser.add_argument("--managed", action="store_true", help="run A1 managed Demo cases")
     args = parser.parse_args()
     if args.output is not None:
         args.output.mkdir(parents=True, exist_ok=False)
@@ -124,7 +142,7 @@ def main():
     else:
         workspace = tempfile.TemporaryDirectory(prefix="ufm-body-demo-host-")
     with workspace as folder:
-        verify(args.root, Path(folder), args.case)
+        verify(args.root, Path(folder), args.case, args.managed)
 
 
 if __name__ == "__main__":

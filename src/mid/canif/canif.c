@@ -492,6 +492,18 @@ static void observe_busy(canif_channel_t *port, bool busy)
 }
 
 #if CONFIG_CAN_MANAGED == 1
+unsigned canif_managed_count(void)
+{
+	if (binding_failed)
+		return 0U;
+	unsigned count = 0U;
+	for (unsigned i = 0; i < port_count; ++i) {
+		if (ports[i].owner == CANIF_MANAGED)
+			++count;
+	}
+	return count;
+}
+
 static canif_channel_t *managed_port(unsigned channel)
 {
 	canif_channel_t *port = find_port(NULL, channel);

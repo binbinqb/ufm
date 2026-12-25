@@ -60,6 +60,9 @@ typedef struct {
 	bool rx_loss;                     /**< @brief Either source reported loss. */
 } canif_managed_obs_t;
 
+/** @brief Number of bound managed identities; zero before binding or after failed mixed rollback. */
+unsigned canif_managed_count(void);
+
 /** @brief Enable controller status sampling after configuration; disable only when detached and closed. */
 int canif_managed_set_observable(unsigned channel, bool configured);
 /** @brief Sample the configured port and install its RX callback, leaving ingress closed. */
