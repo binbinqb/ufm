@@ -4,126 +4,14 @@
 # Written by miaofng@2010
 #
 
-choice 'cpu core select'	" \
-	stm8             CONFIG_CORE_STM8 \
-	cortex-m0/m0+    CONFIG_CORE_CM0 \
-	cortex-m3        CONFIG_CORE_CM3 \
-	cortex-m4        CONFIG_CORE_CM4 \
-" cortex-m3
-
-if [ "$CONFIG_CORE_STM8" = "y"]; then
-	choice 'stm8 cpu family select'	" \
-		stm8l	     CONFIG_CPU_STM8L \
-	" stm8l
-fi
-
-if [ "$CONFIG_CORE_CM0" = "y"]; then
-	choice 'cm0 cpu family select'	" \
-		stm32g0xx    CONFIG_CPU_STM32G0XX \
-		n32g032x     CONFIG_CPU_N32G032X \
-		hc32f030     CONFIG_CPU_HC32F030 \
-		hc32l13x     CONFIG_CPU_HC32L13X \
-		ch579        CONFIG_CPU_CH579 \
-	" hc32l13x
-fi
-
-if [ "$CONFIG_CORE_CM3" = "y"]; then
-	choice 'cm3 cpu family select'	" \
-		stm32f10x    CONFIG_CPU_STM32F10X \
-		ch32f20x     CONFIG_CPU_CH32F20X \
-	" ch32f20x
-fi
-
-if [ "$CONFIG_CORE_CM4" = "y"]; then
-	choice 'cm4 cpu family select'	" \
-		stm32l4xx    CONFIG_CPU_STM32L4XX \
-		hc32f460     CONFIG_CPU_HC32F460 \
-		cvm0146      CONFIG_CPU_CVM0146 \
-		cm32m10x     CONFIG_CPU_CM32M10X \
-	" cm32m10x
-fi
-
-bool "With lib-StdPeriph" CONFIG_USE_STDPERIPH
-bool "With lib-HAL" CONFIG_USE_HAL_DRIVER
-bool "With lib-LL" CONFIG_USE_FULL_LL_DRIVER
+# CVM0146 is the only active target. Historical CPU sources are retained.
+comment 'CVM0146 (Cortex-M4)'
+define_bool CONFIG_CORE_CM4 y
+define_bool CONFIG_CPU_CVM0146 y
 
 bool "Use HSE" CONFIG_WITH_HSE
 bool "Use LSE" CONFIG_WITH_LSE
 
-int "high speed external clk freq?" CONFIG_HSE_VALUE 12000000
+int "high speed external clk freq?" CONFIG_HSE_VALUE 16000000
 int "low speed external clk freq?" CONFIG_LSE_VALUE 32768
-int "core clk freq(unit: MHz)" CONFIG_CORE_MHZ 48
-
-if [ "$CONFIG_CORE_STM8" = "y"]; then
-	if [ "$CONFIG_CPU_STM8L" = "y"]; then
-		mainmenu_option next_comment
-			comment 'CPU CONFIG - STM8L'
-			source src/cpu/stm8l/Kconfig
-		endmenu
-	fi
-fi
-
-if [ "$CONFIG_CORE_CM0" = "y"]; then
-	if [ "$CONFIG_CPU_STM32G0XX" = "y"]; then
-		mainmenu_option next_comment
-			comment 'CPU CONFIG - STM32G0XX'
-			source src/cpu/stm32g0xx/Kconfig
-		endmenu
-	fi
-	if [ "$CONFIG_CPU_HC32F030" = "y"]; then
-		mainmenu_option next_comment
-			comment 'CPU CONFIG - HC32F030'
-			source src/cpu/hc32f030/Kconfig
-		endmenu
-	fi
-	if [ "$CONFIG_CPU_HC32L13X" = "y"]; then
-		mainmenu_option next_comment
-			comment 'CPU CONFIG - HC32L13X'
-			source src/cpu/hc32l13x/Kconfig
-		endmenu
-	fi
-	if [ "$CONFIG_CPU_CH579" = "y"]; then
-		mainmenu_option next_comment
-			comment 'CPU CONFIG - CH579'
-			source src/cpu/ch579/Kconfig
-		endmenu
-	fi
-fi
-
-if [ "$CONFIG_CORE_CM3" = "y"]; then
-	if [ "$CONFIG_CPU_STM32F10X" = "y"]; then
-		mainmenu_option next_comment
-			comment 'CPU CONFIG - STM32F10X'
-			source src/cpu/stm32f10x/Kconfig
-		endmenu
-	fi
-	if [ "$CONFIG_CPU_CH32F20X" = "y"]; then
-		mainmenu_option next_comment
-			comment 'CPU CONFIG - CH32F20X'
-			source src/cpu/ch32f20x/Kconfig
-		endmenu
-	fi
-fi
-
-if [ "$CONFIG_CORE_CM4" = "y"]; then
-	if [ "$CONFIG_CPU_STM32L4XX" = "y"]; then
-		mainmenu_option next_comment
-			comment 'CPU CONFIG - STM32L4XX'
-			source src/cpu/stm32l4xx/Kconfig
-		endmenu
-	fi
-
-	if [ "$CONFIG_CPU_HC32F460" = "y"]; then
-		mainmenu_option next_comment
-			comment 'CPU CONFIG - HC32F460'
-			source src/cpu/hc32f460/Kconfig
-		endmenu
-	fi
-
-	if [ "$CONFIG_CPU_CM32M10X" = "y"]; then
-		mainmenu_option next_comment
-			comment 'CPU CONFIG - CM32M10X'
-			source src/cpu/cm32m10x/Kconfig
-		endmenu
-	fi
-fi
+int "core clk freq(unit: MHz)" CONFIG_CORE_MHZ 120

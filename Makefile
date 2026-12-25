@@ -1,4 +1,4 @@
-TOP_DIR ?= $(shell pwd)
+TOP_DIR ?= $(CURDIR)
 TARGET ?= PRJ
 AUTOCONFIG_FILE ?= ""
 AUTOCONFIG_HEAD_FILE = $(TOP_DIR)/autoconfig.h
@@ -18,11 +18,61 @@ TMPL_DIR = $(TOP_DIR)/templates
 
 all:prj
 
+# Internal project-generation targets are used by recursive Make only.
+ifeq ($(MAKELEVEL),0)
+  ifneq ($(filter prj_add prj_copy prj_clr prj_cfg prj_cfg_iar prj_cfg_uv5 prj_inc cfg_stack,$(MAKECMDGOALS)),)
+    $(error Internal project target; use make prj or make export)
+  endif
+endif
+
+# Check paths before any optional include and again before generation.
+ifneq ($(abspath $(TOP_DIR)),$(abspath $(CURDIR)))
+  $(error TOP_DIR must be the current project directory)
+endif
+ifneq ($(abspath $(AUTOCONFIG_MAKE_FILE)),$(abspath .config))
+  $(error AUTOCONFIG_MAKE_FILE must be .config)
+endif
+ifneq ($(abspath $(AUTOCONFIG_HEAD_FILE)),$(abspath autoconfig.h))
+  $(error AUTOCONFIG_HEAD_FILE must be autoconfig.h)
+endif
+ifneq ($(abspath $(ENV_FILE)),$(abspath make.env))
+  $(error ENV_FILE must be make.env)
+endif
+
 #create project file according to the result of 'make xconfig'
 -include $(AUTOCONFIG_MAKE_FILE)
 -include $(ENV_FILE)
 -include $(M)Makefile
 -include $(TMPL_DIR)/Makefile
+
+# The validated configuration and the Make inputs must be the same files.
+ifneq ($(abspath $(TOP_DIR)),$(abspath $(CURDIR)))
+  $(error TOP_DIR must be the current project directory)
+endif
+ifneq ($(abspath $(AUTOCONFIG_MAKE_FILE)),$(abspath .config))
+  $(error AUTOCONFIG_MAKE_FILE must be .config)
+endif
+ifneq ($(abspath $(AUTOCONFIG_HEAD_FILE)),$(abspath autoconfig.h))
+  $(error AUTOCONFIG_HEAD_FILE must be autoconfig.h)
+endif
+ifneq ($(abspath $(ENV_FILE)),$(abspath make.env))
+  $(error ENV_FILE must be make.env)
+endif
+
+ifeq ($(MAKELEVEL),0)
+  ifneq ($(M),src/)
+    $(error M is an internal recursive project parameter)
+  endif
+  ifneq ($(TARGET),PRJ)
+    $(error TARGET is an internal recursive project parameter)
+  endif
+endif
+
+platform_symbols := $(filter-out CONFIG_FILE,$(filter CONFIG_%,$(.VARIABLES)))
+external_symbols := $(foreach symbol,$(platform_symbols),$(if $(filter command environment override,$(origin $(symbol))),$(symbol)))
+ifneq ($(strip $(external_symbols)),)
+  $(error Unsupported external build configuration: $(external_symbols))
+endif
 
 ifeq ($(CONFIG_IAR),y)
 	TOOLCHAIN = iar
@@ -47,6 +97,27 @@ endif
 
 ifeq ($(TARGET),SRC)
 	BLD_EWP = export-src
+endif
+
+ifneq ($(abspath $(BLD_DIR)),$(abspath build))
+  $(error BLD_DIR must be build)
+endif
+ifneq ($(abspath $(BLD_ICF)),$(abspath build/ulp8.icf))
+  $(error BLD_ICF must be build/ulp8.icf)
+endif
+ifneq ($(abspath $(TMPL_DIR)),$(abspath templates))
+  $(error TMPL_DIR must be templates)
+endif
+ifeq ($(TARGET),SRC)
+  ifneq ($(BLD_EWP),export-src)
+    $(error BLD_EWP must be export-src)
+  endif
+else
+  ifeq ($(CONFIG_UV5),y)
+    ifneq ($(abspath $(BLD_EWP)),$(abspath build/project.uvprojx))
+      $(error BLD_EWP must be build/project.uvprojx)
+    endif
+  endif
 endif
 
 .NOTPARALLEL:
@@ -173,24 +244,30 @@ xconfig: $(PARSER) config_help
 	@$(TKSCRIPTS_DIR)/$(PARSER) src/Kconfig > main.tk
 	@cat $(TKSCRIPTS_DIR)/header.tk main.tk $(TKSCRIPTS_DIR)/tail.tk > lconfig.tk
 	@chmod a+x lconfig.tk
-	@if test -r "/usr/bin/wish84.exe"; then /usr/bin/wish84.exe -f lconfig.tk; \
+	@rm -f .config.saved
+	@printf '%s\n' 'source -encoding utf-8 lconfig.tk' > .lconfig-launch.tk
+	@if test -r "/usr/bin/wish84.exe"; then /usr/bin/wish84.exe -f .lconfig-launch.tk; \
 	else \
-	  wish -f lconfig.tk; \
-	fi
-	@if [ -e autoconfig.h ]; then \
+	  wish -f .lconfig-launch.tk; \
+	fi || { rm -f .config.saved .lconfig-launch.tk; exit 1; }
+	@rm -f .lconfig-launch.tk
+	@if [ -f .config.saved ]; then \
+		rm -f .config.saved; \
+		$(PRJ_TOOL) check .config || exit 1; \
+		$(MAKE) cfg_stack || exit 1; \
+		$(PRJ_TOOL) save-config .config || exit 1; \
 		unix2dos autoconfig.h; \
 		echo "autoconfig.h is ready!"; \
-		$(MAKE) cfg_stack; \
-		echo "saving '.config' back to '$(AUTOCONFIG_FILE)'";	\
-		cp .config $(AUTOCONFIG_FILE);	\
 	fi
 
+
 $(PARSER):
-	@make -s -C $(TKSCRIPTS_DIR) $@
+	@$(MAKE) -s -C $(TKSCRIPTS_DIR) $@
 
 xconfig_clean:
-	@make -s -C $(TKSCRIPTS_DIR) clean
+	@$(MAKE) -s -C $(TKSCRIPTS_DIR) clean
 	@rm -rf .tmp main.tk lconfig.tk
+	@rm -f .lconfig-launch.tk .config.saved
 
 detect_config:
 	@test -f "$(AUTOCONFIG_MAKE_FILE)" || exit 1
@@ -204,6 +281,9 @@ detect_config:
 		exit 1; \
 	fi
 	@$(PRJ_TOOL) check .config
+	@test "$(abspath $(PRJ_DIR))" = "$(abspath $(CURDIR)/templates/cvm0146-uv5)" || { echo "Expected CVM0146 UV5 template"; exit 1; }
+	@test "$(TOOLCHAIN)" = uv5 || { echo "Expected UV5 toolchain"; exit 1; }
+	@$(PRJ_TOOL) check-target $(PRJ_DIR)/Project.uvprojx
 ifeq ($(PRJ_DIR),)
 	@echo "Error: PRJ_DIR not been set!!!pls check templates/xxx ..."
 	exit 1;

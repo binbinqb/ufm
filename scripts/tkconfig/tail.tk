@@ -46,7 +46,7 @@ button .f0.right.load -anchor w -text "Load Configuration from File" \
     -command { load_configfile .load "Load Configuration from file" read_config_file
 }
 
-button .f0.right.store -anchor w -text "Store Configuration to File" \
+button .f0.right.store -anchor w -text "Store disabled: use Save and Exit" -state disabled \
     -command { load_configfile .load "Store Configuration to file" write_config_file }
 
 #

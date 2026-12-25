@@ -39,7 +39,7 @@ class BuildTest(unittest.TestCase):
         for product in ("a", "b"):
             folder = self.work / "configs" / product
             folder.mkdir(parents=True)
-            (folder / "dup.config").write_text("CONFIG_DEBUG=y\n")
+            (folder / "dup.config").write_text(PRESET, encoding="utf-8")
         for name in ("missing.config", "dup.config"):
             self.run_script("prj.py", "cfg", name, success=False)
             self.assertEqual(before, [p.read_bytes() for p in files])
@@ -71,7 +71,7 @@ class BuildTest(unittest.TestCase):
             (PRESET.replace("CONFIG_DBC=y", ""), "EVB RTE requires DBC"),
             (PRESET + "\nCONFIG_DBC_BENCH=y\n", "mutually exclusive"),
             (PRESET.replace("CONFIG_TASK_CVM0146_EVB=y", "CONFIG_TASK_TEST=y"),
-             "require the EVB product"),
+             "CONFIG_TASK_TEST"),
             (PRESET.replace("CONFIG_DRIVER_GPIO=y", ""), "requires CVM0146 and GPIO"),
             (PRESET + "\nCONFIG_CANIF_RX_QUEUE_SIZE=8\n", "Duplicate EVB configuration"),
         )
@@ -86,7 +86,7 @@ class BuildTest(unittest.TestCase):
             with self.subTest(key=key):
                 self.configure(PRESET.replace(f"{key}=y", f"{key}=1"))
                 error = self.run_script("prj.py", "check", ".config", success=False)
-                self.assertIn(f"Expected y or n for EVB build switch: {key}", error)
+                self.assertIn(key, error)
         for bad in ("0", "y "):
             with self.subTest(bad=bad):
                 self.configure(PRESET.replace("CONFIG_CANIF=y", f"CONFIG_CANIF={bad}"))
@@ -104,7 +104,7 @@ class BuildTest(unittest.TestCase):
                 self.assertIn(name + "=y", PRESET)
                 self.configure(PRESET.replace(name + "=y", name + "=1"))
                 error = self.run_script("prj.py", "check", ".config", success=False)
-                self.assertIn("Expected y or n for EVB build switch: " + name, error)
+                self.assertIn(name, error)
 
     def test_evb_rejects_malformed_optional_switches(self):
         for value in ("bad", "", "y ", "n ", " y", "0", "1"):
@@ -146,9 +146,11 @@ class BuildTest(unittest.TestCase):
         self.configure(data)
         self.run_script("prj.py", "check", ".config")
 
-    def test_legacy_non_evb_numeric_switch_is_unchanged(self):
-        self.configure("CONFIG_TASK_TEST=y\nCONFIG_LIB_SHELL=1\n")
-        self.run_script("prj.py", "check", ".config")
+    def test_legacy_task_does_not_bypass_admission(self):
+        self.configure(PRESET.replace("CONFIG_TASK_CVM0146_EVB=y", "CONFIG_TASK_TEST=y")
+                       .replace("CONFIG_LIB_SHELL=y", "CONFIG_LIB_SHELL=1"))
+        error = self.run_script("prj.py", "check", ".config", success=False)
+        self.assertIn("CONFIG_TASK_TEST", error)
 
     def test_evb_queue_values_match_header(self):
         current = "CONFIG_CANIF_RX_QUEUE_SIZE=32"
@@ -260,4 +262,4 @@ class BuildTest(unittest.TestCase):
             with self.subTest(other=other):
                 self.configure(cold.replace("CONFIG_TASK_EVB_BODY_DEMO=y", f"{other}=y"))
                 msg = self.run_script("prj.py", "check", ".config", success=False)
-                self.assertIn("COLD_PROBE", msg)
+                self.assertIn(other if other == "CONFIG_TASK_TEST" else "COLD_PROBE", msg)

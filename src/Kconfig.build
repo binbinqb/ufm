@@ -4,17 +4,15 @@
 # Written by miaofng@2010
 #
 
-choice 'toolchain'	" \
-	IAR	CONFIG_IAR \
-	UV5	CONFIG_UV5 \
-	GCC	CONFIG_GCC \
-" IAR
+# Only Keil MDK / ARM Compiler 6 is an active target toolchain.
+comment 'Keil MDK (ARM Compiler 6)'
+define_bool CONFIG_UV5 y
 
 choice 'target type'	" \
 	bin	CONFIG_TARGET_BIN \
 	hex	CONFIG_TARGET_HEX \
 	lib	CONFIG_TARGET_LIB \
-" bin
+" hex
 
 bool 'with assert check' CONFIG_DEBUG y
 hex "stack size(hex)" CONFIG_STACK_SIZE 800

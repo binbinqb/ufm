@@ -2,7 +2,11 @@
 from pathlib import Path
 import argparse
 import ntpath
+import sys
 import xml.etree.ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from platform_config import read_header, check_header_platform, check_keil_target
 
 
 def relative(path):
@@ -15,12 +19,12 @@ def relative(path):
 
 def refresh(build):
     product = Path(__file__).resolve().parent
-    header = (build / "ulp/config.h").read_bytes()
-    tasks = [line for line in header.splitlines()
-             if line.startswith(b"#define CONFIG_TASK_") and line.endswith(b" 1")]
-    if tasks != [b"#define CONFIG_TASK_EVB_BODY_DEMO 1"]:
-        raise ValueError("Expected EVB Body Demo generated configuration")
+    header_path = build / "ulp/config.h"
+    header = header_path.read_bytes()
+    values, duplicates = read_header(header_path)
+    check_header_platform(values, duplicates, "CONFIG_TASK_EVB_BODY_DEMO")
     tree = ET.parse(build / "project.uvprojx")
+    check_keil_target(tree)
     for item in tree.findall(".//FilePath"):
         item.text = relative(item.text)
         if not (product / item.text.replace("\\", "/")).is_file():

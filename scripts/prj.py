@@ -12,6 +12,8 @@ from lxml import etree
 from iar import cmd_list as iar_cmd_list
 from uv5 import cmd_list as uv5_cmd_list
 from src import cmd_list as src_cmd_list
+from platform_config import (check_platform, check_header_platform, check_keil_target,
+                             read_config, read_header)
 
 top_dir = os.getcwd()
 
@@ -30,6 +32,7 @@ def do_cfg(fname):
 	path_dst = os.path.join(top_dir, ".config")
 	path_env = os.path.join(top_dir, "make.env")
 	path_src = bio.file_search_by_name_recursive(fname, root_dir)
+	check_platform(*read_config(path_src))
 	# A new preset needs a new header, even if xconfig is cancelled.
 	header = os.path.join(top_dir, "autoconfig.h")
 	if os.path.isfile(header):
@@ -38,6 +41,40 @@ def do_cfg(fname):
 	with open(path_env, 'w') as file:
 		path = os.path.relpath(path_src, top_dir).replace("\\", "/")
 		file.write("AUTOCONFIG_FILE = %s\n" % path)
+
+def read_make_env():
+	path = Path("make.env")
+	if not path.exists():
+		return None
+	raw_lines = path.read_text(encoding="utf-8").splitlines()
+	if any(line.rstrip().endswith("\\") for line in raw_lines):
+		raise ValueError("make.env does not support line continuation")
+	lines = [line for line in raw_lines
+	         if line.strip() and not line.lstrip().startswith("#")]
+	if len(lines) != 1:
+		raise ValueError("make.env only supports AUTOCONFIG_FILE")
+	match = re.fullmatch(r"[ \t]*AUTOCONFIG_FILE[ \t]*=[ \t]*(.+)", lines[0])
+	if not match or any(ch in match.group(1) for ch in "$#\\"):
+		raise ValueError("make.env only supports AUTOCONFIG_FILE")
+	return match.group(1).strip()
+
+
+def save_config(fname):
+	# xconfig calls this only after an explicit successful Save.
+	check_config(fname)
+	path = read_make_env()
+	if not path:
+		return
+	preset = Path(path).resolve()
+	if not preset.is_relative_to(Path("configs").resolve()) or not preset.is_file():
+		raise ValueError("Expected an existing preset under configs/")
+	check_platform(*read_config(preset))
+	shutil.copyfile(fname, preset)
+
+
+def check_target(fname):
+	check_keil_target(etree.parse(fname))
+
 
 def read_build_switches():
 	# 只读开关名称，不执行 Kconfig 的条件。未选中的驱动也要校验。
@@ -68,54 +105,30 @@ def read_build_switches():
 def check_config(fname):
 	# Make 和 C 编译器必须选中同一组模块。
 	queue_sizes = ("CONFIG_CANIF_RX_QUEUE_SIZE", "CONFIG_CANIF_TX_QUEUE_SIZE")
-	settings = {}
-	duplicate = set()
-	enabled = set()
-	with open(fname, encoding="utf-8") as config:
-		for line in config:
-			name, sep, value = line.lstrip().rstrip("\n").partition("=")
-			if not sep or not name.startswith("CONFIG_"):
-				continue
-			# Make 忽略等号前的空白。值保留原样，避免把 "y " 当成 y。
-			name = name.rstrip()
-			if name in settings:
-				duplicate.add(name)
-			settings[name] = value
-			if value.rstrip() in ("y", "1"):
-				enabled.add(name)
+	settings, duplicate = read_config(fname)
+	task = check_platform(settings, duplicate)
+	read_make_env()
+	enabled = {key for key, value in settings.items() if value.rstrip() in ("y", "1")}
 
-	header_values = {}
-	header_duplicates = set()
-	defined = set()
-	with open("autoconfig.h", encoding="utf-8") as header:
-		for line in header:
-			fields = line.split(maxsplit=2)
-			if len(fields) < 2 or fields[0] != "#define":
-				continue
-			name = fields[1]
-			if name in header_values:
-				header_duplicates.add(name)
-			value = ""
-			if len(fields) == 3:
-				value = fields[2].strip()
-			header_values[name] = value
-			if value == "1":
-				defined.add(name)
+	header_values, header_duplicates = read_header("autoconfig.h")
+	check_header_platform(header_values, header_duplicates, task)
+	defined = {key for key, value in header_values.items() if value == "1"}
 
 	module_prefixes = ("CONFIG_CPU_", "CONFIG_TASK_", "CONFIG_DRIVER_", "CONFIG_LIB_")
 	features = {"CONFIG_CANIF", "CONFIG_DBC", "CONFIG_EVB_RTE", "CONFIG_ISOTP",
 	            "CONFIG_UDS", "CONFIG_FLASH_NVM", "CONFIG_ADC_SCOPE", "CONFIG_DBC_BENCH",
 	            "CONFIG_EVB_BODY_DEMO_COLD_PROBE"}
 	# Make 用 y 选源，cfgc.py 把 y 写成 1，关闭时不生成宏。
-	# 非 EVB 的历史预设仍允许用 1 开启模块。
 	evb_task = "CONFIG_TASK_CVM0146_EVB"
 	lamp_task = "CONFIG_TASK_TURN_LAMP"
 	body_task = "CONFIG_TASK_EVB_BODY_DEMO"
 	cold_probe = "CONFIG_EVB_BODY_DEMO_COLD_PROBE"
 	if cold_probe in enabled and body_task not in enabled:
 		raise ValueError(cold_probe + " requires EVB Body Demo")
-	if any(settings.get(task, "n") != "n" for task in (evb_task, lamp_task, body_task)):
+	if task in (evb_task, lamp_task, body_task):
 		build_switches = read_build_switches()
+		build_switches.update(key for key in set(settings) | set(header_values)
+		                      if key.startswith(("CONFIG_DRIVER_", "CONFIG_LIB_")))
 		for key in sorted(build_switches):
 			value = settings.get(key, "n")
 			if value not in ("y", "n"):
@@ -165,7 +178,7 @@ def check_config(fname):
 					raise ValueError("EVB Body Demo cold probe requires " + key)
 			# Keep the approved Demo watchdog interval, including its C-side value.
 			if (settings.get("CONFIG_IWDG_INTERVAL") != "4000"
-			        or header_values.get("CONFIG_IWDG_INTERVAL") != "4000"):
+			        or header_values.get("CONFIG_IWDG_INTERVAL") not in ("4000", "(4000)")):
 				raise ValueError("EVB Body Demo cold probe requires CONFIG_IWDG_INTERVAL=4000")
 			# Only the independent probe can add this UART2 console, never
 			# a second console or a storage/command/extra-driver workload.
@@ -233,7 +246,8 @@ def check_config(fname):
 				raise ValueError("Expected a positive decimal EVB queue size: " + name)
 			if int(value) < 1 or value.startswith("0"):
 				raise ValueError("Expected a positive decimal EVB queue size: " + name)
-			if header_values.get(name) != value:
+			# Tk emits a parenthesized decimal; cfgc emits a bare decimal.
+			if header_values.get(name) not in (value, "(" + value + ")"):
 				raise ValueError("Configuration mismatch: " + name)
 	if evb_task in enabled and "CONFIG_DBC" in enabled and "CONFIG_DRIVER_CAN1" not in enabled:
 		raise ValueError("EVB DBC requires CAN1")
@@ -249,6 +263,8 @@ def uv5_check(fname):
 cmd_list = {
 	"cfg": do_cfg,
 	"check": check_config,
+	"save-config": save_config,
+	"check-target": check_target,
 }
 
 if __name__ == '__main__':
@@ -258,6 +274,9 @@ if __name__ == '__main__':
 		xxx_cmd_list = {}
 		"""prj.py add test.ewp M obj0 obj1 ..."""
 		fname = argv[2]
+		if argv[1] in cmd_list:
+			cmd_list[argv[1]](*argv[2:])
+			return
 		if iar_check(fname):
 			xxx_cmd_list = iar_cmd_list
 		if uv5_check(fname):

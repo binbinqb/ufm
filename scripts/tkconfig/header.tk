@@ -165,36 +165,13 @@ proc read_config_file { w } {
 	}
 }
 
-proc write_config_file  { w } {
-	global loadfile
-	if { [string length $loadfile] != 0
-			&& ([file writable $loadfile] == 1 || ([file exists $loadfile] == 0 && [file writable [file dirname $loadfile]] == 1)) } then {
-		writeconfig $loadfile /dev/null
-	} else {
-		catch {destroy $w}
-		toplevel $w -class Dialog
-		message $w.m -width 400 -aspect 300 -text \
-			"Unable to write file $loadfile" \
-			 -relief raised
-		label $w.bm -bitmap error
-		pack $w.bm $w.m -pady 10 -side top -padx 10
-		wm title $w "Xconfig Internal Error"
-
-		set oldFocus [focus]
-		frame $w.f
-		button $w.f.back -text "OK" \
-			-width 10 -command "destroy $w; focus $oldFocus"
-		pack $w.f.back -side bottom -pady 10 -anchor s
-		pack $w.f -pady 10 -side top -padx 10 -anchor s
-		focus $w
-		global winx; global winy
-		set winx [expr [winfo x .]+30]; set winy [expr [winfo y .]+30]
-		wm geometry $w +$winx+$winy
-	}
+proc write_config_file { w } {
+	error "Use Save and Exit for the selected CVM0146 preset"
 }
 
 proc read_config { filename } {
 	set file1 [open $filename r]
+	fconfigure $file1 -encoding utf-8
 	clear_choices
 	while { [gets $file1 line] >= 0} {
 		if [regexp {([0-9A-Za-z_]+)=([ynm])} $line foo var value] {
@@ -262,9 +239,25 @@ proc sync_bool { var dep modset } {
 }
 
 proc write_tristate { file1 file2 varname variable deplist modset } {
+	global written_tristates
 	set variable [sync_tristate $variable [effective_dep $deplist]]
 	if { $variable == 2 } \
 		then { set variable $modset }
+	# A console selects the same UART bool also declared in the driver menu.
+	if {[info exists written_tristates($varname)]} {
+		set platform [expr {[string match CONFIG_CPU_* $varname]
+			|| [string match CONFIG_CORE_* $varname]
+			|| [string match CONFIG_TASK_* $varname]
+			|| $varname eq "CONFIG_UV5" || $varname eq "CONFIG_IAR"
+			|| $varname eq "CONFIG_GCC"}]
+		if {!$platform && $written_tristates($varname) == $variable} {
+			return
+		}
+		catch {close $file1}
+		catch {close $file2}
+		error "Duplicate or conflicting configuration symbol: $varname"
+	}
+	set written_tristates($varname) $variable
 	if { $variable == 1 } \
 		then { puts $file1 "$varname=y"; \
 			   puts $file2 "#define $varname 1" } \
@@ -545,6 +538,8 @@ bind all <Alt-s> { catch {exec cp -f .config .config.old}; \
 		writeconfig .config autoconfig.h; wrapup .wrap }
 
 proc wrapup {w }  {
+	set saved [open .config.saved w]
+	close $saved
 	catch {destroy $w}
 	toplevel $w -class Dialog
 

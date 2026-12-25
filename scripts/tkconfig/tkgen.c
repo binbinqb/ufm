@@ -1426,8 +1426,13 @@ void dump_tk_script( struct kconfig * scfg )
      * Generate a function to write all of the variables to a file.
      */
     printf( "proc writeconfig {file1 file2} {\n" );
+    printf( "\tfile delete .config.saved\n" );
+    printf( "\tglobal written_tristates\n" );
+    printf( "\tarray unset written_tristates\n" );
     printf( "\tset cfg [open $file1 w]\n" );
     printf( "\tset autocfg [open $file2 w]\n" );
+    printf( "\tfconfigure $cfg -encoding utf-8\n" );
+    printf( "\tfconfigure $autocfg -encoding utf-8\n" );
     printf( "\tset notmod 1\n" );
     printf( "\tset notset 0\n" );
     printf( "\tputs $cfg \"#\"\n");
