@@ -160,7 +160,7 @@ sys_init 返回
 
 ### SYS01 平台启动与前台职责
 
-- `sys_cvm0146.c` 保留 MCU、复位采集、SysTick、看门狗启动和浅睡眠。早期钩子 `__sys_init` 在 `time_init` 前运行，不能依赖毫秒时基。看门狗初始化成功后才调用 `__sys_ready`。启动顺序见 `scripts/tests/rst_snapshot.c`。
+- `sys_cvm0146.c` 保留 MCU、复位采集、Flash 启动健康判定、SysTick、看门狗启动和浅睡眠。SYS-FL01 在 Mcu_Init 及可选复位采集后，以一次 FSTAT 快照确认 FL_DONE 和 FL_ERRF；未确认或加载错误停在正常产品初始化之前。健康 EEE 有效只影响软件存储准入；快照仅本次启动，便于调试。见 [SYS-FL01 验收](../../07-评审与验证/基础运行验收/SYS-FL01-Flash启动健康门控验收.md)。早期钩子 `__sys_init` 在 `time_init` 前运行，不能依赖毫秒时基。看门狗初始化成功后才调用 `__sys_ready`。启动顺序见 `scripts/tests/rst_snapshot.c`。
 - `sys.c` 保留前台调度、弱钩子、延时和错误码翻译。删除无仓内调用者的 `__sys_mem_detect`、`sys_mem_detect_size`、`sys_resource_register`、`sys_resource_malloc`、`sys_resource_free` 和资源列表命令 `RSRC`。仓外扩展或台架脚本若依赖这些接口，合并前需迁移。实际驱动仍使用的 sys_malloc 和 sys_free 保留。
 - `sys_timer.c` 继续负责软件定时器。Host 运行测试直接链接 sys.c，通过 sys_low_power 切换模式，在定时器开启和关闭两种配置下验证。Shell 关闭时的测试不覆盖命令嵌套。uart_cmd.c 的 LIN 等待调用 sys_mdelay，会再次进入 sys_update，需在启用该命令的配置下验证 Shell 重入。
 
