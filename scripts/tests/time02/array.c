@@ -21,10 +21,25 @@ typedef struct {
 } slot_t;
 
 static slot_t slots[CAPACITY];
+/* Active prefix in registration order, free indices in the tail. */
+static uint8_t order[CAPACITY];
+static unsigned used;
 static bool dispatching;
+
+static void release_slot(unsigned pos)
+{
+    uint8_t index = order[pos];
+    slots[index] = (slot_t){0};
+    --used;
+    memmove(&order[pos], &order[pos + 1], used - pos);
+    order[used] = index;
+}
 
 void sys_timer_init(void)
 {
+    used = 0;
+    for (unsigned i = 0; i < CAPACITY; ++i)
+        order[i] = (uint8_t)i;
     memset(slots, 0, sizeof(slots));
     dispatching = false;
 }
@@ -34,20 +49,19 @@ int sys_alarm_ex(int delay_ms, const void *callback, const void *arg)
     if (!callback)
         return -1;
     sys_irq_state_t state = sys_irq_save();
-    slot_t *chosen = NULL;
-    for (unsigned i = 0; i < CAPACITY; ++i) {
-        slot_t *slot = &slots[i];
-        if (!slot->callback && !chosen)
-            chosen = slot;
-        if (slot->callback == callback && slot->arg == arg) {
-            chosen = slot;
+    unsigned pos;
+    for (pos = 0; pos < used; ++pos) {
+        slot_t *slot = &slots[order[pos]];
+        if (slot->callback == callback && slot->arg == arg)
             break;
-        }
     }
-    if (!chosen) {
+    if (pos == CAPACITY) {
         sys_irq_restore(state);
         return -1;
     }
+    if (pos == used)
+        ++used;
+    slot_t *chosen = &slots[order[pos]];
     *chosen = (slot_t){callback, arg, (uint32_t)time_get(delay_ms), false, false};
     sys_irq_restore(state);
     return 0;
@@ -56,9 +70,9 @@ int sys_alarm_ex(int delay_ms, const void *callback, const void *arg)
 void sys_alarm_cancel(const void *callback)
 {
     sys_irq_state_t state = sys_irq_save();
-    for (unsigned i = 0; i < CAPACITY; ++i) {
-        if (slots[i].callback == callback && !slots[i].arg) {
-            slots[i] = (slot_t){0};
+    for (unsigned i = 0; i < used; ++i) {
+        if (slots[order[i]].callback == callback && !slots[order[i]].arg) {
+            release_slot(i);
             break;
         }
     }
@@ -69,14 +83,14 @@ int sys_timer_ms_left_min(void)
 {
     sys_irq_state_t state = sys_irq_save();
     int result = 3600000;
-    bool found = false;
-    for (unsigned i = 0; i < CAPACITY; ++i) {
-        if (!slots[i].callback)
-            continue;
-        int left = time_left(slots[i].deadline);
-        if (!found || left < result) {
-            result = left;
-            found = true;
+    if (used) {
+        uint32_t deadline = slots[order[0]].deadline;
+        result = time_left(deadline);
+        uint32_t now = deadline - (uint32_t)result;
+        for (unsigned i = 1; i < used; ++i) {
+            int32_t left = (int32_t)(slots[order[i]].deadline - now);
+            if (left < result)
+                result = left;
         }
     }
     sys_irq_restore(state);
@@ -93,16 +107,16 @@ void sys_timer_update(void)
         return;
     }
     dispatching = true;
-    for (unsigned i = 0; i < CAPACITY; ++i) {
-        slot_t *slot = &slots[i];
-        if (!slot->callback || time_left(slot->deadline) > 0)
+    for (unsigned i = 0; i < used; ++i) {
+        slot_t *slot = &slots[order[i]];
+        if (time_left(slot->deadline) > 0)
             continue;
         unsigned j = count;
         while (j && (int32_t)(slots[due[j - 1]].deadline - slot->deadline) > 0) {
             due[j] = due[j - 1];
             --j;
         }
-        due[j] = (uint8_t)i;
+        due[j] = order[i];
         slot->due = true;
         ++count;
     }
@@ -132,8 +146,15 @@ void sys_timer_update(void)
             slot->running = false;
             if (next > 0)
                 slot->deadline = (uint32_t)time_get(next);
-            else
-                *slot = (slot_t){0};
+            else {
+                /* Callbacks may have removed earlier entries. */
+                for (unsigned pos = 0; pos < used; ++pos) {
+                    if (order[pos] == due[i]) {
+                        release_slot(pos);
+                        break;
+                    }
+                }
+            }
         }
         sys_irq_restore(state);
     }

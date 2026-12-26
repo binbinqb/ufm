@@ -46,6 +46,48 @@ static void schedule(unsigned count, bool equal)
     }
 }
 
+#if TIME03_ARRAY
+static unsigned mode;
+
+static int second(void)
+{
+    return record(&ids[1]);
+}
+
+static int first(void)
+{
+    record(&ids[0]);
+    if (mode != 1)
+        sys_alarm_cancel(second);
+    if (mode != 0)
+        assert(sys_alarm_ex(0, second, NULL) == 0);
+    sys_timer_update();
+    assert(called == 1);
+    return 0;
+}
+
+static void check_pending(void)
+{
+    for (mode = 0; mode < 3; ++mode) {
+        sys_timer_init();
+        called = 0;
+        /* Free a lower slot before registering the second callback again. */
+        assert(sys_alarm_ex(1, second, NULL) == 0);
+        assert(sys_alarm_ex(1, first, NULL) == 0);
+        sys_alarm_cancel(second);
+        assert(sys_alarm_ex(1, second, NULL) == 0);
+        ++now;
+        sys_timer_update();
+        assert(called == 1 && trace[0] == 0);
+        sys_timer_update();
+        if (mode == 0)
+            assert(called == 1);
+        else
+            assert(called == 2 && trace[1] == 1);
+    }
+}
+#endif
+
 int main(void)
 {
     for (unsigned i = 0; i < 32; ++i)
@@ -81,12 +123,18 @@ int main(void)
     unsigned seen = 0;
     for (unsigned i = 0; i < called; ++i) {
         assert(trace[i] < 8);
+#if TIME03_ARRAY
+        assert(trace[i] == i);
+#endif
         seen |= 1U << trace[i];
         printf(" %u", trace[i]);
     }
     assert(seen == 0xff);
     puts("");
 
+#if TIME03_ARRAY
+    check_pending();
+#endif
     const unsigned loads[] = {0, 1, 8, 32};
     for (unsigned i = 0; i < 4; ++i) {
         sys_timer_init();

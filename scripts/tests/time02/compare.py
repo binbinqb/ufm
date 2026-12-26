@@ -41,7 +41,7 @@ extern uint32_t mask;
         for enabled in (0, 1):
             run(*flags, f"-DCONFIG_SYS_TIMER={enabled}", "scripts/tests/sys_runtime.c", obj, "-o", exe)
             run(exe)
-        run(*flags, "-no-pie", HERE / "bench.c", obj, "-o", exe)
+        run(*flags, "-DTIME03_ARRAY=" + str(int(name == "array")), "-no-pie", HERE / "bench.c", obj, "-o", exe)
         samples = {}
         for iteration in range(5):
             for line in run(exe).splitlines():
