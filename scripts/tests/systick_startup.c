@@ -65,7 +65,14 @@ uint32_t SysTick_Config(uint32_t counts)
 void Mcu_Init(McuType *mcu) { assert(mcu == &cvm_mcu); }
 void sys_timer_init(void) {}
 void __sys_init(void) {}
-void gpio_init(void) { ++product_steps; }
+int gpio_init(void)
+{
+    ++product_steps;
+    if (is_case("gpio-error")) {
+        return -1;
+    }
+    return 0;
+}
 void led_init(void) { ++product_steps; }
 void console_Init(void) { ++product_steps; }
 void shell_Init(void) { ++product_steps; }
@@ -122,6 +129,10 @@ int main(int argc, char **argv)
 #endif
     } else {
 #ifndef OLD_TIMEBASE
+        if (is_case("gpio-error")) {
+            assert(product_steps == 1 && ready == 0 && clock_queries == 1);
+            return 0;
+        }
         assert(!is_case("normal") && ready == 0 && product_steps == 0);
         assert(primask != 0 && host_tick.CTRL == 0 && host_scb.ICSR == SCB_ICSR_PENDSTCLR_Msk);
         if (is_case("query-error")) {

@@ -77,7 +77,7 @@ void sys_timer_init(void)
 }
 void __sys_init(void) { assert(stage == 2U); stage = 3U; }
 void time_init(void) { assert(stage == 3U); stage = 4U; }
-void gpio_init(void) { assert(stage == 4U); stage = 5U; }
+int gpio_init(void) { assert(stage == 4U); stage = 5U; return 0; }
 void led_init(void) { assert(stage == 5U); stage = 6U; }
 void console_Init(void) { assert(stage == 6U); stage = 7U; }
 void shell_Init(void) { assert(stage == 7U); stage = 8U; }

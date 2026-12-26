@@ -55,7 +55,15 @@ void sys_init(void)
 	__sys_init();
 	time_init();
 #if CONFIG_DRIVER_GPIO == 1
-	gpio_init();
+	/* 此时串口还不可用，保留结果供调试器查看。 */
+	static volatile int gpio_start_result;
+	gpio_start_result = gpio_init();
+	if (gpio_start_result != 0) {
+		/* 引脚状态无法确认，禁止继续启动产品。 */
+		for (;;) {
+			__NOP();
+		}
+	}
 #endif
 	led_init();
 #if CONFIG_DRIVER_CONSOLE == 1

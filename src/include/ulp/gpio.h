@@ -279,8 +279,15 @@ typedef struct {
 void gpio_dummy_init(const gpio_dummy_t *chip, void *image, int bytes);
 //#endif
 
-//auto called by sys_init
-void gpio_init(void);
+enum {
+	GPIO_INIT_INVALID = -1,
+	GPIO_INIT_CONFLICT = -2,
+	GPIO_INIT_DRIVER = -3,
+	GPIO_INIT_CONFIG = -4,
+};
+
+/** @brief 启动时检查引脚表并配置硬件。成功返回 0，首次失败立即返回负值。 */
+int gpio_init(void);
 #if CONFIG_LIB_SHELL == 1 && CONFIG_GPIO_CMD == 1
 int gpio_cfg_mode(const char *name, const char *mode);
 int gpio_set_multi(const char *filter, int high);

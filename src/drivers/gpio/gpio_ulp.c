@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include "ulp/gpio.h"
+#include "gpio_pin.h"
 
 #if CONFIG_LIB_SHELL == 1 && CONFIG_GPIO_CMD == 1
 #include <ctype.h>
@@ -51,52 +52,6 @@ static int gpio_cfg_hw(gpio_t *gpio);
 static int gpio_set_hw(gpio_t *gpio, int high);
 static int gpio_get_hw(gpio_t *gpio);
 
-static void gpio_init_mcu(void)
-{
-	//mcu based gpio init
-	const gpio_drv_t *driver = &gpio_def;
-	if(driver->init) driver->init();
-
-	//gpio init
-	gpio_t *gpio = GPIO_HEAD;
-	for(;gpio < GPIO_TAIL; gpio ++) {
-		driver = gpio_driver_search(gpio->bind);
-		if(driver == &gpio_def) {
-			int ecode = gpio_cfg_hw(gpio);
-			sys_assert(ecode == 0);
-		}
-	}
-}
-
-void gpio_init(void)
-{
-	/*mcu based gpio could be used in gpio extension
-	so init it first
-	*/
-	gpio_init_mcu();
-
-	//gpio driver init
-	int N = sizeof(gpio_drv_list) / sizeof(gpio_drv_t *);
-	const gpio_drv_t *driver = NULL;
-	for(int i = 0; i < N; i ++) {
-		driver = gpio_drv_list[i];
-		if(driver == &gpio_def) continue;
-		if(driver->init != NULL) {
-			driver->init();
-		}
-	}
-
-	//gpio init
-	gpio_t *gpio = GPIO_HEAD;
-	for(;gpio < GPIO_TAIL; gpio ++) {
-		driver = gpio_driver_search(gpio->bind);
-		if(driver != &gpio_def) {
-			int ecode = gpio_cfg_hw(gpio);
-			sys_assert(ecode == 0);
-		}
-	}
-}
-
 static gpio_t *name_search(const char *name)
 {
 	if (name == NULL || *name == '\0') {
@@ -130,7 +85,89 @@ static const gpio_drv_t *gpio_driver_search(const char *bind)
 	return result;
 }
 
-static inline int gpio_cfg_hw(gpio_t *gpio)
+/* 整张表检查完再动硬件。每个端口用一个临时位图，启动完不占静态 RAM。 */
+static int gpio_check_table(void)
+{
+	uint32_t used[GPIO_PORT_COUNT] = {0};
+
+	if (GPIO_HEAD == GPIO_TAIL) {
+		return GPIO_INIT_INVALID;
+	}
+	for (gpio_t *gpio = GPIO_HEAD; gpio < GPIO_TAIL; ++gpio) {
+		if (gpio->bind == NULL || *gpio->bind == '\0') {
+			return GPIO_INIT_INVALID;
+		}
+		if (gpio->name == NULL || *gpio->name == '\0') {
+			return GPIO_INIT_INVALID;
+		}
+		/* 按名字只能找到第一项。找到的是前面的引脚，说明名字被占用。 */
+		if (name_search(gpio->name) != gpio) {
+			return GPIO_INIT_CONFLICT;
+		}
+		if (gpio->alias != NULL && name_search(gpio->alias) != gpio) {
+			return GPIO_INIT_CONFLICT;
+		}
+		if (gpio_driver_search(gpio->bind) != &gpio_def) {
+			continue;
+		}
+		unsigned port;
+		unsigned pin;
+		if (!gpio_parse_pin(gpio->bind, &port, &pin)) {
+			return GPIO_INIT_INVALID;
+		}
+		uint32_t mask = 1U << pin;
+		if ((used[port] & mask) != 0U) {
+			return GPIO_INIT_CONFLICT;
+		}
+		used[port] |= mask;
+	}
+	return 0;
+}
+
+static int gpio_configure_pins(bool mcu)
+{
+	for (gpio_t *gpio = GPIO_HEAD; gpio < GPIO_TAIL; ++gpio) {
+		bool on_mcu = gpio_driver_search(gpio->bind) == &gpio_def;
+		if (on_mcu != mcu) {
+			continue;
+		}
+		if (gpio_cfg_hw(gpio) != 0) {
+			return GPIO_INIT_CONFIG;
+		}
+	}
+	return 0;
+}
+
+int gpio_init(void)
+{
+	int result = gpio_check_table();
+	if (result != 0) {
+		return result;
+	}
+
+	/* 外扩芯片可能要用 MCU 的总线和片选，先把 MCU 引脚配好。 */
+	if (gpio_def.init != NULL && gpio_def.init() != 0) {
+		return GPIO_INIT_DRIVER;
+	}
+	result = gpio_configure_pins(true);
+	if (result != 0) {
+		return result;
+	}
+
+	size_t count = sizeof(gpio_drv_list) / sizeof(gpio_drv_list[0]);
+	if (count == 1U) {
+		return 0;
+	}
+	for (size_t i = 1; i < count; ++i) {
+		const gpio_drv_t *driver = gpio_drv_list[i];
+		if (driver->init != NULL && driver->init() != 0) {
+			return GPIO_INIT_DRIVER;
+		}
+	}
+	return gpio_configure_pins(false);
+}
+
+static int gpio_cfg_hw(gpio_t *gpio)
 {
 	int ecode = -1;
 	const gpio_drv_t *driver = gpio_driver_search(gpio->bind);

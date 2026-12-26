@@ -27,7 +27,7 @@ class ResetSnapshotTest(unittest.TestCase):
                 'extern McuType cvm_mcu;\n'
                 'void Mcu_Init(McuType *);\n'
                 'void sys_init(void), sys_timer_init(void), __sys_init(void), time_init(void);\n'
-                'void gpio_init(void), led_init(void), console_Init(void), shell_Init(void);\n'
+                'int gpio_init(void); void led_init(void), console_Init(void), shell_Init(void);\n'
                 'void __sys_ready(void), time_isr(void), __sys_tick(void), NVIC_SystemReset(void);\n'
                 'void host_stop(void);\n'
                 '#define __weak __attribute__((weak))\n#define __NOP() host_stop()\n'

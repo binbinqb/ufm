@@ -1,5 +1,6 @@
 #include "ulp/sys.h"
 #include "ulp/gpio.h"
+#include "gpio_pin.h"
 
 typedef struct {
 	PinsDrvType *port;
@@ -14,25 +15,13 @@ static const port_t ports[] = {
 	{ &cvm_mcu.pte, CLOCKDRV_PORTE },
 };
 
-/* Accept ULP names (PA03) and the board manual's PTA3 notation. */
 static const port_t *resolve(const char *bind, unsigned *pin)
 {
-	if (!bind || *bind++ != 'P')
+	unsigned port;
+	if (!gpio_parse_pin(bind, &port, pin)) {
 		return NULL;
-	if (*bind == 'T')
-		++bind;
-	if (*bind < 'A' || *bind > 'E')
-		return NULL;
-	const port_t *port = &ports[*bind++ - 'A'];
-	if (*bind < '0' || *bind > '9')
-		return NULL;
-	unsigned index = *bind++ - '0';
-	if (*bind >= '0' && *bind <= '9')
-		index = index * 10 + (*bind++ - '0');
-	if (*bind || index >= PORT_PCR_COUNT)
-		return NULL;
-	*pin = index;
-	return port;
+	}
+	return &ports[port];
 }
 
 static int pin_set(const gpio_t *gpio, int high)

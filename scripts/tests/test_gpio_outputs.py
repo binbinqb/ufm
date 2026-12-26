@@ -36,7 +36,8 @@ class GpioOutputs(unittest.TestCase):
             header("shell/cmd.h", '#error "GPIO core included a Shell dependency"\n')
             for shell, command in ((0, 0), (0, 1), (1, 0)):
                 check("gpio", ["scripts/tests/gpio_checked.c"],
-                      [f"-DCONFIG_LIB_SHELL={shell}", f"-DCONFIG_GPIO_CMD={command}"])
+                      ["-DCONFIG_DEBUG=0", f"-DCONFIG_LIB_SHELL={shell}",
+                       f"-DCONFIG_GPIO_CMD={command}"])
             header("shell/cmd.h", """
 #define NOT_IN_LIST (-1)
 #define CMD_ERR_PARA "arg"

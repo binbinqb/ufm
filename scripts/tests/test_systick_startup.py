@@ -8,7 +8,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SRC = ROOT / "src"
-CLOCK_CASES = ("normal", "query-error", "zero", "low", "wrong-profile", "fractional",
+CLOCK_CASES = ("normal", "gpio-error", "query-error", "zero", "low", "wrong-profile", "fractional",
                "high", "primask", "basepri", "faultmask", "cmsis-error", "bad-load",
                "no-irq", "no-core", "disabled", "cmsis-range")
 
@@ -59,7 +59,7 @@ void NVIC_SetPriority(int, uint32_t);
 void Mcu_Init(McuType *);
 void sys_timer_init(void);
 void __sys_init(void);
-void gpio_init(void);
+int gpio_init(void);
 void led_init(void);
 void console_Init(void);
 void shell_Init(void);
