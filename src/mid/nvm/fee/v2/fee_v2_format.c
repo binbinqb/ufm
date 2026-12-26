@@ -105,9 +105,10 @@ static uint32_t tag_crc(const char tag[4], const uint8_t *data, size_t length)
     return fee_v2_crc_finish(fee_v2_crc_update(state, data, length));
 }
 
-bool fee_v2_config_validate(const fee_v2_config_t *cfg, uint32_t *fingerprint)
+bool fee_v2_config_begin(const fee_v2_config_t *cfg, fee_v2_config_cursor_t *cursor)
 {
-    if (cfg == NULL || fingerprint == NULL || cfg->keys == NULL || cfg->key_count == 0U) {
+    if (cfg == NULL || cursor == NULL || cfg->keys == NULL || cfg->key_count == 0U ||
+            cfg->key_count > FEE_V2_MAX_KEYS) {
         return false;
     }
     uint32_t span = cfg->zone_bytes;
@@ -128,25 +129,10 @@ bool fee_v2_config_validate(const fee_v2_config_t *cfg, uint32_t *fingerprint)
         }
     }
 
-    /* Static admission must fit every configured key plus the largest pending write. */
+    /* Reject impossible key counts before touching the caller's key array. */
     const uint32_t budget = span - 2U * FEE_V2_HEADER_BYTES - FEE_V2_GAP_BYTES;
-    uint32_t live = 0U;
-    uint32_t largest = 0U;
-    for (uint16_t i = 0U; i < cfg->key_count; ++i) {
-        const fee_v2_key_t *key = &cfg->keys[i];
-        if (key->length == 0U || (i != 0U && key->key <= cfg->keys[i - 1U].key)) {
-            return false;
-        }
-        uint32_t record = aligned_length(key->length) + FEE_V2_INDEX_BYTES;
-        if (record > budget - live) {
-            return false;
-        }
-        live += record;
-        if (record > largest) {
-            largest = record;
-        }
-    }
-    if (largest > budget - live) {
+    const uint32_t minimum_record = FEE_V2_PHRASE_BYTES + FEE_V2_INDEX_BYTES;
+    if ((uint32_t)cfg->key_count + 1U > budget / minimum_record) {
         return false;
     }
 
@@ -164,14 +150,59 @@ bool fee_v2_config_validate(const fee_v2_config_t *cfg, uint32_t *fingerprint)
         state = fee_v2_crc_update(state, bytes, 9U);
     }
     store16(bytes, cfg->key_count);
-    state = fee_v2_crc_update(state, bytes, 2U);
-    for (uint16_t i = 0U; i < cfg->key_count; ++i) {
-        store16(bytes, cfg->keys[i].key);
-        store16(bytes + 2, cfg->keys[i].length);
-        state = fee_v2_crc_update(state, bytes, 4U);
-    }
-    *fingerprint = fee_v2_crc_finish(state);
+    cursor->crc = fee_v2_crc_update(state, bytes, 2U);
+    cursor->live = 0U;
+    cursor->largest = 0U;
+    cursor->budget = budget;
+    cursor->index = 0U;
     return true;
+}
+
+fee_v2_config_step_t fee_v2_config_step(const fee_v2_config_t *cfg,
+    fee_v2_config_cursor_t *cursor, uint32_t *fingerprint)
+{
+    const uint16_t i = cursor->index;
+    if (i >= cfg->key_count) {
+        return FEE_V2_CONFIG_INVALID;
+    }
+    const fee_v2_key_t *key = &cfg->keys[i];
+    if (key->length == 0U || (i != 0U && key->key <= cfg->keys[i - 1U].key)) {
+        return FEE_V2_CONFIG_INVALID;
+    }
+    uint32_t record = aligned_length(key->length) + FEE_V2_INDEX_BYTES;
+    if (record > cursor->budget - cursor->live) {
+        return FEE_V2_CONFIG_INVALID;
+    }
+    cursor->live += record;
+    if (record > cursor->largest) {
+        cursor->largest = record;
+    }
+    uint8_t bytes[4];
+    store16(bytes, key->key);
+    store16(bytes + 2, key->length);
+    cursor->crc = fee_v2_crc_update(cursor->crc, bytes, sizeof(bytes));
+    ++cursor->index;
+    if (cursor->index != cfg->key_count) {
+        return FEE_V2_CONFIG_BUSY;
+    }
+    if (cursor->largest > cursor->budget - cursor->live) {
+        return FEE_V2_CONFIG_INVALID;
+    }
+    *fingerprint = fee_v2_crc_finish(cursor->crc);
+    return FEE_V2_CONFIG_VALID;
+}
+
+bool fee_v2_config_validate(const fee_v2_config_t *cfg, uint32_t *fingerprint)
+{
+    fee_v2_config_cursor_t cursor;
+    if (fingerprint == NULL || !fee_v2_config_begin(cfg, &cursor)) {
+        return false;
+    }
+    fee_v2_config_step_t state;
+    do {
+        state = fee_v2_config_step(cfg, &cursor, fingerprint);
+    } while (state == FEE_V2_CONFIG_BUSY);
+    return state == FEE_V2_CONFIG_VALID;
 }
 
 uint32_t fee_v2_set_crc_begin(const fee_v2_config_t *cfg, uint32_t fingerprint)
@@ -262,12 +293,10 @@ bool fee_v2_encode_header(const fee_v2_config_t *cfg, const fee_v2_header_t *hea
     return true;
 }
 
-fee_v2_header_state_t fee_v2_decode_header(const fee_v2_config_t *cfg, uint8_t zone,
-    const uint8_t bytes[FEE_V2_HEADER_BYTES], fee_v2_header_t *header)
+fee_v2_header_state_t fee_v2_decode_verified_header(const fee_v2_config_t *cfg, uint32_t fingerprint,
+    uint8_t zone, const uint8_t bytes[FEE_V2_HEADER_BYTES], fee_v2_header_t *header)
 {
-    uint32_t fingerprint;
-    if (bytes == NULL || header == NULL || zone >= FEE_V2_ZONE_COUNT ||
-            !fee_v2_config_validate(cfg, &fingerprint)) {
+    if (bytes == NULL || header == NULL || zone >= FEE_V2_ZONE_COUNT) {
         return FEE_V2_HEADER_INVALID;
     }
     if (memcmp(bytes, "FEE2", 4U) != 0 || bytes[4] != 2U || bytes[5] != zone ||
@@ -301,15 +330,33 @@ fee_v2_header_state_t fee_v2_decode_header(const fee_v2_config_t *cfg, uint8_t z
     return FEE_V2_HEADER_SEALED;
 }
 
+fee_v2_header_state_t fee_v2_decode_header(const fee_v2_config_t *cfg, uint8_t zone,
+    const uint8_t bytes[FEE_V2_HEADER_BYTES], fee_v2_header_t *header)
+{
+    uint32_t fingerprint;
+    if (bytes == NULL || header == NULL || zone >= FEE_V2_ZONE_COUNT ||
+            !fee_v2_config_validate(cfg, &fingerprint)) {
+        return FEE_V2_HEADER_INVALID;
+    }
+    return fee_v2_decode_verified_header(cfg, fingerprint, zone, bytes, header);
+}
+
+/* Sorted uint16 key count gives at most 16 binary-search comparisons. */
 static bool find_key(const fee_v2_config_t *cfg, uint16_t key, uint16_t *index)
 {
-    for (uint16_t i = 0U; i < cfg->key_count; ++i) {
-        if (cfg->keys[i].key == key) {
-            *index = i;
+    uint32_t low = 0U;
+    uint32_t high = cfg->key_count;
+    while (low < high) {
+        uint32_t mid = low + (high - low) / 2U;
+        uint16_t found = cfg->keys[mid].key;
+        if (found == key) {
+            *index = (uint16_t)mid;
             return true;
         }
-        if (cfg->keys[i].key > key) {
-            break;
+        if (found < key) {
+            low = mid + 1U;
+        } else {
+            high = mid;
         }
     }
     return false;

@@ -72,6 +72,7 @@ typedef enum {
  * @details Read returns true only after the entire buffer is trustworthy.
  *          Probe is physical blank evidence, not a test of returned byte values.
  *          Zone IDs resolve to the validated configuration offsets and size.
+ *          Recovery-job callbacks are positive-length and page-local.
  */
 typedef struct {
     void *context;
@@ -161,6 +162,134 @@ bool fee_v2_scan_zone(const fee_v2_config_t *cfg, const fee_v2_io_t *io, uint8_t
  */
 bool fee_v2_mount(const fee_v2_config_t *cfg, const fee_v2_io_t *io,
     fee_v2_ref_t *map, size_t map_count, fee_v2_mount_t *result);
+
+/**
+ * @brief Status of one resumable read-only recovery job.
+ * @note No map or current identity is publishable during BUSY, INVALID or CANCELLED.
+ */
+typedef enum {
+    FEE_V2_STEP_BUSY = 0,
+    FEE_V2_STEP_DONE,
+    FEE_V2_STEP_INVALID,
+    FEE_V2_STEP_CANCELLED
+} fee_v2_step_t;
+
+/** @brief Private cursor for bounded configuration validation and fingerprint. */
+typedef struct {
+    uint32_t crc;
+    uint32_t live;
+    uint32_t largest;
+    uint32_t budget;
+    uint16_t index;
+} fee_v2_config_cursor_t;
+
+typedef enum {
+    FEE_V2_CONFIG_BUSY = 0,
+    FEE_V2_CONFIG_VALID,
+    FEE_V2_CONFIG_INVALID
+} fee_v2_config_step_t;
+
+#define FEE_V2_MAX_KEYS (1785U) /**< @brief Upper bound from maximum geometry and minimum record footprint. */
+
+/**
+ * @brief Caller-owned recovery state and bounded scratch.
+ * @details Private fields; callers must not modify them until terminal.
+ *          One caller map is reused across all physical scans and comparisons.
+ */
+typedef struct {
+    const fee_v2_config_t *cfg;
+    const fee_v2_io_t *io;
+    fee_v2_ref_t *map;
+    fee_v2_mount_t *mount_out;
+    fee_v2_scan_t *scan_out;
+    fee_v2_mount_t working_mount;
+    fee_v2_scan_t scan;
+    fee_v2_config_cursor_t config;
+    fee_v2_step_t status;
+    fee_v2_step_t terminal;
+    uint32_t fingerprint;
+    uint32_t data_end;
+    uint32_t slot;
+    uint32_t digest;
+    uint32_t record_crc;
+    uint32_t payload_cursor;
+    uint32_t payload_remaining;
+    uint32_t range_start;
+    uint32_t range_end;
+    uint32_t range_cursor;
+    uint32_t later_slot;
+    uint16_t map_count;
+    uint16_t clear_cursor;
+    uint16_t records;
+    uint16_t next_key;
+    uint16_t key_index;
+    uint16_t data_offset;
+    uint16_t compare_key;
+    uint16_t compare_entries;
+    uint16_t compare_slot;
+    uint16_t compare_child_key;
+    uint16_t compare_child_offset;
+    uint16_t compare_shift;
+    uint16_t compare_count;
+    uint8_t stage;
+    uint8_t range_next;
+    uint8_t range_mode;
+    uint8_t range_result;
+    uint8_t header_state; /**< @brief First mirror's decoded header state. */
+    uint8_t scan_purpose;
+    uint8_t zone;
+    uint8_t newest;
+    uint8_t previous;
+    uint8_t third;
+    uint8_t compare_child;
+    uint8_t compare_parent;
+    uint8_t compare_round;
+    uint8_t pending_mount;
+    bool range_all_ff;
+    bool range_occupied;
+    bool closed_tail;
+    bool checkpoint_record;
+    bool compare_loaded;
+    uint8_t front[FEE_V2_HEADER_BYTES];
+    uint8_t tail[FEE_V2_HEADER_BYTES];
+    uint8_t index[FEE_V2_INDEX_BYTES];
+    uint8_t scratch[32];
+    uint8_t peer[32];
+} fee_v2_job_t;
+
+/**
+ * @brief Begin a cold-mount job without media access.
+ * @param[out] job Zero-initialized new or previously terminal caller-owned job.
+ * @param[out] map Exactly cfg->key_count allocated entries, invalid work storage until DONE.
+ * @param[out] result Invalidated at entry; publication only at terminal DONE.
+ * @return False for invalid start arguments; configuration validation continues in steps.
+ *         A rejected idle begin invalidates result; it does not clear an arbitrary map length.
+ * @note Config, callbacks, stable medium, result, map and job remain disjoint and owned
+ *       by this caller until terminal. Busy reentry is rejected without changing the active job.
+ */
+bool fee_v2_mount_begin(fee_v2_job_t *job, const fee_v2_config_t *cfg, const fee_v2_io_t *io,
+    fee_v2_ref_t *map, size_t map_count, fee_v2_mount_t *result);
+
+/** @brief Begin one independent zone scan under the same ownership and map contract. */
+bool fee_v2_scan_begin(fee_v2_job_t *job, const fee_v2_config_t *cfg, const fee_v2_io_t *io,
+    uint8_t zone, fee_v2_ref_t *map, size_t map_count, fee_v2_scan_t *result);
+
+/**
+ * @brief Advance one bounded work unit: at most one checked callback.
+ * @details Read at most 64 B or probe at most 1024 B; neither crosses a physical page.
+ * @return Terminal states are stable; further calls perform no media access.
+ */
+fee_v2_step_t fee_v2_job_step(fee_v2_job_t *job);
+
+/** @brief Request cancellation of BUSY job; subsequent steps clear map before CANCELLED. */
+bool fee_v2_job_cancel(fee_v2_job_t *job);
+
+/* Incremental CFG2 and verified-fingerprint decode shared by both entry paths. */
+bool fee_v2_config_begin(const fee_v2_config_t *cfg, fee_v2_config_cursor_t *cursor);
+fee_v2_config_step_t fee_v2_config_step(const fee_v2_config_t *cfg,
+    fee_v2_config_cursor_t *cursor, uint32_t *fingerprint);
+fee_v2_header_state_t fee_v2_decode_verified_header(const fee_v2_config_t *cfg, uint32_t fingerprint,
+    uint8_t zone, const uint8_t bytes[FEE_V2_HEADER_BYTES], fee_v2_header_t *header);
 
 /* Private codec helpers shared by the streaming scanner.
  * Require validated configuration, valid identity, non-null buffers and bounds. */
