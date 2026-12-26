@@ -11,7 +11,7 @@ NVM：排队，保存请求参照，核对回读，维护 RAM 镜像
   ↓ Fee_Write / Fee_Read
 FEE：分配记录位置，提交索引，冷启动选源，回收旧区
   ↓ 产品绑定：只放行页 64、65
-Flash：按实际范围和几何操作 → SDK 独占命令 → DFlash
+Flash：按实际范围和几何操作 → 私有 FTFC 独占命令 → DFlash
 ~~~
 
 | 你的问题 | 只需先看 |
@@ -20,7 +20,7 @@ Flash：按实际范围和几何操作 → SDK 独占命令 → DFlash
 | 哪个索引算提交，什么时候可以擦旧区？ | [FEE：V1 追加与回收](FEE设计.md) |
 | 读到 FF、探测失败、命令超时分别说明什么？ | [Flash：物理操作与隔离](Flash设计.md) |
 
-本链使用内部 DFlash 与双区 V1 格式，前台单所有者、静态缓冲。其他模板的 `WITH_NVM_BAK0` 兼容路径不属于此实现。
+本链使用内部 DFlash 与双区 V1 格式，前台单所有者、静态缓冲。Flash03 将 checked 命令归至 UFM 私有 FTFC 层，保留 Flash01 行为合同。其他模板的 `WITH_NVM_BAK0` 兼容路径不属于此实现。
 
 ## 2. 一次完整走查：字节 42 怎样跨过一次重启
 
@@ -41,8 +41,8 @@ NVM    入队 → [NVM_STATE_WRITE] ──────────────�
                          ↓ 提交记录                      ↑
 FEE               [FEE_STATUS_WRITE] → [FEE_JOB_RESULT_OK] → [FEE_STATUS_READ]
                          ↓ 物理操作
-Flash       [DFLASH_READY] ⇄ [DFLASH_IN_FLIGHT]
-                                  └─ 结果不明 → [DFLASH_QUARANTINED]
+Flash       [FTFC_READY] ⇄ [FTFC_IN_FLIGHT]
+                                  └─ 结果不明 → [FTFC_QUARANTINED]
 ~~~
 
 物理错误沿原路返回；命令失败不自动回滚介质。FEE 无可靠来源可进入 ERROR，NVM 将对应请求终结。GC 系统作业与冷启动如何重新选源，由 [FEE 状态机](FEE设计.md)统一规定。
@@ -79,8 +79,8 @@ Flash       [DFLASH_READY] ⇄ [DFLASH_IN_FLIGHT]
 |---|---|---|
 | 已实现 | 单块请求与回读、双区冷启、GC 保护、checked Flash | 当前内部 DFlash 链 |
 | Host | 独立进程从同一镜像重启，分别断言运行时结果与重启后实际值 | [单块与提交](../../07-评审与验证/存储验收/D01-D02单块写入与冷启索引验收.md)、[回收切点](../../07-评审与验证/存储验收/D04-FEE回收迁移与断电一致性验收.md) |
-| Host 联调 | 真实产品绑定、NVM、FEE、Flash 与 SDK C 共用控制器模型 | [双区联调](../../07-评审与验证/存储验收/D03-FEE双区冷启动与联调验收.md) |
-| 目标编译 | EVB 与 TurnLamp 构建已核 | 只有 EVB 链接本存储栈 |
+| Host 联调 | 真实产品绑定、NVM、FEE、Flash 共用控制器模型（历史 D03 使用当时的 SDK checked 扩展） | [双区联调](../../07-评审与验证/存储验收/D03-FEE双区冷启动与联调验收.md) |
+| 目标编译（历史） | EVB 与 TurnLamp 构建已核 | 只有 EVB 链接本存储栈；Flash03 候选另见 [专项验收](../../07-评审与验证/存储验收/Flash03-FTFC迁出与原厂恢复验收.md) |
 | 实物观察 | 台架只读观察到 EEE 有效及历史 ECC | [停测原因](../../07-评审与验证/存储验收/D05-CVM0146-DFlash命令与故障隔离验收.md)，不是故障地址定位 |
 
 | 实物项目 | 实测结果 |
@@ -104,5 +104,5 @@ Flash       [DFLASH_READY] ⇄ [DFLASH_IN_FLIGHT]
 
 - [产品绑定](../../../src/mid/nvm/nvm_cvm0146.c)：18–28 限定分区，98–113 物理块，137–182 产品表与前台调用次序。
 - [NVM 写状态机](../../../src/mid/nvm/nvm_statemachine.c)：177–328 显式写，757–844 回读比对；[FEE](../../../src/mid/nvm/fee/fee.c)：650–705 提交索引，769–921 GC 复核与切换。
-- [Flash](../../../src/drivers/flash/flash_cvm0146.c)：96–211 判空、读、写、擦。
+- [Flash](../../../src/drivers/flash/flash_cvm0146.c)：判空、读、写、擦、被动观察。
 - [总体目标](../../01-总体设计/UFM平台总体建设目标与设计原则.md) · [模块接口规范](../../02-系统设计/UFM软件分层与模块接口规范.md) · [工程编码规范](../../04-工程规范/coding.md)。

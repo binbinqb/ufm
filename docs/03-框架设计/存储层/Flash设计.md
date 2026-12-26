@@ -1,15 +1,18 @@
 # Flash：一次 DFlash 编程何时算完成
 
+> Flash03：命令所有权迁出至 UFM 私有层，完成软件与目标验收。接口与介质格式保持 Flash01 合同。
+
 ## 1. 定位与边界
 
 Flash 层回答一个物理问题：**这些地址的字节是否已按要求读出、编程或擦除？** 它不认识产品块号，也不根据“非空”自行决定擦除。FEE 决定哪一扇区可以擦，产品绑定把允许范围交给驱动。
 
 ~~~text
 FEE 请求 → CVM0146 产品绑定（页 64、65）→ Flash（范围、对齐、分段）
-                                      → SDK（独占控制器、发令、检查结果）
+                                      → 私有 FTFC（独占控制器、发令、检查结果）
+                                      → 原厂寄存器接口 → FTFC
 ~~~
 
-DFlash 的物理窗口为 128 KiB；本产品的窗口只有 `[0x10010000, 0x10010800)`。物理页号 64 和 65 各 1024 B，最小编程单元 phrase 为 8 B。Flash01 已移除默认使用整片 DFlash 的入口。读、判空、编程和擦除都要求调用方显式传入分区。驱动校验物理边界和请求范围，分区归属仍由产品保证。
+本驱动限定的 DFlash 访问窗口为 128 KiB；本产品的窗口只有 `[0x10010000, 0x10010800)`。物理页号 64 和 65 各 1024 B，最小编程单元 phrase 为 8 B。Flash01 已移除默认使用整片 DFlash 的入口。读、判空、编程和擦除都要求调用方显式传入分区。驱动校验物理边界和请求范围，分区归属仍由产品保证。
 
 ## 2. 一次完整走查：向记录首地址写 8 B
 
@@ -17,25 +20,38 @@ DFlash 的物理窗口为 128 KiB；本产品的窗口只有 `[0x10010000, 0x100
 
 1. 调用方传入窗口、地址 `0x10010040`、源字节 `41 00 00 00 00 00 00 00` 和长度 8，调用 `flash_program`。
 2. 驱动内部调用 `flash_probe`。该 8 B 位于同一 1 KiB 扇区内，驱动提交一段 Read1s；全部检查完成后得到 `FLASH_OK + FLASH_BLANK`。
-3. SDK 发一次 phrase 编程命令，等控制器终态，再发 phrase 比较命令，以这 8 个输入字节为期望值。两步均成功，驱动返回 `FLASH_OK`。
-4. 随后若产品绑定收到读取请求，`flash_read_checked` 再探测同一 phrase。对这个含 `41` 的非空单元，SDK 先做 ECC 预检，再以两次对齐的 32 位总线读取数，检查总线状态，并用刚读出的字节核对 phrase。调用者得到原样的 8 B。
+3. 私有 FTFC 层发一次 phrase 编程命令，等控制器终态，再发 phrase 比较命令，以这 8 个输入字节为期望值。两步均成功，驱动返回 `FLASH_OK`。
+4. 随后若产品绑定收到读取请求，`flash_read_checked` 再探测同一 phrase。对这个含 `41` 的非空单元，私有 FTFC 层先做 ECC 预检，再以两次对齐的 32 位总线读取数，检查总线状态，并用刚读出的字节核对 phrase。调用者得到原样的 8 B。
 
 这次返回证明的是一条 phrase。上层记录的其他载荷及索引各有自己的写入结果；见 [FEE 的追加走查](FEE设计.md)。
 
 ## 3. 控制器状态机
 
-下图的状态名来自 checked 命令所有者；“已发出”以 SDK 启动命令为界。
+下图的状态名来自 checked 命令所有者；“已发出”以 `ftfc_run()` 写入 CCIF 启动命令为界。
 
 ~~~text
-DFLASH_READY
-  ├─ 前置门检拒绝 ───────────────────────────→ DFLASH_READY（本次未发令）
-  └─ 启动命令 → DFLASH_IN_FLIGHT
-                 ├─ 得到可信终态 → DFLASH_READY（再按命令解释成功或错误）
-                 └─ 预算耗尽或终态不可信 → DFLASH_QUARANTINED
+FTFC_READY
+  ├─ 前置门检拒绝 ───────────────────────────→ FTFC_READY（本次未发令）
+  └─ 启动命令 → FTFC_IN_FLIGHT
+                 ├─ 得到可信终态 → FTFC_READY（再按命令解释成功或错误）
+                 └─ 预算耗尽或终态不可信 → FTFC_QUARANTINED
                                          └─ 只读 observe → 仍隔离
 ~~~
 
-空闲要求不只是 CCIF=1。擦除挂起、自加载未完成、EEE 有效、已锁存 ECC 等各有自己的拒绝理由。入口和真正发令前分别取证；SDK 只清快照中确属命令的 ACCERR/PVIOL，不替其他总线主设备清历史错误。
+空闲要求不只是 CCIF=1。擦除挂起、自加载未完成、EEE 有效、已锁存 ECC 等各有自己的拒绝理由。入口和真正发令前分别取证；UFM 私有命令实现只清快照中确属命令的 ACCERR/PVIOL，不替其他总线主设备清历史错误。
+
+### 3.1 唯一命令所有权
+
+`flash_cvm0146.c` 负责分区、对齐、分段、返回码；`flash_ftfc_cvm0146.c/.h` 负责发令、ECC、终态及超时隔离。SDK 的 `FlashDrv_Init` 仍在启动时绑定实例、读取几何；`SystemInit` 仅设置启动阶段总线读时序。恢复原厂后不再依赖旧 SDK 命令入口的隔离门控，任何绕过公开 `flash_*` 的私有入口、其他旧发令入口、FTFC 中断回调或直接寄存器写入都是禁止的。
+
+~~~text
+flash_program -> flash_probe -> ftfc_section_checked (Read1s)
+              -> ftfc_program_checked (program -> compare)
+                             ↓
+             prepare -> FCCOB 参数 -> run -> 终态或隔离
+~~~
+
+单一前台上下文串行调用。三份 Flash SDK/reg 文件恢复原厂；不复制原厂 register 定义，其他厂商模块保持现状；私有层一次读取 FSTAT 取得一致快照，使用原厂单掩码 W1C 访问函数发令和清命令错误。隔离只因新系统生命周期重新初始化静态状态，不因调用 SDK 初始化或晚完成解除。该约束同样适用于将来单存储任务的 FreeRTOS 模式，不把状态变量当互斥锁。
 
 ## 4. 接口与数据
 
@@ -75,8 +91,8 @@ DFLASH_READY
 | 层级 | 已有证据 | 范围 |
 |---|---|---|
 | 已实现 | 限定窗口的同步操作、分段判空、超时隔离、被动观察 | CVM0146 checked 路径 |
-| Host | 模型覆盖边界、异步错误、超时、晚完成；14 项定向负对照 | 控制器物理行为由模型代替 |
-| 目标编译 | EVB 和 TurnLamp 构建已核；EVB 的产品绑定走 checked 路径 | 不代表两产品都运行存储或观察入口 |
+| Host（Flash01/D05 历史） | 模型覆盖边界、异步错误、超时、晚完成；14 项定向负对照 | 控制器物理行为由模型代替 |
+| 目标编译（Flash01 历史） | EVB 和 TurnLamp 构建已核；EVB 的产品绑定走当时 checked 路径 | 不代表两产品都运行存储或观察入口 |
 | 台架观测 | 只读取到 EEE 有效及历史 ECC 标志，已停止写擦验证 | 不证明哪条记录损坏，也不证明备份可恢复 |
 
 **实物测试结果（未测留空）：**
@@ -86,7 +102,7 @@ DFLASH_READY
 | 实际编程、擦后判空和晚完成 | |
 | 前台最坏阻塞与看门狗余量 | |
 
-版本、台架门槛和独立用例见 [D05 验收](../../07-评审与验证/存储验收/D05-CVM0146-DFlash命令与故障隔离验收.md)。
+Flash03 组合候选的独立双审、Host、目标与链接结果见 [Flash03 验收](../../07-评审与验证/存储验收/Flash03-FTFC迁出与原厂恢复验收.md)。历史版本、台架门槛和独立用例见 [D05 验收](../../07-评审与验证/存储验收/D05-CVM0146-DFlash命令与故障隔离验收.md)。
 
 ## 7. 设计目标与未实现项
 
@@ -112,8 +128,9 @@ DFLASH_READY
 ## 附录 C：精确索引
 
 - [flash.h](../../../src/include/ulp/flash.h)：23–44 几何与结果，46–101 checked 接口与被动观察。
-- [flash_cvm0146.c](../../../src/drivers/flash/flash_cvm0146.c)：57–124 范围及分段探测，125–189 读写，190–224 单扇区擦除及观察。
-- [flash_drv.c](../../../src/cpu/cvm0146/sdk/drivers/flash/flash_drv.c)：114–135 所有者与观察，165–286 发令门检和终态，318–381 读写及比较。
+- [flash_cvm0146.c](../../../src/drivers/flash/flash_cvm0146.c)：范围及分段探测、读写、单扇区擦除及观察。
+- [flash_ftfc_cvm0146.c](../../../src/drivers/flash/flash_ftfc_cvm0146.c)：私有所有者、FSTAT 快照、前置门控、命令完成和读写比较；[私有接口](../../../src/drivers/flash/flash_ftfc_cvm0146.h) 只供 Flash 包装层使用。
+- [flash_drv.c](../../../src/cpu/cvm0146/sdk/drivers/flash/flash_drv.c)：原厂实现，生产只允许由原厂 MCU 初始化路径调用 `FlashDrv_Init`。
 - [nvm_cvm0146.c](../../../src/mid/nvm/nvm_cvm0146.c)：18–28 产品分区，30–85 结果翻译。
 
 
@@ -124,5 +141,5 @@ DFLASH_READY
 - 主机运行 test_flash_cvm0146.py 与 test_nvm_cvm0146_checked.py，控制器模型和 FEE 联合检查通过。board-fstat 场景在 0x00101280 下返回 FLASH_ACCESS，模型发令次数为 0。此计数仅来自模型。
 - 仅编译一个隔离 cvm0146 EVB 工程，关闭 FLASH_NVM、NVM_CMD，保留 Shell 和 Flash 驱动。将 [只读探针](../../../scripts/tests/flash_evb_probe.inc) 追加至隔离副本 cvm0146_evb_cfg.c。Keil AC6 全量构建零错误、零警告。产品未加入 FPROBE 命令。
 - COM5 执行 FPROBE，分区末尾越界和非对齐请求均返回 FLASH_INVALID，输出哨兵保持不变。从 0x100103F8 开始的 16 字节跨扇区探测返回 FLASH_ACCESS。未取得有效判空结论，不能标记真实介质判空成功。
-- 恢复原转向灯固件后完整校验 1 MiB PFlash。9 秒收到 0x182 共 91 帧、0x183 共 180 帧，无错误帧。再次连接后只读 FTFC.FSTAT 得到 0x00101280，EEEVLD 置位，ACCERR 未置位。该值是恢复后观测，并非探测瞬间的快照。结果与仓库 SDK 的 FlashDrv_DFlashGate 拒绝 EEE 有效状态一致。
+- 恢复原转向灯固件后完整校验 1 MiB PFlash。9 秒收到 0x182 共 91 帧、0x183 共 180 帧，无错误帧。再次连接后只读 FTFC.FSTAT 得到 0x00101280，EEEVLD 置位，ACCERR 未置位。该值是恢复后观测，并非探测瞬间的快照。结果与当时 SDK checked 扩展的 FlashDrv_DFlashGate 拒绝 EEE 有效状态一致。
 - 本轮未写擦 DFlash，未更改 EEPROM 分区。下一步核对原厂手册、实际分区和存储需求，决定使用硬件 EEPROM 或在符合条件的器件上验证 FEE。不能为通过测试而绕过现有门控。

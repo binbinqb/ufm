@@ -1,6 +1,6 @@
 /**
  * @file    nvm_cvm0146_checked.c
- * @brief   Exercise the product FEE binding through the real checked DFlash driver and SDK.
+ * @brief   Exercise the product FEE binding through the real checked DFlash driver and vendor initialization.
  * @author  binbina <qingbinjia@qq.com>
  */
 /* One OS process per scenario. Reuse the D05 FTFC model; the counter below
@@ -207,6 +207,7 @@ int main(int argc, char **argv)
     } else {
         return 2;
     }
-    printf("%s: OK (%u commands, %u programs, %u erases)\n", test, commands, programs, erases);
+    printf("%s: OK (%u commands, %u programs, %u erases) trace=%08lx medium=%08lx\n",
+           test, commands, programs, erases, (unsigned long)command_hash, (unsigned long)medium_hash());
     return 0;
 }

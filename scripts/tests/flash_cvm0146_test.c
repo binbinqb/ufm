@@ -1,6 +1,6 @@
 /**
  * @file    flash_cvm0146_test.c
- * @brief   Exercise the real checked SDK and UFM driver with a host FTFC model.
+ * @brief   Exercise the real checked UFM driver and historical SDK with a host FTFC model.
  * @author  binbina <qingbinjia@qq.com>
  * @date    2026-12-23
  */
@@ -15,6 +15,9 @@
 #include "ftfc_reg.h"
 #include "ulp/sys.h"
 #include "ulp/flash.h"
+#ifndef TEST_HISTORICAL_DRIVER
+#include "flash_ftfc_cvm0146.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,11 +34,14 @@ static unsigned ahb_fault_at;
 static unsigned inject_after_snapshot;
 static uint32_t inject_flags;
 static uint32_t inject_at_launch;
+#ifdef TEST_HISTORICAL_DRIVER
 static unsigned notified;
-static unsigned irq_on_last_poll;
-static unsigned suspend_at;
 extern void FlashDrv_IrqHandler(FlashDrvType *);
 static void on_done(void) { ++notified; }
+#endif
+static uint32_t command_hash = 2166136261U;
+static unsigned irq_on_last_poll;
+static unsigned suspend_at;
 uint32_t host_snapshot(const FtfcRegType *reg)
 {
     const uint32_t sampled = reg->FSTAT;
@@ -97,7 +103,9 @@ uint8_t host_ready(const FtfcRegType *reg)
     ++polls;
     if (irq_on_last_poll == polls) {
         regs.FSTAT |= FTFC_FSTAT_CCIF_MASK;
+#ifdef TEST_HISTORICAL_DRIVER
         FlashDrv_IrqHandler(&cvm_mcu.flashDrv);
+#endif
     }
     return sampled;
 }
@@ -113,6 +121,13 @@ void host_launch(FtfcRegType *reg, uint8_t value)
     lengths[launched] = reg->FCCOB[5];
     trace[launched] = reg->FCCOB[0];
     ++launched;
+    printf("FCCOB=");
+    for (unsigned i = 0; i < sizeof(reg->FCCOB); ++i) {
+        const uint8_t byte = reg->FCCOB[i];
+        printf("%02x", byte);
+        command_hash = (command_hash ^ byte) * 16777619U;
+    }
+    puts("");
     reg->FSTAT |= inject_at_launch;
     const uint32_t sticky = reg->FSTAT & (FTFC_FSTAT_FL_DONE_MASK | FTFC_FSTAT_RSPERR_MASK | FTFC_FSTAT_FL_ERRF_MASK |
         FTFC_FSTAT_RDCOLERR_MASK | FTFC_FSTAT_ACCERR_MASK | FTFC_FSTAT_PVIOL_MASK |
@@ -128,6 +143,17 @@ void host_launch(FtfcRegType *reg, uint8_t value)
 
 #define VERIFY(x) do { if (!(x)) { fprintf(stderr, "FAIL line %d: %s (commands=%u polls=%u)\n", __LINE__, #x, launched, polls); return 1; } } while (0)
 
+/* Compare traces and product bytes in independent historical/candidate processes. */
+static uint32_t medium_hash(void)
+{
+    const uint8_t *bytes = (const void *)(uintptr_t)CVM_DFLASH_BASE;
+    uint32_t hash = 2166136261U;
+    for (size_t i = 0; i < FLASH_BYTES; ++i) {
+        hash = (hash ^ bytes[i]) * 16777619U;
+    }
+    return hash;
+}
+
 int main(int argc, char **argv)
 {
     const uintptr_t addr = CVM_DFLASH_BASE + 64U * FLASH_PAGE_SZ;
@@ -137,7 +163,7 @@ int main(int argc, char **argv)
     uint8_t data[16] = { 0 };
     const uint8_t pattern[16] = { 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16 };
     VERIFY(map_medium());
-    if (argc != 2) return 2;
+    if (argc != 2 && argc != 3) return 2;
     test = argv[1];
     regs.FSTAT = FTFC_FSTAT_FL_DONE_MASK | FTFC_FSTAT_CCIF_MASK;
     FlashDrv_Init(&cvm_mcu.flashDrv, &regs);
@@ -194,10 +220,17 @@ int main(int argc, char **argv)
         VERIFY(flash_erase_sector(&product, addr + 8) == FLASH_INVALID);
         VERIFY(flash_erase_sector(&product, addr + product.bytes) == FLASH_INVALID);
         VERIFY(flash_erase_sector(&product, addr - FLASH_PAGE_SZ) == FLASH_INVALID);
+#ifdef TEST_HISTORICAL_DRIVER
         VERIFY(FlashDrv_DFlashSectionChecked(&cvm_mcu.flashDrv, FLASHDRV_DF_PROBE,
             (uint32_t)addr + 1016, 16) == FLASHDRV_DF_INVALID);
         VERIFY(FlashDrv_DFlashSectionChecked(&cvm_mcu.flashDrv, FLASHDRV_DF_ERASE_SECTOR,
             (uint32_t)addr + 8, 1024) == FLASHDRV_DF_INVALID);
+#else
+        VERIFY(ftfc_section_checked(&cvm_mcu.flashDrv, FTFC_DF_PROBE,
+            (uint32_t)addr + 1016, 16) == FTFC_DF_INVALID);
+        VERIFY(ftfc_section_checked(&cvm_mcu.flashDrv, FTFC_DF_ERASE_SECTOR,
+            (uint32_t)addr + 8, 1024) == FTFC_DF_INVALID);
+#endif
         VERIFY(launched == 0 && obs == FLASH_NONBLANK);
     } else if (strcmp(test, "multi-error") == 0) {
         flags[0] = FTFC_FSTAT_MGSTAT0_MASK;
@@ -234,6 +267,7 @@ int main(int argc, char **argv)
         VERIFY(flash_read_checked(&product, addr, data, 8) == FLASH_QUARANTINED);
         VERIFY(flash_program(&product, addr, data, 8) == FLASH_QUARANTINED);
         VERIFY(flash_erase_sector(&product, addr) == FLASH_QUARANTINED);
+#ifdef TEST_HISTORICAL_DRIVER
         VERIFY(FlashDrv_Read1sSection(&cvm_mcu.flashDrv, (void *)addr, 8) == FLASHDRV_STATUS_BUSY);
         VERIFY(FlashDrv_ProgramPhrase(&cvm_mcu.flashDrv, (void *)addr, data, true) == FLASHDRV_STATUS_BUSY);
         VERIFY(FlashDrv_CheckEccState(&cvm_mcu.flashDrv, (void *)addr) == FLASHDRV_STATUS_BUSY);
@@ -241,7 +275,10 @@ int main(int argc, char **argv)
         VERIFY(regs.FSTAT == (FTFC_FSTAT_FL_DONE_MASK | FTFC_FSTAT_CCIF_MASK | FTFC_FSTAT_ACCERR_MASK));
         cvm_mcu.flashDrv.callback = on_done;
         FlashDrv_IrqHandler(&cvm_mcu.flashDrv);
-        VERIFY(notified == 0 && launched == 1 && obs == FLASH_NONBLANK);
+        VERIFY(notified == 0);
+#endif
+        VERIFY(regs.FSTAT == (FTFC_FSTAT_FL_DONE_MASK | FTFC_FSTAT_CCIF_MASK | FTFC_FSTAT_ACCERR_MASK));
+        VERIFY(launched == 1 && obs == FLASH_NONBLANK);
     } else if (strcmp(test, "program-read") == 0) {
         simulate_medium = 1;
         VERIFY(flash_program(&product, addr, pattern, 16) == FLASH_OK);
@@ -292,11 +329,13 @@ int main(int argc, char **argv)
         VERIFY(flash_erase_sector(&product, addr) == FLASH_OUTCOME_UNKNOWN && launched == 2);
         regs.FSTAT = FTFC_FSTAT_FL_DONE_MASK | FTFC_FSTAT_CCIF_MASK;
         VERIFY(flash_erase_sector(&product, addr) == FLASH_QUARANTINED && launched == 2);
+#ifdef TEST_HISTORICAL_DRIVER
     } else if (strcmp(test, "legacy-sdk") == 0) {
         flags[0] = FTFC_FSTAT_MGSTAT0_MASK;
         VERIFY(FlashDrv_Read1sSection(&cvm_mcu.flashDrv, (void *)addr, 8) == FLASHDRV_STATUS_ERROR);
         VERIFY(FlashDrv_Read1sSection(&cvm_mcu.flashDrv, (void *)addr, 8) == FLASHDRV_STATUS_SUCCESS);
         VERIFY(launched == 2);
+#endif
     } else if (strcmp(test, "eee") == 0) {
         cvm_mcu.flashDrv.eeevld = true;
         VERIFY(flash_probe(&product, addr, 8, &obs) == FLASH_ACCESS && launched == 0);
@@ -349,10 +388,12 @@ int main(int argc, char **argv)
         VERIFY((regs.FSTAT & (FTFC_FSTAT_ACCERR_MASK | FTFC_FSTAT_PVIOL_MASK)) == 0U);
     } else if (strcmp(test, "ownership") == 0) {
         regs.FCNFG = FTFC_FCNFG_CCIF_IE_MASK;
-        cvm_mcu.flashDrv.callback = on_done;
         VERIFY(flash_probe(&product, addr, 8, &obs) == FLASH_BUSY && launched == 0);
+#ifdef TEST_HISTORICAL_DRIVER
+        cvm_mcu.flashDrv.callback = on_done;
         FlashDrv_IrqHandler(&cvm_mcu.flashDrv);
         VERIFY(notified == 1);
+#endif
         regs.FCNFG = FTFC_FCNFG_ERS_SUS_MASK;
         VERIFY(flash_probe(&product, addr, 8, &obs) == FLASH_BUSY && launched == 0);
         regs.FCNFG = 0;
@@ -361,9 +402,14 @@ int main(int argc, char **argv)
     } else if (strcmp(test, "irq-window") == 0) {
         stuck = 1;
         irq_on_last_poll = FLASHDRV_CHECKED_POLL_LIMIT;
+#ifdef TEST_HISTORICAL_DRIVER
         cvm_mcu.flashDrv.callback = on_done;
+#endif
         VERIFY(flash_probe(&product, addr, 8, &obs) == FLASH_OUTCOME_UNKNOWN);
-        VERIFY(notified == 0 && launched == 1);
+#ifdef TEST_HISTORICAL_DRIVER
+        VERIFY(notified == 0);
+#endif
+        VERIFY(launched == 1);
     } else if (strcmp(test, "suspend-during-erase") == 0) {
         flags[0] = FTFC_FSTAT_MGSTAT0_MASK;
         suspend_at = 2;
@@ -371,7 +417,49 @@ int main(int argc, char **argv)
         VERIFY(flash_erase_sector(&product, addr) == FLASH_OUTCOME_UNKNOWN);
         VERIFY(launched == 2 && flash_observe_timeout(&info) && info.suspended && !info.completed_late);
         VERIFY(flash_erase_sector(&product, addr) == FLASH_QUARANTINED && launched == 2);
+    } else if (strcmp(test, "program-verify-timeout") == 0 ||
+               strcmp(test, "read-preflight-timeout") == 0 ||
+               strcmp(test, "read-verify-timeout") == 0) {
+        flash_timeout_info_t info;
+        simulate_medium = 1;
+        if (strcmp(test, "program-verify-timeout") == 0) {
+            stuck = 3;
+            VERIFY(flash_program(&product, addr, pattern, 8) == FLASH_OUTCOME_UNKNOWN);
+            VERIFY(memcmp((const void *)addr, pattern, 8) == 0);
+        } else {
+            memcpy((void *)addr, pattern, 8);
+            stuck = 3;
+            if (strcmp(test, "read-preflight-timeout") == 0) stuck = 2;
+            VERIFY(flash_read_checked(&product, addr, data, 8) == FLASH_OUTCOME_UNKNOWN);
+        }
+        VERIFY(launched == stuck && flash_observe_timeout(&info));
+        VERIFY(info.address == addr && info.opcode == FLASHDRV_OPCMD_PRSCHK && !info.completed_late);
+        regs.FSTAT = FTFC_FSTAT_CCIF_MASK; /* Terminal flag without autoload done. */
+        VERIFY(flash_observe_timeout(&info) && !info.completed_late);
+        regs.FSTAT |= FTFC_FSTAT_FL_DONE_MASK | FTFC_FSTAT_FL_ERRF_MASK;
+        VERIFY(flash_observe_timeout(&info) && !info.completed_late);
+        regs.FSTAT &= ~FTFC_FSTAT_FL_ERRF_MASK; /* Model late status transition. */
+        regs.FCNFG |= FTFC_FCNFG_ERS_SUS_MASK;
+        VERIFY(flash_observe_timeout(&info) && info.suspended && !info.completed_late);
+        regs.FCNFG = 0;
+        VERIFY(flash_observe_timeout(&info) && info.completed_late);
+        FlashDrv_Init(&cvm_mcu.flashDrv, &regs);
+        VERIFY(flash_probe(&product, addr, 8, &obs) == FLASH_QUARANTINED);
+        VERIFY(flash_read_checked(&product, addr, data, 8) == FLASH_QUARANTINED);
+        VERIFY(flash_program(&product, addr, pattern, 8) == FLASH_QUARANTINED);
+        VERIFY(flash_erase_sector(&product, addr) == FLASH_QUARANTINED);
+        VERIFY(launched == stuck && info.address == addr && info.opcode == FLASHDRV_OPCMD_PRSCHK);
     } else return 2;
-    printf("PASS %s commands=%u polls=%u\n", test, launched, polls);
+    printf("PASS %s commands=%u polls=%u trace=%08lx medium=%08lx status=%08lx obs=%u data=",
+           test, launched, polls, (unsigned long)command_hash, (unsigned long)medium_hash(),
+           (unsigned long)regs.FSTAT, (unsigned)obs);
+    for (unsigned i = 0; i < sizeof(data); ++i) printf("%02x", data[i]);
+    puts("");
+    if (argc == 3) {
+        FILE *image = fopen(argv[2], "wb");
+        VERIFY(image != NULL);
+        const size_t bytes = fwrite((const void *)(uintptr_t)CVM_DFLASH_BASE, 1, FLASH_BYTES, image);
+        VERIFY(fclose(image) == 0 && bytes == FLASH_BYTES);
+    }
     return 0;
 }
