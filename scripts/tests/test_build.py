@@ -169,6 +169,7 @@ class BuildTest(unittest.TestCase):
         self.assertIsNotNone(make, "GNU Make required")
         recipe = (
             "include .config\n"
+            f"include {ROOT.as_posix()}/src/product.mk\n"
             f"include {ROOT.as_posix()}/src/mid/dbc/Makefile\n"
             "$(info bench=$(filter generated/,$(obj-y)))\n"
             "obj-y :=\n"
@@ -178,7 +179,9 @@ class BuildTest(unittest.TestCase):
         )
         (self.work / "Makefile").write_text(recipe)
         for data, expected in ((PRESET, ["bench=", "evb=generated/"]),
-                               (PRESET.replace("CONFIG_EVB_RTE=y", ""), ["bench=generated/", "evb="])):
+                               (PRESET.replace("CONFIG_EVB_RTE=y", ""), ["bench=generated/", "evb="]),
+                               ((ROOT / "configs/turn_lamp.config").read_text(), ["bench=", "evb="]),
+                               ((ROOT / "configs/evb_body_demo.config").read_text(), ["bench=", "evb="])):
             self.config.write_text(data)
             actual = subprocess.check_output([make, "-s"], cwd=self.work, text=True)
             self.assertEqual(expected, actual.splitlines())

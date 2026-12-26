@@ -47,6 +47,7 @@ endif
 #create project file according to the result of 'make xconfig'
 -include $(AUTOCONFIG_MAKE_FILE)
 -include $(ENV_FILE)
+include src/product.mk
 -include $(M)Makefile
 -include $(TMPL_DIR)/Makefile
 
