@@ -9,7 +9,7 @@ FEE 请求 → CVM0146 产品绑定（页 64、65）→ Flash（范围、对齐�
                                       → SDK（独占控制器、发令、检查结果）
 ~~~
 
-DFlash 的物理窗口为 128 KiB；本产品的窗口只有 `[0x10010000, 0x10010800)`。物理页号 64 和 65 各 1024 B，最小编程单元 phrase 为 8 B。旧接口仍面向全物理窗口；产品 FEE 适配走带区域的 checked 接口。
+DFlash 的物理窗口为 128 KiB；本产品的窗口只有 `[0x10010000, 0x10010800)`。物理页号 64 和 65 各 1024 B，最小编程单元 phrase 为 8 B。Flash01 已移除默认使用整片 DFlash 的入口。读、判空、编程和擦除都要求调用方显式传入分区。驱动校验物理边界和请求范围，分区归属仍由产品保证。
 
 ## 2. 一次完整走查：向记录首地址写 8 B
 
@@ -49,7 +49,7 @@ DFLASH_READY
 
 `flash_region_t.start` 是首字节地址，`bytes` 是字节数；区域必须位于物理窗口并覆盖完整扇区。Read1s 按扇区切分，每段最多 128 个 phrase。先发现非空仍要完成后续分段；任何一段出错，整次探测没有空/非空结论。
 
-旧 `flash_Read/Write` 成功返回字节数，`flash_Erase` 成功返回 0；`flash_is_blank` 的 1/0 仅表示可靠的空/非空，错误为负。产品绑定中的 `writable` 用 probe 检查元数据，`fetch` 则取实际字节：有索引的全 FF 载荷仍可读作全 FF。存在性由 FEE 判断。
+迁移旧调用时，分别用 `flash_read_checked`、`flash_program`、`flash_erase_sector` 和 `flash_probe`。前三者和判空请求均以 FLASH_OK 表示成功。擦除一次只处理一个扇区。判空失败不得使用输出参数。产品绑定中的 `writable` 用 probe 检查元数据，`fetch` 则取实际字节：有索引的全 FF 载荷仍可读作全 FF。存在性由 FEE 判断。
 
 ## 5. 失败语义与反例
 
@@ -115,3 +115,14 @@ DFLASH_READY
 - [flash_cvm0146.c](../../../src/drivers/flash/flash_cvm0146.c)：57–124 范围及分段探测，125–189 读写，190–224 单扇区擦除及观察。
 - [flash_drv.c](../../../src/cpu/cvm0146/sdk/drivers/flash/flash_drv.c)：114–135 所有者与观察，165–286 发令门检和终态，318–381 读写及比较。
 - [nvm_cvm0146.c](../../../src/mid/nvm/nvm_cvm0146.c)：18–28 产品分区，30–85 结果翻译。
+
+
+## Flash01 接口收敛与实板记录
+
+[公共头取舍](../../04-工程规范/公共头文件设计取舍.md)说明了保留 flash_result_t 和 flash_blank_t 的原因。flash.h 不再间接包含 sys.h，单独重复包含通过 GCC C99 语法检查。原厂 SDK 未改动。
+
+- 主机运行 test_flash_cvm0146.py 与 test_nvm_cvm0146_checked.py，控制器模型和 FEE 联合检查通过。board-fstat 场景在 0x00101280 下返回 FLASH_ACCESS，模型发令次数为 0。此计数仅来自模型。
+- 仅编译一个隔离 cvm0146 EVB 工程，关闭 FLASH_NVM、NVM_CMD，保留 Shell 和 Flash 驱动。将 [只读探针](../../../scripts/tests/flash_evb_probe.inc) 追加至隔离副本 cvm0146_evb_cfg.c。Keil AC6 全量构建零错误、零警告。产品未加入 FPROBE 命令。
+- COM5 执行 FPROBE，分区末尾越界和非对齐请求均返回 FLASH_INVALID，输出哨兵保持不变。从 0x100103F8 开始的 16 字节跨扇区探测返回 FLASH_ACCESS。未取得有效判空结论，不能标记真实介质判空成功。
+- 恢复原转向灯固件后完整校验 1 MiB PFlash。9 秒收到 0x182 共 91 帧、0x183 共 180 帧，无错误帧。再次连接后只读 FTFC.FSTAT 得到 0x00101280，EEEVLD 置位，ACCERR 未置位。该值是恢复后观测，并非探测瞬间的快照。结果与仓库 SDK 的 FlashDrv_DFlashGate 拒绝 EEE 有效状态一致。
+- 本轮未写擦 DFlash，未更改 EEPROM 分区。下一步核对原厂手册、实际分区和存储需求，决定使用硬件 EEPROM 或在符合条件的器件上验证 FEE。不能为通过测试而绕过现有门控。

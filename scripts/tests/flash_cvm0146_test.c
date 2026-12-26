@@ -13,6 +13,7 @@
 #include <sys/mman.h>
 #endif
 #include "ftfc_reg.h"
+#include "ulp/sys.h"
 #include "ulp/flash.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -136,28 +137,29 @@ int main(int argc, char **argv)
     uint8_t data[16] = { 0 };
     const uint8_t pattern[16] = { 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16 };
     VERIFY(map_medium());
-    int rc;
     if (argc != 2) return 2;
     test = argv[1];
     regs.FSTAT = FTFC_FSTAT_FL_DONE_MASK | FTFC_FSTAT_CCIF_MASK;
     FlashDrv_Init(&cvm_mcu.flashDrv, &regs);
     if (strcmp(test, "access") == 0) {
         flags[0] = FTFC_FSTAT_ACCERR_MASK | FTFC_FSTAT_MGSTAT0_MASK;
-        rc = flash_is_blank((void *)addr, 8);
-        VERIFY(rc < 0 && launched == 1);
+        VERIFY(flash_probe(&product, addr, 8, &obs) == FLASH_ACCESS);
+        VERIFY(launched == 1 && obs == FLASH_NONBLANK);
     } else if (strcmp(test, "erase-gate") == 0) {
         flags[0] = FTFC_FSTAT_PVIOL_MASK;
-        rc = flash_Erase((void *)addr, 1);
-        VERIFY(rc < 0 && launched == 1);
+        VERIFY(flash_erase_sector(&product, addr) == FLASH_PROTECTED);
+        VERIFY(launched == 1 && obs == FLASH_NONBLANK);
     } else if (strcmp(test, "stuck") == 0) {
         stuck = 1;
-        rc = flash_is_blank((void *)addr, 8);
-        VERIFY(rc < 0 && launched == 1);
+        VERIFY(flash_probe(&product, addr, 8, &obs) == FLASH_OUTCOME_UNKNOWN);
+        VERIFY(launched == 1 && obs == FLASH_NONBLANK);
     } else if (strcmp(test, "blank") == 0) {
-        VERIFY(flash_is_blank((void *)addr, 8) == 1 && launched == 1);
+        VERIFY(flash_probe(&product, addr, 8, &obs) == FLASH_OK);
+        VERIFY(obs == FLASH_BLANK && launched == 1);
     } else if (strcmp(test, "data") == 0) {
         flags[0] = FTFC_FSTAT_MGSTAT0_MASK;
-        VERIFY(flash_is_blank((void *)addr, 8) == 0 && launched == 1);
+        VERIFY(flash_probe(&product, addr, 8, &obs) == FLASH_OK);
+        VERIFY(obs == FLASH_NONBLANK && launched == 1);
     } else if (strcmp(test, "prebusy") == 0) {
         regs.FSTAT = 0;
         VERIFY(flash_probe(&product, addr, 8, &obs) == FLASH_BUSY);
@@ -169,7 +171,9 @@ int main(int argc, char **argv)
         VERIFY(addresses[1] == addr + 1016 && addresses[2] == addr + 1024);
         VERIFY(lengths[1] == 0 && lengths[2] == 0);
         VERIFY(flash_probe(&product, addr, 1024, &obs) == FLASH_OK && lengths[3] == 127);
-        VERIFY(flash_is_blank((void *)(CVM_DFLASH_BASE + FLASH_BYTES - 8), 8) == 1);
+        const uintptr_t end = CVM_DFLASH_BASE + FLASH_BYTES;
+        const flash_region_t last = {end - FLASH_PAGE_SZ, FLASH_PAGE_SZ};
+        VERIFY(flash_probe(&last, end - 8, 8, &obs) == FLASH_OK && obs == FLASH_BLANK);
         VERIFY(launched == 5);
     } else if (strcmp(test, "reject") == 0) {
         VERIFY(flash_probe(&product, addr - 8, 8, &obs) == FLASH_INVALID);
@@ -188,8 +192,8 @@ int main(int argc, char **argv)
         VERIFY(flash_read_checked(&product, addr, NULL, 1) == FLASH_INVALID);
         VERIFY(flash_program(&product, addr, NULL, 8) == FLASH_INVALID);
         VERIFY(flash_erase_sector(&product, addr + 8) == FLASH_INVALID);
-        VERIFY(flash_Erase((void *)addr, SIZE_MAX) < 0);
-        VERIFY(flash_Erase((void *)(CVM_DFLASH_BASE + FLASH_BYTES - FLASH_PAGE_SZ), 2) < 0);
+        VERIFY(flash_erase_sector(&product, addr + product.bytes) == FLASH_INVALID);
+        VERIFY(flash_erase_sector(&product, addr - FLASH_PAGE_SZ) == FLASH_INVALID);
         VERIFY(FlashDrv_DFlashSectionChecked(&cvm_mcu.flashDrv, FLASHDRV_DF_PROBE,
             (uint32_t)addr + 1016, 16) == FLASHDRV_DF_INVALID);
         VERIFY(FlashDrv_DFlashSectionChecked(&cvm_mcu.flashDrv, FLASHDRV_DF_ERASE_SECTOR,
@@ -230,7 +234,6 @@ int main(int argc, char **argv)
         VERIFY(flash_read_checked(&product, addr, data, 8) == FLASH_QUARANTINED);
         VERIFY(flash_program(&product, addr, data, 8) == FLASH_QUARANTINED);
         VERIFY(flash_erase_sector(&product, addr) == FLASH_QUARANTINED);
-        VERIFY(flash_is_blank((void *)addr, 8) < 0 && flash_Erase((void *)addr, 1) < 0);
         VERIFY(FlashDrv_Read1sSection(&cvm_mcu.flashDrv, (void *)addr, 8) == FLASHDRV_STATUS_BUSY);
         VERIFY(FlashDrv_ProgramPhrase(&cvm_mcu.flashDrv, (void *)addr, data, true) == FLASHDRV_STATUS_BUSY);
         VERIFY(FlashDrv_CheckEccState(&cvm_mcu.flashDrv, (void *)addr) == FLASHDRV_STATUS_BUSY);
@@ -241,17 +244,17 @@ int main(int argc, char **argv)
         VERIFY(notified == 0 && launched == 1 && obs == FLASH_NONBLANK);
     } else if (strcmp(test, "program-read") == 0) {
         simulate_medium = 1;
-        VERIFY(flash_Write((void *)addr, pattern, 16) == 16);
+        VERIFY(flash_program(&product, addr, pattern, 16) == FLASH_OK);
         VERIFY(launched == 5 && trace[0] == FLASHDRV_OPCMD_SCTRD1S);
         VERIFY(trace[1] == FLASHDRV_OPCMD_PRSPGM && trace[2] == FLASHDRV_OPCMD_PRSCHK);
         VERIFY(trace[3] == FLASHDRV_OPCMD_PRSPGM && trace[4] == FLASHDRV_OPCMD_PRSCHK);
-        VERIFY(flash_Read(data, (void *)(addr + 3), 10) == 10 && memcmp(data, pattern + 3, 10) == 0);
+        VERIFY(flash_read_checked(&product, addr + 3, data, 10) == FLASH_OK && memcmp(data, pattern + 3, 10) == 0);
         VERIFY(launched == 11);
         VERIFY(flash_program(&product, addr, pattern, 8) == FLASH_NOT_ERASED && launched == 12);
-        VERIFY(flash_Erase((void *)addr, 1) == 0 && launched == 15);
+        VERIFY(flash_erase_sector(&product, addr) == FLASH_OK && launched == 15);
         VERIFY(trace[13] == FLASHDRV_OPCMD_SCTERS && lengths[13] == FLASHDRV_SCTERS_RETRY);
         VERIFY(flash_erase_sector(&product, addr) == FLASH_OK && launched == 16);
-        VERIFY(flash_Read(data, (void *)(addr + 1), 4) == 4 && launched == 17);
+        VERIFY(flash_read_checked(&product, addr + 1, data, 4) == FLASH_OK && launched == 17);
         VERIFY(data[0] == 0xff && data[3] == 0xff);
     } else if (strcmp(test, "prefix") == 0) {
         simulate_medium = 1;

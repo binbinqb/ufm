@@ -10,6 +10,7 @@
  * FEE -> writable / fetch -> physical blank probe / raw bytes, respectively.
  * FEE -> program / erase_sector -> checked DFlash; no retry on uncertain completion.
  */
+#include "ulp/sys.h"
 #include "ulp/flash.h"
 #include "nvm_cvm0146.h"
 #include "nvm_statemachine.h"

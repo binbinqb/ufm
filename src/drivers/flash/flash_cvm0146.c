@@ -5,13 +5,14 @@
  * @author  binbina <qingbinjia@qq.com>
  */
 /*
- * Legacy flash_Read/Write/is_blank/Erase use the physical window; new callers pass their region.
+ * 所有操作都先检查产品分区，再访问控制器。
  * flash_program -> flash_probe before programming; then FlashDrv_DFlashProgramChecked per phrase.
  * flash_read_checked -> flash_probe per phrase; only nonblank phrases take the SDK ECC/read path.
  * flash_erase_sector -> flash_probe; only proven nonblank triggers erase; probe again before OK.
  * The SDK owns command launch and quarantine. No UFM retry or late publication of success.
  */
 #include "ulp/flash.h"
+#include "ulp/sys.h"
 #include <string.h>
 
 #define PHRASE_BYTES FLASHDRV_PHRASE_SIZE /**< @brief DFlash programming unit in bytes. */
@@ -20,38 +21,8 @@
 #error Check CVM0146 DFlash geometry
 #endif
 
-/* For the historical raw driver API, not a product's FEE allocation. */
+/* 物理范围只用于检查产品分区是否越界。 */
 static const flash_region_t physical_window = { CVM_DFLASH_BASE, FLASH_BYTES };
-
-int flash_page_get_size(int page)
-{
-	if ((unsigned)page >= FLASH_PAGES) {
-		return 0;
-	}
-	return FLASH_PAGE_SZ;
-}
-
-int flash_get_size(void)
-{
-	return FLASH_BYTES;
-}
-
-int flash_get_page(int addr)
-{
-	unsigned offset = (unsigned)addr - CVM_DFLASH_BASE;
-	if (offset >= FLASH_BYTES) {
-		return -1;
-	}
-	return (int)(offset / FLASH_PAGE_SZ);
-}
-
-int flash_get_addr(int page)
-{
-	if (flash_page_get_size(page) == 0) {
-		return -1;
-	}
-	return (int)(CVM_DFLASH_BASE + (unsigned)page * FLASH_PAGE_SZ);
-}
 
 /* Subtract only after checking the lower bound; never form an unchecked end address. */
 static bool contains(const flash_region_t *region, uintptr_t addr, size_t bytes)
@@ -221,48 +192,4 @@ bool flash_observe_timeout(flash_timeout_info_t *info)
 	info->suspended = observation.suspended;
 	info->completed_late = observation.complete;
 	return true;
-}
-
-int flash_is_blank(const void *addr, size_t bytes)
-{
-	flash_blank_t blank;
-	if (flash_probe(&physical_window, (uintptr_t)addr, bytes, &blank) != FLASH_OK) {
-		return -1;
-	}
-	return blank == FLASH_BLANK;
-}
-
-int flash_Read(void *dest, const void *src, size_t bytes)
-{
-	if (flash_read_checked(&physical_window, (uintptr_t)src, dest, bytes) != FLASH_OK) {
-		return -1;
-	}
-	return (int)bytes;
-}
-
-int flash_Write(const void *dest, const void *src, size_t bytes)
-{
-	if (flash_program(&physical_window, (uintptr_t)dest, src, bytes) != FLASH_OK) {
-		return -1;
-	}
-	return (int)bytes;
-}
-
-int flash_Erase(const void *dest, size_t pages)
-{
-	uintptr_t addr = (uintptr_t)dest;
-	if (pages == 0 || pages > FLASH_PAGES || addr % FLASH_PAGE_SZ != 0) {
-		return -1;
-	}
-	if (!allowed(&physical_window, addr, pages * FLASH_PAGE_SZ)) {
-		return -1;
-	}
-	while (pages > 0) {
-		if (flash_erase_sector(&physical_window, addr) != FLASH_OK) {
-			return -1;
-		}
-		addr += FLASH_PAGE_SZ;
-		--pages;
-	}
-	return 0;
 }
