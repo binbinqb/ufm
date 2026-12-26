@@ -13,14 +13,9 @@
 #include "ulp/sys.h"
 
 
-#if CONFIG_CPU_CM32M10X == 1
-#include "cm32m101a.h"
-#include "cm32m101a_rcc.h"
-#endif
 
 static volatile uint32_t jiffies;
 
-#if CONFIG_CPU_CVM0146 == 1
 /** @brief Current-boot debugger reason; ordinary RAM, not a retained fault
  * record. */
 enum systick_start_error {
@@ -78,22 +73,6 @@ void time_init(void) {
     stop_systick_start(SYSTICK_REGISTER_MISMATCH);
   }
 }
-#else
-void time_init(void) {
-  uint32_t sys_hz = 0;
-#if CONFIG_CPU_CM32M10X == 1
-  {
-    RCC_ClocksType clks;
-    RCC_GetClocksFreqValue(&clks);
-    sys_hz = clks.SysclkFreq;
-  }
-#endif
-  jiffies = 0;
-  if (SysTick_Config(sys_hz / 1000))
-    while (1) {
-    }
-}
-#endif
 
 void time_on_halt_enter(void) {}
 
@@ -116,9 +95,7 @@ void time_on_sync(int32_t ms_elapsed) {
   jiffies += ms_elapsed;
 }
 
-#if CONFIG_CPU_CVM0146 == 1
 uint32_t time_now_ms(void) { return jiffies; }
-#endif
 
 time_t time_get(int32_t ms) {
   const time_t deadline = (time_t)(jiffies + ms);
@@ -146,11 +123,8 @@ void mdelay(int16_t ms) {
 #endif
 }
 
-/* sys core clock = 80MHz, each loop takes up 5 cycles
-so nloops = us / ((1/80mhz)*5) = us * 80 / 5
-*/
+/* Measure elapsed SysTick counts across counter reloads. */
 void udelay(int16_t us) {
-#if CONFIG_CPU_CVM0146 == 1
   if (us <= 0)
     return;
   uint32_t period = SysTick->LOAD + 1;
@@ -164,10 +138,4 @@ void udelay(int16_t us) {
     remaining -= elapsed;
     prev = now;
   }
-#else
-  us -= 5;
-  int nloops = us * (80 / 5);
-  while (nloops-- > 0)
-    ;
-#endif
 }

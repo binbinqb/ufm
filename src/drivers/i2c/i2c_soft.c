@@ -30,7 +30,6 @@
 #include "ulp/sys.h"
 #include "ulp/i2c.h"
 #include "ulp/gpio.h"
-#include "stm32f1xx.h"
 
 #define CONFIG_SYS_I2C_EEPROM_ADDR_OVERFLOW 0x00
 
@@ -40,49 +39,6 @@ static int gpio_scl = 0;
 static int gpio_sda = 0;
 #endif
 
-#if CONFIG_CPU_STM32F10X == 1
-	#if CONFIG_I2C_PINMAP_I2C1
-	GPIO_DECLARE(GPIO_OD1, PB06, I2CS_SCL)
-	GPIO_DECLARE(GPIO_OD1, PB07, I2CS_SDA)
-	#define I2C_READ     ((GPIOB->IDR & (1 << 7)) ? 1 : 0)
-	#define I2C_SDA(bit) do { \
-		if(bit) GPIOB->BSRR = 1 << 7; \
-		else GPIOB->BRR = 1 << 7; \
-	} while(0)
-	#define I2C_SCL(bit) do { \
-		if(bit) GPIOB->BSRR = 1 << 6; \
-		else GPIOB->BRR = 1 << 6; \
-	} while(0)
-	#endif
-
-	#if CONFIG_I2C_PINMAP_I2C2
-	GPIO_DECLARE(GPIO_OD1, PB10, I2CS_SCL)
-	GPIO_DECLARE(GPIO_OD1, PB11, I2CS_SDA)
-	#define I2C_READ     ((GPIOB->IDR & (1 << 11)) ? 1 : 0)
-	#define I2C_SDA(bit) do { \
-		if(bit) GPIOB->BSRR = 1 << 11; \
-		else GPIOB->BRR = 1 << 11; \
-	} while(0)
-	#define I2C_SCL(bit) do { \
-		if(bit) GPIOB->BSRR = 1 << 10; \
-		else GPIOB->BRR = 1 << 10; \
-	} while(0)
-	#endif
-
-	#if CONFIG_I2C_PINMAP_PC01
-	GPIO_DECLARE(GPIO_OD1, PC00, I2CS_SCL)
-	GPIO_DECLARE(GPIO_OD1, PC01, I2CS_SDA)
-	#define I2C_READ     ((GPIOC->IDR & (1 << 1)) ? 1 : 0)
-	#define I2C_SDA(bit) do { \
-		if(bit) GPIOC->BSRR = 1 << 1; \
-		else GPIOC->BRR = 1 << 1; \
-	} while(0)
-	#define I2C_SCL(bit) do { \
-		if(bit) GPIOC->BSRR = 1 << 0; \
-		else GPIOC->BRR = 1 << 0; \
-	} while(0)
-	#endif
-#endif
 
 static inline void I2C_INIT_FUNC(void) {
 #if CONFIG_I2C_PINMAP_GPIO == 1

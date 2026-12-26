@@ -13,4 +13,3 @@ ifeq ($(CONFIG_WITH_RTOS),y)
 endif
 
 obj-$(CONFIG_LIB_SHELL) += shell/
-obj-$(CONFIG_LIB_LWIP) += lwip/

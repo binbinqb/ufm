@@ -10,9 +10,6 @@
 #include "ulp/os.h"
 #include "shell/shell.h"
 
-#if CONFIG_LIB_LWIP == 1
-#include "ulp/net.h"
-#endif
 
 int sys_ecode = 0;
 const char *sys_emsg = "OK";
@@ -51,12 +48,6 @@ void sys_update(void)
 		shell_Update();
 		#endif
 
-#if CONFIG_WITH_RTOS == 1
-#else
-		#if CONFIG_LIB_LWIP == 1
-		net_update();
-		#endif
-#endif
 	}
 
 #if CONFIG_SYS_TIMER == 1

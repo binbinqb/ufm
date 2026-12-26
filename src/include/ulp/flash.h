@@ -102,26 +102,6 @@
 
 	/* Writes require whole, erased 8-byte phrases. */
 	int flash_is_blank(const void *addr, size_t bytes);
-#elif CONFIG_CPU_STM32F10X == 1
-	#define FLASH_PAGE_SZ		flash_page_get_size(0)
-	#define FLASH_BYTES			flash_get_size()
-	#define FLASH_PAGES			flash_get_page(FLASH_BYTES)
-	#define FLASH_ADDR(page)	flash_get_addr(page)
-#elif CONFIG_CPU_STM32G0XX == 1
-	#define FLASH_PAGE_SZ		flash_page_get_size(0)
-	#define FLASH_BYTES			flash_get_size()
-	#define FLASH_PAGES			flash_get_page(FLASH_BYTES)
-	#define FLASH_ADDR(page)	flash_get_addr(page)
-#elif CONFIG_CPU_ADUC706X
-	/*ADUC7061 FLASH 16K X 16bit*/
-	#define FLASH_PAGE_SZ		512
-	#define FLASH_PAGES			(64 - 4) /*upper 2k is reserved for aduc 'kernel'*/
-	#define FLASH_ADDR(page)	(0x00080000 + (page) * 512)
-#elif CONFIG_CPU_STM32F4 == 1
-	#define FLASH_PAGE_SZ		16384
-	#define FLASH_BYTES			flash_get_size()
-	#define FLASH_PAGES			flash_get_page(FLASH_BYTES)
-	#define FLASH_ADDR(page)	flash_get_addr(page)
 #else
 	#define FLASH_PAGE_SZ		flash_page_get_size(0)
 	#define FLASH_BYTES			flash_get_size()

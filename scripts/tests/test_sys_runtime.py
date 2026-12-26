@@ -15,32 +15,31 @@ class SystemRuntime(unittest.TestCase):
                 path = tmp / header
                 path.parent.mkdir(exist_ok=True)
                 path.touch()
+            # Host libc supplies the fixed-width types used by the list helpers.
+            (tmp / "linux").mkdir()
+            (tmp / "linux/types.h").write_text("#include <stdint.h>\n#include <asm/types.h>\n")
             (tmp / "ulp_cpu.h").write_text("""
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 extern uint32_t mask;
-#define __get_PRIMASK() mask
 #define __get_BASEPRI() mask
-#define __set_PRIMASK(x) (mask = (x))
 #define __set_BASEPRI(x) (mask = (x))
-#define __disable_irq() (mask = 1)
 """)
             source = (ROOT / "src/lib/sys/sys.c").read_text(encoding="utf8")
             body = source[source.index("void sys_update(void)"):source.index("__weak void sys_mdelay")]
             (tmp / "update.inc").write_text(body, encoding="utf8")
-            for core in ("CM0", "CM3", "CM4"):
-                for enabled in (0, 1):
-                    with self.subTest(core=core, timer=enabled):
-                        exe = tmp / "runtime.exe"
-                        subprocess.run([
-                            "gcc", "-std=gnu99", "-O2", "-Werror=implicit-function-declaration",
-                            "-Wno-pointer-to-int-cast", "-I", str(tmp), "-I", "src/include",
-                            f"-DCONFIG_CORE_{core}=1", f"-DCONFIG_SYS_TIMER={enabled}",
-                            "scripts/tests/sys_runtime.c", "src/lib/sys/sys_timer.c",
-                            "-o", str(exe),
-                        ], cwd=ROOT, check=True)
-                        subprocess.run([exe], cwd=tmp, check=True, timeout=5)
+            for enabled in (0, 1):
+                with self.subTest(timer=enabled):
+                    exe = tmp / "runtime.exe"
+                    subprocess.run([
+                        "gcc", "-std=c99", "-Dtypeof=__typeof__", "-O2", "-Werror=implicit-function-declaration",
+                        "-Wno-pointer-to-int-cast", "-I", str(tmp), "-I", "src/include",
+                        "-DCONFIG_CORE_CM4=1", f"-DCONFIG_SYS_TIMER={enabled}",
+                        "scripts/tests/sys_runtime.c", "src/lib/sys/sys_timer.c",
+                        "-o", str(exe),
+                    ], cwd=ROOT, check=True)
+                    subprocess.run([exe], cwd=tmp, check=True, timeout=5)
 
     def test_board_status(self):
         with tempfile.TemporaryDirectory() as folder:

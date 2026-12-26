@@ -114,6 +114,14 @@ def check_config(fname):
 	check_clock_config(settings, duplicate)
 	read_make_env()
 	enabled = {key for key, value in settings.items() if value.rstrip() in ("y", "1")}
+	for key in sorted(enabled):
+		if key in ("CONFIG_LIB_LWIP", "CONFIG_DRIVER_MAC", "CONFIG_DRIVER_RTC",
+		           "CONFIG_DRIVER_DAC0", "CONFIG_DRIVER_UCPD1", "CONFIG_DRIVER_UCPD2"):
+			raise ValueError("No CVM0146 backend for " + key)
+		if re.fullmatch(r"CONFIG_(DRIVER_(UART|SPI|I2C|PWM)|CONSOLE_UART)[0-9]+", key):
+			if key not in ("CONFIG_DRIVER_UART2", "CONFIG_CONSOLE_UART2", "CONFIG_DRIVER_SPI1",
+			               "CONFIG_DRIVER_I2C0", "CONFIG_DRIVER_PWM2"):
+				raise ValueError("No CVM0146 backend for " + key)
 
 	header_values, header_duplicates = read_header("autoconfig.h")
 	check_header_platform(header_values, header_duplicates, task)
@@ -199,9 +207,9 @@ def check_config(fname):
 			for key in sorted(enabled):
 				if key.startswith("CONFIG_DRIVER_") and key not in probe_drivers:
 					raise ValueError("EVB Body Demo cold probe does not support " + key)
-				# All declared console switches except UART2 are disallowed;
+				# All console switches except UART2 are disallowed;
 				# the numeric baud setting is not a boolean build switch.
-				if key.startswith("CONFIG_CONSOLE_") and key in build_switches:
+				if key.startswith("CONFIG_CONSOLE_") and key != "CONFIG_CONSOLE_BAUD":
 					if key != "CONFIG_CONSOLE_UART2":
 						raise ValueError("EVB Body Demo cold probe does not support " + key)
 				if key.startswith("CONFIG_LIB_") or "CMD" in key:

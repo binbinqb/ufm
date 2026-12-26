@@ -13,7 +13,6 @@ if [ "$CONFIG_RTOS_TOS" = "y" ]; then
 		TencentOS_tiny          CONFIG_RTOS_TOS \
 	" TencentOS_tiny
 fi
-bool 'module - lwip' CONFIG_LIB_LWIP y
 
 mainmenu_option next_comment
 	comment 'common'
@@ -37,12 +36,5 @@ if [ "$CONFIG_LIB_SHELL" = "y" ]; then
 	mainmenu_option next_comment
 		comment 'shell'
 		source src/lib/shell/Kconfig
-	endmenu
-fi
-
-if [ "$CONFIG_LIB_LWIP" = "y" ]; then
-	mainmenu_option next_comment
-		comment 'lwip'
-		source src/lib/lwip/Kconfig
 	endmenu
 fi

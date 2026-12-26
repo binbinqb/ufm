@@ -756,16 +756,6 @@
           </Files>
         </Group>
         <Group>
-          <GroupName>src/drivers/ucpd/</GroupName>
-          <Files>
-            <File>
-              <FileName>ucpd.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\src\drivers\ucpd\ucpd.c</FilePath>
-            </File>
-          </Files>
-        </Group>
-        <Group>
           <GroupName>src/lib/common/</GroupName>
           <Files>
             <File>

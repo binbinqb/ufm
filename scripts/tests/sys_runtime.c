@@ -70,14 +70,9 @@ static void check_mask(unsigned initial, unsigned expected)
 
 int main(void)
 {
-#if CONFIG_CORE_CM0 == 1
-	check_mask(0, 1);
-	check_mask(1, 1);
-#else
 	check_mask(0, 64);
 	check_mask(32, 32);
 	check_mask(128, 64);
-#endif
 	mask = 0;
 	sys_timer_init();
 	assert(sys_alarm(0, victim) == 0);

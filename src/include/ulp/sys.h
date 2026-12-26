@@ -46,11 +46,7 @@ extern char sys_line[CONFIG_SYS_LINE_SIZE];
 #include "ulp/sys_irq.h"
 
 /* 仅供 Shell 屏蔽测试使用，不作为成对临界区入口。 */
-#if CONFIG_CORE_CM0 == 1
-#define sys_protect_ex(p)  __disable_interrupt()
-#else
 #define sys_protect_ex(p)  __set_BASEPRI((p) << 6)
-#endif
 
 void __sys_init(void);
 void __sys_tick(void);

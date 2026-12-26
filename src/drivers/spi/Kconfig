@@ -4,11 +4,7 @@
 # Written by miaofng@2010
 #
 
-bool 'spi0 driver' CONFIG_DRIVER_SPI0 n
 bool 'spi1 driver' CONFIG_DRIVER_SPI1 n
-bool 'spi2 driver' CONFIG_DRIVER_SPI2 n
-bool 'spi3 driver' CONFIG_DRIVER_SPI3 n
-bool 'spi4 driver' CONFIG_DRIVER_SPI4 n
 
 bool "enable spi dma support" CONFIG_SPI_DMA
 

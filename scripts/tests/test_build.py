@@ -183,11 +183,19 @@ class BuildTest(unittest.TestCase):
             actual = subprocess.check_output([make, "-s"], cwd=self.work, text=True)
             self.assertEqual(expected, actual.splitlines())
 
+    def test_removed_backends_are_rejected(self):
+        for key in ("CONFIG_LIB_LWIP", "CONFIG_DRIVER_RTC", "CONFIG_DRIVER_UART1",
+                    "CONFIG_DRIVER_SPI2", "CONFIG_DRIVER_I2C1", "CONFIG_DRIVER_PWM3",
+                    "CONFIG_DRIVER_DAC0", "CONFIG_DRIVER_UCPD1", "CONFIG_DRIVER_MAC"):
+            with self.subTest(key=key):
+                self.configure(PRESET + f"\n{key}=y\n")
+                self.assertIn(key, self.run_script("prj.py", "check", ".config", success=False))
+
     def test_command_objects(self):
         make = shutil.which("mingw32-make") or shutil.which("make")
         self.assertIsNotNone(make, "GNU Make required")
         folders = ["lib", "drivers/adc", "drivers/can", "drivers/crc",
-                   "drivers/uart", "drivers/lcd", "drivers/dac", "drivers/ucpd",
+                   "drivers/uart", "drivers/lcd",
                    "tasks/cvm0146_evb"]
         recipe = "include .config\n"
         for folder in folders:
@@ -195,7 +203,7 @@ class BuildTest(unittest.TestCase):
         recipe += "$(info objects=$(obj-y))\nall: ;\n"
         (self.work / "Makefile").write_text(recipe)
         data = PRESET + "\nCONFIG_ADC_SCOPE=y\nCONFIG_DRIVER_LCD=y\n"
-        for flag in ("CMD_JCAN", "UART_CMD_JLIN", "UART_CMD", "LCD_CMD", "DAC_CMD", "UCPD_CMD"):
+        for flag in ("CMD_JCAN", "UART_CMD_JLIN", "UART_CMD", "LCD_CMD"):
             data += f"CONFIG_{flag}=y\n"
         evb_flags = ("EVB_LIS_CMD", "EVB_RGB_CMD", "EVB_EEPROM_CMD")
         for disabled in ((), ("CAN_CMD",), ("LIB_SHELL",), ("CANIF_CMD",), evb_flags):
@@ -212,7 +220,7 @@ class BuildTest(unittest.TestCase):
             self.assertIn("comm.o", objects)
             self.assertIn("evb_io.o", objects)
             for obj in ("shell/", "adc_cmd.o", "adc_scope.o", "crc_cmd.o", "can_jcmd.o",
-                        "lin_jcmd.o", "uart_cmd.o", "lcd_cmd.o", "dac_cmd.o", "ucpd_cmd.o"):
+                        "lin_jcmd.o", "uart_cmd.o", "lcd_cmd.o"):
                 self.assertEqual(obj in objects, shell, obj)
             self.assertIn("can0_cvm0146.o", objects)
             self.assertIn("cvm0146_uart2.o", objects)

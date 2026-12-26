@@ -116,13 +116,8 @@ static int cmd_adc_func(int argc, char *argv[]) {
 #else
       float v = adc->read(name);
 #endif
-#if CONFIG_CPU_STM8L == 1
-      printf("<+0, {'ad':'0x%04X', 'mv':%04d, 'name':'%s'}\n", d,
-             (int)(v * 1000), name);
-#else
       printf("<+0, {'d':'0x%04X', 'v':%.6f, 'name':'%s', 'value':%.6f}\n", d,
              v / gain, name, v);
-#endif
       return 0;
     }
   }

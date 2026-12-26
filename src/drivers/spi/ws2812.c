@@ -67,11 +67,7 @@ void ws2812_init(const spi_bus_t *spi)
 	spi_cfg_t cfg = {
 		.cpol = 0, //not used
 		.cpha = 0, //not used
-#if CONFIG_CPU_HC32L13X == 1
-		.bits = 8,
-#else
 		.bits = 16,
-#endif
 		.bseq = 1,
 		.freq = CONFIG_WS2812_MHZ * 1000000, //18000000, //55.5nS per MOSI bit
 	};
@@ -87,11 +83,6 @@ static void ws2812_memset(uint16_t *vram, int grb)
 		int code = grb & (1 << (WS2812_CBITS - 1 - i)) ? WS2812_CODE1 : WS2812_CODE0;
 		code = WS2812_INV ? ~code : code;
 		vram[i] = code;
-#if CONFIG_CPU_HC32L13X == 1
-		/*hc32l13x only support 8bit mode and msb first
-		but mcu is little endian, so we needs to change vram@uint16_t to big endian*/
-		vram[i] = (code >> 8) | ((code & 0xFF) << 8);
-#endif
 	}
 
 	vram[WS2812_CBITS] = WS2812_INV ? -1 : 0; //force MOSI to low level
