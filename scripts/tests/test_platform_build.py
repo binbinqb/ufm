@@ -396,6 +396,7 @@ class NativePlatformTest(unittest.TestCase):
         other_icf.write_bytes(b"alternate scatter")
         decoy_before = (digest_tree(other_build), other_project.read_bytes(), other_icf.read_bytes())
         commands = [
+            ("prj", "CONFIG_USE_STDPERIPH=y"),
             ("prj", "CONFIG_CPU_STM8L=y"), ("prj", "CONFIG_IAR=y"),
             ("prj", "CONFIG_TASK_BCM=y"), ("prj", "CONFIG_CORE_CM4=y"),
             ("prj", "CONFIG_DRIVER_CAN0=n"), ("prj", "CONFIG_CAN_MANAGED=y"),
