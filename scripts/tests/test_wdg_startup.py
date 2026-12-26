@@ -8,7 +8,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parents[1] / "src"
 SDK = SRC / "cpu/cvm0146/sdk"
-CASES = ("cold", "cold-masked", "delayed", "disabled-reconfigure", "inherit",
+CASES = ("wrap", "cold", "cold-masked", "delayed", "disabled-reconfigure", "inherit",
          "inherit-int", "inherit-debug", "inherit-stop", "inherit-window",
          "inherit-lpo", "inherit-div", "inherit-update", "inherit-rcs", "inherit-timeout",
          "pre-sync-stuck", "locked-disabled", "prior-open", "byte-test",

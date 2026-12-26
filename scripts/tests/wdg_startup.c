@@ -27,7 +27,7 @@ static jmp_buf stopped;
 static const char *scenario;
 static unsigned primask, initial_mask, config_transactions, reads, legacy_ack_reads, ready;
 static unsigned sync_delay, first_delay;
-static int now_ms;
+static uint32_t now_ms;
 unsigned ext_init, ext_feed;
 
 static bool named(const char *name) { return strcmp(scenario, name) == 0; }
@@ -42,8 +42,16 @@ void time_isr(void) {}
 void __sys_tick(void) {}
 uint32_t __get_PRIMASK(void) { return primask; }
 void __disable_irq(void) { primask = 1U; }
-time_t time_get(int ms) { return now_ms + ms; }
-int32_t time_left(time_t deadline) { return (int32_t)(deadline - now_ms); }
+time_t time_get(int ms)
+{
+    uint32_t deadline = now_ms + (uint32_t)ms;
+    if (deadline == 0U) {
+        return 1;
+    }
+    return deadline;
+}
+
+int32_t time_left(time_t deadline) { return (int32_t)((uint32_t)deadline - now_ms); }
 void host_stop(void) { longjmp(stopped, 1); }
 int ResetDrv_IsResetCaused(int *drv, int cause) { (void)drv; (void)cause; return 0; }
 
@@ -195,6 +203,10 @@ int main(int argc, char **argv)
         return 0;
     }
     WdgDrv_StartResultType expected = prepare();
+    if (named("wrap")) {
+        /* The first 1000 ms deadline lands on reserved tick zero. */
+        now_ms = UINT32_MAX - 999U;
+    }
     const bool needs_write = named("post-first-stuck") || named("post-sync-stuck") ||
         named("post-sync-masked") || named("post-unlocked") || named("post-test") || named("write-ignored") ||
         expected == WDGDRV_CONFIGURED;
@@ -213,6 +225,30 @@ int main(int argc, char **argv)
     if (expected == WDGDRV_INHERITED) assert(bank.CNT == 73U);
     assert(ready == 1U && ext_init == 1U && reads != 0U);
     if (named("delayed")) assert(first_delay == 0U && sync_delay == 0U);
+    if (named("wrap")) {
+        now_ms = 0U;
+        sys_feed();
+        assert(bank.CNT != REFRESH_KEY);
+        now_ms = 1U;
+        sys_feed();
+        assert(bank.CNT == REFRESH_KEY && periodic_refresh_writes == 1U);
+
+        /* A late foreground loop refreshes once and schedules from now. */
+        bank.CNT = 123U;
+        now_ms = 2501U;
+        sys_feed();
+        assert(bank.CNT == REFRESH_KEY && periodic_refresh_writes == 2U);
+        bank.CNT = 124U;
+        sys_feed();
+        now_ms = 3500U;
+        sys_feed();
+        assert(bank.CNT == 124U && periodic_refresh_writes == 2U);
+        now_ms = 3501U;
+        sys_feed();
+        assert(bank.CNT == REFRESH_KEY && periodic_refresh_writes == 3U);
+        assert(ext_feed == 6U);
+        return 0;
+    }
     now_ms = 999; sys_feed();
     assert(bank.CNT != REFRESH_KEY && ext_feed == 1U);
     now_ms = 1000; sys_feed();
