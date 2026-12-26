@@ -35,8 +35,8 @@ def plan_for(geo, identity, key, value, entries, offset):
     commit = (b"REC2" + struct.pack("<IIBQH", geo.layout, geo.fingerprint(),
                                   zone, generation, slot) + wire + value)
     tag = struct.pack("<I", oracle.crc(commit)) + b"REC2"
-    return (oracle.phrase_actions(zone, offset, payload)
-            + oracle.phrase_actions(zone, slot, wire)
+    return (oracle.phrase_actions(zone, slot, wire)
+            + oracle.phrase_actions(zone, offset, payload)
             + oracle.phrase_actions(zone, slot + 8, tag))
 
 
@@ -160,25 +160,25 @@ class FeeV2Append(unittest.TestCase):
         plan = oracle.live_append_plan(oracle.CFG, medium.raw(), key, value, medium.physically_blank)
         if plan is None:
             plan = []
+        else:
+            # The frozen legacy oracle places the descriptor just before commit.
+            plan = [plan[-2], *plan[:-2], plan[-1]]
         return self.run_case(GEO, medium.pages, medium.used, key, value, plan, mode, medium.unreadable)
 
     def test_01_success_all_ff_and_unaligned_update(self):
         for key, value in ((1, b"\xff" * 3), (2, b"ABCDEFGH"), (3, b"123456789")):
             rows = self.run_oracle(oracle.initialized(), key, value, "cuts")
-            # All data-only cuts may not expose the old generation as fresh
-            # if the dirty region has no exact pending descriptor.
+            # Ordinary interrupted updates retain the previously committed prefix.
             for r in rows:
-                if r["kind"] != "cut" or r["status"] == SUCCESS:
-                    continue
-                if 0 < r["launches"] < oracle.align8(len(value)) // 8 + 1 and key != 1:
-                    self.assertEqual(r["mount"], "historical-only")
+                if r["kind"] == "cut" and r["launches"] and not r["commit"]:
+                    self.assertEqual(r["mount"], "current")
         self.run_oracle(oracle.initialized(), 3, b"\xff" * 8 + b"X", "cuts")
         medium = oracle.with_values()
         self.run_oracle(medium, 2, b"abcdefgh", "cuts")
 
     def test_02_every_program_fault_callback_and_cancel(self):
         # Several payload phrases with a non-FF last partial phrase exercise
-        # data -> descriptor -> commit, plus cold visibility before ACK.
+        # descriptor -> data -> commit, plus cold visibility before ACK.
         rows = self.run_oracle(oracle.with_values(), 3, b"123456789", "exhaustive")
         counts = Counter(r["kind"] for r in rows)
         for name in ("reject", "torn", "unknown", "invalid-program", "bad-ok"):
@@ -200,6 +200,14 @@ class FeeV2Append(unittest.TestCase):
                     self.assertEqual(r["status"], UNKNOWN)
             if r["kind"] == "cancel":
                 self.assertEqual(r["status"], UNKNOWN if r["commit"] else CANCELLED)
+                self.assertEqual(r["changed"], bool(r["launches"]))
+                if not r["commit"]:
+                    self.assertEqual(r["mount"], "current")
+            if r["kind"] == "reject":
+                # Even a refusal of the first data phrase leaves a descriptor.
+                self.assertEqual(r["status"], FAILED if r["launches"] else REJECTED)
+                self.assertEqual(r["changed"], bool(r["launches"]))
+                self.assertEqual(r["mount"], "current")
 
     def test_03_padding_and_rejected_admission(self):
         self.run_oracle(oracle.initialized(), 3, b"123456789", "padding")

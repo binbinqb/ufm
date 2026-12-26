@@ -131,6 +131,12 @@ def generate(path):
         text.append("{%d,%d,EXPECT_%s,{%s}}," %
                     (len(changes), int(1 in medium.unreadable), result.upper(), patch))
     text.append("};")
+    text.append("static const order_plan_t plans[] = {")
+    for value in VALUES.values():
+        plan = descriptor_first(base, value)
+        writes = ",".join("{%d,{%s}}" % (off, byte_list(data)) for off, data in plan)
+        text.append("{{%s},%d,{%s}}," % (byte_list(value), len(plan), writes))
+    text.append("};")
     path.write_text("\n".join(text) + "\n", encoding="ascii")
 
 
@@ -210,7 +216,7 @@ class OrderTest(unittest.TestCase):
             exe = target / "order.exe"
             subprocess.run(["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
                             "-I", target, "-I", V2, HERE / "fee_v2_order.c",
-                            V2 / "fee_v2_format.c", V2 / "fee_v2_scan.c", "-o", exe],
+                            V2 / "fee_v2_format.c", V2 / "fee_v2_scan.c", V2 / "fee_v2_append.c", "-o", exe],
                            check=True, timeout=40)
             subprocess.run([exe], check=True, timeout=15)
 

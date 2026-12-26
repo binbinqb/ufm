@@ -13,7 +13,9 @@
  *                       verify_descriptor(), verify_commit().
  * fee_v2_append_cancel -> finish_clear(); finish_success() publishes the one map.
  *
- * MOUNT -> ADMIT -> DATA -> VERIFY -> DESCRIPTOR -> COMMIT -> SUCCESS.
+ * 挂载检查 -> 写描述符并回读 -> 写数据并回读 -> 写提交字并回读 -> 发布索引
+ *              |____________________|
+ *              在这里中断时，扫描器可根据描述符确认未提交数据的范围。
  * Any refusal/error/cancel closes the transaction and clears the work map.
  */
 #include "fee_v2_append.h"
@@ -23,8 +25,8 @@ typedef enum {
     APP_IDLE = 0, /* Zero-initialized job is idle, despite BUSY=0. */
     APP_MOUNT,
     APP_ADMIT,
-    APP_DATA_PREP, APP_DATA_PROBE, APP_DATA_PROGRAM, APP_DATA_VERIFY,
     APP_DESC_PROBE, APP_DESC_PROGRAM, APP_DESC_VERIFY,
+    APP_DATA_PREP, APP_DATA_PROBE, APP_DATA_PROGRAM, APP_DATA_VERIFY,
     APP_COMMIT_PROBE, APP_COMMIT_PROGRAM, APP_COMMIT_VERIFY,
     APP_FINISH_CLEAR
 } append_stage_t;
@@ -113,8 +115,14 @@ static void finish_clear(fee_v2_append_job_t *job, fee_v2_append_status_t status
     job->stage = APP_FINISH_CLEAR;
 }
 
-static void finish_precommit_failure(fee_v2_append_job_t *job)
+static void finish_failure(fee_v2_append_job_t *job)
 {
+    /* 提交可能已生效，或者控制器没有给出确定结果。不能自动重试。 */
+    if (job->commit_may_have_launched || job->last_program == FEE_V2_PROGRAM_UNKNOWN) {
+        finish_clear(job, FEE_V2_APPEND_UNKNOWN);
+        return;
+    }
+    /* 拒绝只说明本次没写。之前的描述符或数据可能已经写入。 */
     if (job->media_may_have_changed) {
         finish_clear(job, FEE_V2_APPEND_FAILED);
     } else {
@@ -143,8 +151,7 @@ bool fee_v2_append_cancel(fee_v2_append_job_t *job)
         return job->cancel_requested;
     }
     job->cancel_requested = true;
-    /* An unfinished embedded read-only job is abandoned; it has no pending
-     * program or erase callback. Its map is cleared by this append job. */
+    /* 取消只能停下后面的步骤。提交命令可能已经发出时，必须重新挂载确认。 */
     if (job->commit_may_have_launched) {
         finish_clear(job, FEE_V2_APPEND_UNKNOWN);
     } else {
@@ -208,13 +215,13 @@ static bool valid_phrase(const fee_v2_append_job_t *job, uint16_t offset)
 static bool probe_phrase(fee_v2_append_job_t *job, uint16_t offset)
 {
     if (!valid_phrase(job, offset)) {
-        finish_precommit_failure(job);
+        finish_failure(job);
         return false;
     }
     fee_v2_probe_t state = job->io->observe.probe(job->io->observe.context,
         job->zone, offset, FEE_V2_PHRASE_BYTES);
     if (state != FEE_V2_PROBE_BLANK) {
-        finish_precommit_failure(job);
+        finish_failure(job);
         return false;
     }
     return true;
@@ -225,7 +232,7 @@ static bool program_phrase(fee_v2_append_job_t *job, uint16_t offset,
     const uint8_t phrase[FEE_V2_PHRASE_BYTES], bool commit)
 {
     if (!valid_phrase(job, offset)) {
-        finish_precommit_failure(job);
+        finish_failure(job);
         return false;
     }
     job->program_attempted = true;
@@ -255,11 +262,7 @@ static bool program_phrase(fee_v2_append_job_t *job, uint16_t offset,
     if (result == FEE_V2_PROGRAM_OK) {
         return true;
     }
-    if (result == FEE_V2_PROGRAM_UNKNOWN || job->commit_may_have_launched) {
-        finish_clear(job, FEE_V2_APPEND_UNKNOWN);
-    } else {
-        finish_precommit_failure(job);
-    }
+    finish_failure(job);
     return false;
 }
 
@@ -310,7 +313,7 @@ static void verify_data(fee_v2_append_job_t *job)
     uint16_t count = make_data_phrase(job);
     if (!read_phrase(job, (uint16_t)(job->data_offset + job->cursor), bytes) ||
             memcmp(bytes, job->phrase, sizeof(bytes)) != 0) {
-        finish_precommit_failure(job);
+        finish_failure(job);
         return;
     }
     /* CRC covers actual verified logical bytes only; FF padding is compared too. */
@@ -318,7 +321,7 @@ static void verify_data(fee_v2_append_job_t *job)
     job->cursor += FEE_V2_PHRASE_BYTES;
     if (job->cursor == job->aligned_length) {
         fee_v2_record_commit_encode(job->record_crc, job->index + FEE_V2_PHRASE_BYTES);
-        job->stage = APP_DESC_PROBE;
+        job->stage = APP_COMMIT_PROBE;
     }
 }
 
@@ -326,10 +329,10 @@ static void verify_descriptor(fee_v2_append_job_t *job)
 {
     uint8_t bytes[FEE_V2_PHRASE_BYTES];
     if (!read_phrase(job, job->slot, bytes) || memcmp(bytes, job->index, sizeof(bytes)) != 0) {
-        finish_precommit_failure(job);
+        finish_failure(job);
         return;
     }
-    job->stage = APP_COMMIT_PROBE;
+    job->stage = APP_DATA_PREP;
 }
 
 static void finish_success(fee_v2_append_job_t *job)
@@ -349,7 +352,7 @@ static void verify_commit(fee_v2_append_job_t *job)
     uint8_t bytes[FEE_V2_PHRASE_BYTES];
     if (!read_phrase(job, (uint16_t)(job->slot + FEE_V2_PHRASE_BYTES), bytes) ||
             memcmp(bytes, job->index + FEE_V2_PHRASE_BYTES, sizeof(bytes)) != 0) {
-        finish_clear(job, FEE_V2_APPEND_UNKNOWN);
+        finish_failure(job);
         return;
     }
     finish_success(job);
@@ -374,16 +377,29 @@ fee_v2_append_status_t fee_v2_append_step(fee_v2_append_job_t *job)
         if (state == FEE_V2_STEP_DONE) {
             job->stage = APP_ADMIT;
         } else if (state != FEE_V2_STEP_BUSY) {
-            finish_precommit_failure(job);
+            finish_failure(job);
         }
         break;
     }
     case APP_ADMIT:
         if (admit_record(job)) {
-            job->stage = APP_DATA_PREP;
+            job->stage = APP_DESC_PROBE;
         } else {
-            finish_precommit_failure(job);
+            finish_failure(job);
         }
+        break;
+    case APP_DESC_PROBE:
+        if (probe_phrase(job, job->slot)) {
+            job->stage = APP_DESC_PROGRAM;
+        }
+        break;
+    case APP_DESC_PROGRAM:
+        if (program_phrase(job, job->slot, job->index, false)) {
+            job->stage = APP_DESC_VERIFY;
+        }
+        break;
+    case APP_DESC_VERIFY:
+        verify_descriptor(job);
         break;
     case APP_DATA_PREP:
         (void)make_data_phrase(job);
@@ -406,19 +422,6 @@ fee_v2_append_status_t fee_v2_append_step(fee_v2_append_job_t *job)
     case APP_DATA_VERIFY:
         verify_data(job);
         break;
-    case APP_DESC_PROBE:
-        if (probe_phrase(job, job->slot)) {
-            job->stage = APP_DESC_PROGRAM;
-        }
-        break;
-    case APP_DESC_PROGRAM:
-        if (program_phrase(job, job->slot, job->index, false)) {
-            job->stage = APP_DESC_VERIFY;
-        }
-        break;
-    case APP_DESC_VERIFY:
-        verify_descriptor(job);
-        break;
     case APP_COMMIT_PROBE:
         if (probe_phrase(job, (uint16_t)(job->slot + FEE_V2_PHRASE_BYTES))) {
             job->stage = APP_COMMIT_PROGRAM;
@@ -437,11 +440,7 @@ fee_v2_append_status_t fee_v2_append_step(fee_v2_append_job_t *job)
         clear_step(job);
         break;
     default:
-        if (job->commit_may_have_launched) {
-            finish_clear(job, FEE_V2_APPEND_UNKNOWN);
-        } else {
-            finish_precommit_failure(job);
-        }
+        finish_failure(job);
         break;
     }
     return job->status;

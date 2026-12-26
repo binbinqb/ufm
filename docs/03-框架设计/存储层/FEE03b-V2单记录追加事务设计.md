@@ -10,7 +10,7 @@
 私有 append job（同一前台所有者）
    ├─ 内部新鲜 read-only mount（完整三区证明）
    ├─ 容量/位置信息/物理空白准入
-   └─ data → descriptor → commit → independent verify
+   └─ descriptor → data → commit → independent verify
                                    ↓
                          更新唯一索引及区信息，SUCCESS
 ~~~
@@ -25,9 +25,9 @@
 
 1. begin 固定该17B载荷的指针、长度和键。内部冷启重放确认 CURRENT 且未封闭尾部，B 的 data_end=64、entries=0；夹具配置 CRC0xD4C0749B。
 2. 推导数据起点64、对齐占用24B、描述符槽944、提交 phrase952。检查 24B+16B 与空白哨兵、32B最小 data/index guard。
-3. 依次以物理探测和一次编程处理偏移64、72、80，每步分别一次回调。载荷是 12 后15个00，再加 CRC8 16（剩余7字节 FF）。
+3. 先探测偏移944，写描述符并独立回读。成功后依次以物理探测和一次编程处理偏移64、72、80，每步分别一次回调。载荷是 12 后15个00，再加 CRC8 16（剩余7字节 FF）。
 4. 逐8B checked 读取并比较整个24B（包括填充），流式CRC32绑定区ID、代际、索引及17B实际字节。
-5. 偏移944写并独立回读描述符；偏移952写并独立回读最终提交 phrase：
+5. 偏移952写并独立回读最终提交 phrase：
 
 ~~~text
 descriptor  10 00 11 00 40 00 01 00
@@ -39,10 +39,10 @@ commit      6D A8 B4 36 52 45 43 32
 ## 3. 状态机与边界
 
 ~~~text
-BEGIN → FRESH_MOUNT → ADMIT → DATA_PREP → DATA_PROBE → DATA_PROGRAM
-                                  ↑      └──全FF已证空白→ NEXT
-                                  └─────────────────────────┘
-                    → DATA_VERIFY → DESC_PROBE → DESC_PROGRAM → DESC_VERIFY
+BEGIN → FRESH_MOUNT → ADMIT
+                    → DESC_PROBE → DESC_PROGRAM → DESC_VERIFY
+                    → DATA_PREP → DATA_PROBE → DATA_PROGRAM（逐段循环，已证空白的全 FF 段跳过编程）
+                    → DATA_VERIFY（逐段比较，包含填充）
                     → COMMIT_PROBE → COMMIT_PROGRAM → COMMIT_VERIFY → SUCCESS
 
 任一拒绝/错误/取消 → 取消读权、逐项清空工作map → 明确终态
@@ -122,3 +122,11 @@ program_attempted 每次回调即为 true；commit_attempted 指最终提交回�
 - src/mid/nvm/fee/v2/fee_v2_append.h/.c：私有事务状态机、program回调和结果。
 - src/mid/nvm/fee/v2/fee_v2_format.h/.c：复用/提取固定描述符及commit字节编码，CRC软件helper。
 - src/mid/nvm/fee/v2/fee_v2_scan.c：直接复用已有增量挂载流程。无新增生产 Makefile/Kconfig，旧V1、NVM及SDK/reg保持原状。
+
+## FEE03c-1b 普通追加的恢复边界
+
+描述符通过回读后才允许写数据。它只限定本次可能占用的范围，不授予读权。即便此时取消且载荷一个字节也没写，仍要把介质视作可能改变。取消后继续调用 step 到终态，不能提前读取或释放工作索引。清理期间取消不得覆盖已有故障。
+
+按[尾部证明条件](FEE03c-1a-追加顺序与掉电恢复规则.md)重新挂载。只有证据完整才发布本代已提交前缀并封尾。封尾后拒绝追加，禁止原位补写。结果未知时上层必须先确认控制器稳定，再从介质重建索引。私有事务没有跨任务控制器锁，不能把终态当作控制器空闲证明。
+
+见[单工程验收](../../07-评审与验证/存储验收/FEE03c-1b-描述符先写验收.md)。

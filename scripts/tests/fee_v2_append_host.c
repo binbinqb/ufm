@@ -435,10 +435,10 @@ static int run(media_t *m, FILE *out, uint16_t key, const uint8_t *payload, uint
     }
     if (fault >= PROGRAM_REJECT && fault <= PROGRAM_INVALID && fault != CANCEL) {
         CHECK(status != FEE_V2_APPEND_SUCCESS && m->faults == 1U);
-        if (fault == PROGRAM_BAD_OK && point <= m->plan_count - 2U) {
+        if (fault == PROGRAM_BAD_OK && point > 1U && point < m->plan_count) {
             /* The independent payload readback happens after all data phrases,
-             * but no descriptor or commit may follow a known mismatch. */
-            CHECK(m->attempted >= point && m->attempted <= m->plan_count - 2U);
+             * but no commit may follow a known mismatch. */
+            CHECK(m->attempted >= point && m->attempted <= m->plan_count - 1U);
         } else {
             CHECK(m->attempted == point);
         }
@@ -615,8 +615,8 @@ int main(int argc, char **argv)
         }
         if (all_ff(payload, first)) {
             m.expect_ff_data = true;
-            m.ff_zone = plan[m.plan_count - 2U].zone;
-            m.ff_offset = get16(plan[m.plan_count - 2U].bytes + 4);
+            m.ff_zone = plan[0].zone;
+            m.ff_offset = get16(plan[0].bytes + 4);
         }
     }
     m.enforce_plan = true;
@@ -675,7 +675,7 @@ int main(int argc, char **argv)
         }
     }
     if (strcmp(argv[3], "padding") == 0) {
-        unsigned last_data = m.plan_count - 2U;
+        unsigned last_data = m.plan_count - 1U;
         CHECK(last_data > 0U && length % 8U != 0U);
         memcpy(m.raw, initial, n);
         memcpy(m.used, initial_used, n / 8U);
