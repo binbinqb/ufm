@@ -23,3 +23,11 @@ J-Link SWD 1000 kHz，先备份地址 0 起 1 MiB PFlash 并 verifybin 校验。
 | 最终恢复 | 0x183 | 100 | 49.760 / 50.064 / 50.380 |
 
 未模拟机械按键、冷上电、Bus-Off 或满载压力。实板未冻结 SysTick，TIME04 的零延时故障仍由主机验证。
+
+## IRQ 寄存器核对
+
+两套候选读取 AIRCR (0xE000ED0C) 为 FA050000，PRIGROUP 为 0。SHPR3 (0xE000ED20) 为 F0000000，SysTick 优先级编码 0xF0。CAN0 的 IRQ 100 至 103 优先级字节依次为 20 20 00 20，ISER3 位 7 已置位，对应 IRQ 103 邮箱中断。EVB 的 UART2 IRQ 33 已启用，优先级字节为 00。
+
+CVM014x.h 定义 4 位优先级。CMSIS 将 SYS_PRIORITY_DEF 的值 2 左移 4 位写为 0x20。sys_irq_save 以 0x40 为阈值，保留原先更严格的屏蔽。仅考虑此阈值时，SysTick 被挡住，CAN0 邮箱和上述 UART2 仍可执行。不能让这些中断访问只靠该阈值保护的定时器池。CAN 驱动局部 PRIMASK 保持原样。
+
+以上为运行后暂停读取的配置。本轮没有制造同时挂起的中断，不能据此判断最坏抢占延迟或临界区时长。
