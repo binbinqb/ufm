@@ -383,6 +383,24 @@ bool fee_v2_descriptor_decode(const fee_v2_config_t *cfg, uint16_t slot,
     return true;
 }
 
+/* Encode one descriptor after configuration admission; validate the same slot
+ * and key constraints that the cold parser uses. */
+bool fee_v2_descriptor_encode(const fee_v2_config_t *cfg, uint16_t slot,
+    uint16_t key, uint16_t offset, uint16_t length, uint8_t descriptor[8], uint16_t *key_index)
+{
+    uint8_t bytes[8];
+    uint16_t decoded_offset;
+    store16(bytes, key);
+    store16(bytes + 2, length);
+    store16(bytes + 4, offset);
+    store16(bytes + 6, 1U);
+    if (!fee_v2_descriptor_decode(cfg, slot, bytes, key_index, &decoded_offset)) {
+        return false;
+    }
+    memcpy(descriptor, bytes, sizeof(bytes));
+    return true;
+}
+
 uint32_t fee_v2_record_crc_begin(const fee_v2_config_t *cfg, uint32_t fingerprint,
     const fee_v2_identity_t *identity, uint16_t slot, const uint8_t descriptor[8])
 {
@@ -402,29 +420,29 @@ bool fee_v2_record_crc_matches(const uint8_t commit[8], uint32_t state)
     return memcmp(commit + 4, "REC2", 4U) == 0 && load32(commit) == fee_v2_crc_finish(state);
 }
 
+void fee_v2_record_commit_encode(uint32_t state, uint8_t commit[8])
+{
+    store32(commit, fee_v2_crc_finish(state));
+    memcpy(commit + 4, "REC2", 4U);
+}
+
 bool fee_v2_encode_record(const fee_v2_config_t *cfg, const fee_v2_identity_t *identity,
     uint16_t slot, uint16_t key, uint16_t offset, const uint8_t *payload,
     uint16_t length, uint8_t out[FEE_V2_INDEX_BYTES])
 {
     uint32_t fingerprint;
     uint16_t index;
-    uint16_t decoded_offset;
     uint8_t descriptor[8];
     if (identity == NULL || out == NULL || payload == NULL ||
             !fee_v2_config_validate(cfg, &fingerprint) || !identity_valid(identity)) {
         return false;
     }
-    store16(descriptor, key);
-    store16(descriptor + 2, length);
-    store16(descriptor + 4, offset);
-    store16(descriptor + 6, 1U);
-    if (!fee_v2_descriptor_decode(cfg, slot, descriptor, &index, &decoded_offset)) {
+    if (!fee_v2_descriptor_encode(cfg, slot, key, offset, length, descriptor, &index)) {
         return false;
     }
     uint32_t state = fee_v2_record_crc_begin(cfg, fingerprint, identity, slot, descriptor);
     state = fee_v2_crc_update(state, payload, length);
     memcpy(out, descriptor, sizeof(descriptor));
-    store32(out + 8, fee_v2_crc_finish(state));
-    memcpy(out + 12, "REC2", 4U);
+    fee_v2_record_commit_encode(state, out + 8);
     return true;
 }
