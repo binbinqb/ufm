@@ -31,7 +31,12 @@ static uint32_t now_ms;
 unsigned ext_init, ext_feed;
 
 static bool named(const char *name) { return strcmp(scenario, name) == 0; }
-void Mcu_Init(McuType *mcu) { WdgDrv_Init(&mcu->wdgDrv, &bank); }
+void Mcu_Init(McuType *mcu)
+{
+    static FtfcRegType flash_bank = {.FSTAT = FTFC_FSTAT_FL_DONE_MASK};
+    mcu->flashDrv.reg = &flash_bank;
+    WdgDrv_Init(&mcu->wdgDrv, &bank);
+}
 void __sys_init(void) {}
 void time_init(void) {}
 void led_init(void) {}

@@ -62,7 +62,12 @@ uint32_t SysTick_Config(uint32_t counts)
     return status;
 }
 
-void Mcu_Init(McuType *mcu) { assert(mcu == &cvm_mcu); }
+void Mcu_Init(McuType *mcu)
+{
+    static FtfcRegType flash_bank = {.FSTAT = FTFC_FSTAT_FL_DONE_MASK};
+    assert(mcu == &cvm_mcu);
+    mcu->flashDrv.reg = &flash_bank;
+}
 void sys_timer_init(void) {}
 void __sys_init(void) {}
 int gpio_init(void)

@@ -23,7 +23,8 @@ class ResetSnapshotTest(unittest.TestCase):
             (tmp / "ulp/sys.h").write_text(
                 '#pragma once\n#include <stddef.h>\n#include <stdint.h>\n#include <stdbool.h>\n'
                 '#include "reset_drv.h"\n'
-                'typedef struct {ResetDrvType resetDrv;} McuType;\n'
+                '#include "ftfc_reg.h"\n#include "drivers/flash/flash_drv.h"\n'
+                'typedef struct {ResetDrvType resetDrv; FlashDrvType flashDrv;} McuType;\n'
                 'extern McuType cvm_mcu;\n'
                 'void Mcu_Init(McuType *);\n'
                 'void sys_init(void), sys_timer_init(void), __sys_init(void), time_init(void);\n'
@@ -61,6 +62,8 @@ class ResetSnapshotTest(unittest.TestCase):
                                             "-DCONFIG_DRIVER_CONSOLE=1", "-DCONFIG_LIB_SHELL=1",
                                             "-I", tmp, "-I", ROOT / "src/include",
                                             "-I", ROOT / "src/cpu/cvm0146/sdk/drivers/reset",
+                                            "-I", ROOT / "src/cpu/cvm0146/sdk",
+                                            "-I", ROOT / "src/cpu/cvm0146/sdk/reg",
                                             *sources, "-o", exe], cwd=tmp, check=True)
                             for case, recent, sticky in cases:
                                 with self.subTest(case=case, recent=recent, sticky=sticky):

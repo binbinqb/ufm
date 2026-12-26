@@ -15,6 +15,7 @@ FRONTEND = "src/drivers/flash/flash_cvm0146.c"
 OWNER = "src/drivers/flash/flash_ftfc_cvm0146.c"
 PRIVATE_HEADER = "src/drivers/flash/flash_ftfc_cvm0146.h"
 STARTUP = "src/cpu/cvm0146/system_cvm0146.c"
+SYS_STARTUP = "src/lib/sys/sys_cvm0146.c"
 REGISTER_ACCESS = re.compile(
     r'\b(?:FtfcReg\w*|FTFC\w*|FCCOB\w*|FSTAT|FCNFG|PFPROT[01]|DFPROT|EFPROT|'
     r'FlashDrv\w*|FLASHDRV_FLEXRAM_ADDR|flashDrv)\b|'
@@ -22,6 +23,9 @@ REGISTER_ACCESS = re.compile(
 HEX = re.compile(r'\b0[xX][0-9a-fA-F]+[uUlL]*\b')
 LEGACY = re.compile(r'\bFlashDrv_(?!Opcmd_t\b)\w+\b')
 STARTUP_TIMING = re.compile(r'\bFtfcReg_SetFcnfgBusReadTm\s*\(\s*FTFC\s*,\s*[02]\s*\)')
+# SYS-FL01 permits a single literal read, only as a local const initializer.
+SYS_STATUS_READ = re.compile(r'(?m)^\s*const uint32_t flash_status = cvm_mcu\.flashDrv\.reg->FSTAT;[^\S\n]*$')
+SYS_STATUS_MASK = re.compile(r'\bFTFC_FSTAT_(?:FL_DONE|FL_ERRF)_MASK\b')
 
 
 def source_violations(path, source):
@@ -35,6 +39,10 @@ def source_violations(path, source):
     else:
         if path == STARTUP:
             source = STARTUP_TIMING.sub('', source)
+        if path == SYS_STARTUP:
+            if len(SYS_STATUS_READ.findall(source)) == 1:
+                source = SYS_STATUS_READ.sub(lambda m: "\n" * m.group().count("\n"), source)
+                source = SYS_STATUS_MASK.sub("", source)
         if path == FRONTEND:
             # Only the checked interface and the existing instance binding belong here.
             source = re.sub(r'\bftfc_(?:section_checked|read_checked|program_checked|observe_timeout|result_t|timeout_t)\b', '', source)

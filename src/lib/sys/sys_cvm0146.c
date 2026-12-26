@@ -1,7 +1,9 @@
 /**
  * @file sys_cvm0146.c
  * @brief CVM0146 startup, foreground service dispatch and shallow sleep.
- * @details The system owns startup admission; the WDG driver reports its result.
+ * @details The system owns startup admission, including Flash loading health
+ *          and the WDG driver result.
+ * @author  binbina <qingbinjia@qq.com>
  * @par File type
  * Platform implementation.
  */
@@ -16,6 +18,9 @@
 #endif
 
 McuType cvm_mcu;
+
+/* Debugger-only raw startup evidence, not persisted across reset. */
+static volatile uint32_t startup_flash_fstat;
 
 void sys_reset(void)
 {
@@ -49,6 +54,17 @@ void sys_init(void)
 	/* Capture reset facts after the SDK binds the handle, before platform services. */
 	rst_capture_startup();
 #endif
+	/* RM 32.4.1 and 32.5.2: FL_DONE confirms automatic loading;
+	 * FL_ERRF reports a loading fault. Do not wait or clear evidence here.
+	 * EEEVLD affects storage eligibility, not system startup health. */
+	const uint32_t flash_status = cvm_mcu.flashDrv.reg->FSTAT;
+	startup_flash_fstat = flash_status;
+	if ((flash_status & (FTFC_FSTAT_FL_DONE_MASK | FTFC_FSTAT_FL_ERRF_MASK)) != FTFC_FSTAT_FL_DONE_MASK) {
+		/* Keep normal product startup stopped; do not feed or reset. */
+		for (;;) {
+			__NOP();
+		}
+	}
 #if CONFIG_SYS_TIMER == 1
 	sys_timer_init();
 #endif

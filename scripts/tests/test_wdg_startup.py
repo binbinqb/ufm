@@ -23,7 +23,9 @@ SYS_H = """
 #include <stdio.h>
 #include <time.h>
 #include "wdg_drv.h"
-typedef struct { WdgDrvType wdgDrv; int resetDrv; } McuType;
+#include "ftfc_reg.h"
+#include "drivers/flash/flash_drv.h"
+typedef struct { WdgDrvType wdgDrv; int resetDrv; FlashDrvType flashDrv; } McuType;
 extern McuType cvm_mcu;
 #define __weak __attribute__((weak))
 #define __NOP() host_stop()
@@ -69,7 +71,7 @@ def build_test(folder, *, interval=4000, shell=0, source=None, driver=None, reje
             f"-DCONFIG_IWDG_INTERVAL={interval}", f"-DCONFIG_LIB_SHELL={shell}",
             f"-DCONFIG_DRIVER_CONSOLE={shell}", f"-DCONFIG_WDG_CMD={shell}",
             '-DWDG_IMPLEMENTATION="' + unit.as_posix() + '"',
-            "-I", folder, "-I", SRC / "include", "-I", SRC / "cpu/cvm0146", "-I", SDK / "drivers/wdg", "-I", SDK / "reg",
+            "-I", folder, "-I", SRC / "include", "-I", SRC / "cpu/cvm0146", "-I", SDK / "drivers/wdg", "-I", SDK / "reg", "-I", SDK,
             HERE / "wdg_startup.c", driver or SDK / "drivers/wdg/wdg_drv.c",
             SRC / "lib/sys/sys_cvm0146.c", folder / "ext_board.c", "-o", exe]
     if reject_interval:

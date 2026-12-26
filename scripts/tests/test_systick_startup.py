@@ -28,7 +28,9 @@ SYS_H = """
 #define time_t uint32_t
 #endif
 #include "ulp/sys_time.h"
-typedef struct { int clockDrv; } McuType;
+#include "ftfc_reg.h"
+#include "drivers/flash/flash_drv.h"
+typedef struct { int clockDrv; FlashDrvType flashDrv; } McuType;
 extern McuType cvm_mcu;
 struct tick_regs { volatile uint32_t LOAD, VAL, CTRL; };
 struct scb_regs { volatile uint32_t ICSR; };
@@ -84,7 +86,8 @@ def build_test(folder, source=None, *, baseline=False, unsigned_time=False):
     exe = folder / "startup.exe"
     unit = source or (SRC / "drivers/time_cm4.c")
     flags = ["gcc", "-std=c99", "-O1", "-Wall", "-Wextra", "-Werror",
-             "-I", folder, "-I", SRC / "include", '-DTIME_IMPLEMENTATION="' + unit.as_posix() + '"']
+             "-I", folder, "-I", SRC / "include", "-I", SRC / "cpu/cvm0146/sdk",
+             "-I", SRC / "cpu/cvm0146/sdk/reg", '-DTIME_IMPLEMENTATION="' + unit.as_posix() + '"']
     if unsigned_time:
         flags.append("-DHOST_UNSIGNED_TIME")
     if baseline:

@@ -68,7 +68,13 @@ static void check_reads(unsigned expected)
 }
 
 /* Actual sys_init calls these stubs in the original order. No stub calls RST. */
-void Mcu_Init(McuType *obj) { assert(obj == &cvm_mcu && stage == 0U); stage = 1U; }
+void Mcu_Init(McuType *obj)
+{
+    static FtfcRegType flash_bank = {.FSTAT = FTFC_FSTAT_FL_DONE_MASK};
+    assert(obj == &cvm_mcu && stage == 0U);
+    obj->flashDrv.reg = &flash_bank;
+    stage = 1U;
+}
 void sys_timer_init(void)
 {
     assert(stage == 1U);
