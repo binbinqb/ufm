@@ -73,16 +73,25 @@ static void sys_timer_free(sys_timer_t *timer)
 	sys_timer_used_cnt -= 1;
 }
 
+/**
+ * @brief Read the earliest active deadline without changing dispatch order.
+ * @return Signed milliseconds remaining, or one hour for an empty pool.
+ */
 int sys_timer_ms_left_min(void)
 {
 	sys_irq_state_t state = sys_irq_save();
-	int ms_left = 1*3600*1000; //1hr
-	sys_timer_t *timer;
-	sys_verify(!list_empty(&sys_timer_used));
-	timer = list_first_entry(&sys_timer_used, sys_timer_t, list);
-	ms_left = time_left(timer->deadline);
+	const sys_timer_t *earliest = NULL;
+	struct list_head *pos;
+	int ms_left = 3600000;
 
-error:
+	/* An ISR can insert or rearm a timer after the last foreground sort. */
+	list_for_each(pos, &sys_timer_used) {
+		const sys_timer_t *timer = list_entry(pos, sys_timer_t, list);
+		if (earliest == NULL || time_diff(timer->deadline, earliest->deadline) < 0)
+			earliest = timer;
+	}
+	if (earliest != NULL)
+		ms_left = time_left(earliest->deadline);
 	sys_irq_restore(state);
 	return ms_left;
 }
