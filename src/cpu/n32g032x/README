@@ -1,3 +1,0 @@
-- firmware/ = N32G032xx_V2.3.0
-- ./system_n32g032.c is copied from firmware/CMSIS/device/system_n32g032.c
-you can modify it as you wish

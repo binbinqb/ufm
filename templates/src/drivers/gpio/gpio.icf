@@ -1,2 +1,0 @@
-place in ROM_region   { section .gpio };
-keep { section .gpio };

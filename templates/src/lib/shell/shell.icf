@@ -1,2 +1,0 @@
-place in ROM_region   { section .shell.cmd };
-keep { section .shell.cmd };

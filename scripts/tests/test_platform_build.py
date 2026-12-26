@@ -76,8 +76,11 @@ class PlatformConfigTest(unittest.TestCase):
                 self.cli("prj.py", "check", ".config")
                 expected = (ROOT / "configs" / name).read_bytes()
                 self.assertEqual(self.config.read_bytes(), expected)
-        archive = sorted(p for p in (ROOT / "configs").rglob("*.config")
-                         if p.name not in PRESETS)
+        self.assertEqual(sorted(p.name for p in (ROOT / "configs").rglob("*.config")),
+                         sorted(PRESETS))
+        fixtures = ROOT / "scripts/tests/legacy_configs"
+        shutil.copytree(fixtures, self.work / "configs", dirs_exist_ok=True)
+        archive = sorted(fixtures.rglob("*.config"))
         self.assertEqual(len(archive), 41)
         legacy = self.work / "configs/old_defconfig.config"
         self.assertEqual(sha256(OLD_DEFAULT.read_bytes()).hexdigest(),
@@ -818,8 +821,8 @@ class NativePlatformTest(unittest.TestCase):
         env_file.unlink()
         self.make("xconfig", env=dict(env, UFM_TEST_WISH="save"))
         self.assertEqual(preset.read_bytes(), valid)
-        legacy = next(p for p in (self.work / "configs").rglob("*.config")
-                      if p.name not in PRESETS)
+        legacy = self.work / "configs/old_defconfig.config"
+        shutil.copyfile(OLD_DEFAULT, legacy)
         previous = legacy.read_bytes()
         for dest in (legacy.relative_to(self.work).as_posix(), "configs/no-such.config"):
             with self.subTest(dest=dest):

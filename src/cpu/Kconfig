@@ -4,7 +4,7 @@
 # Written by miaofng@2010
 #
 
-# CVM0146 is the only active target. Historical CPU sources are retained.
+# CVM0146 is the only active target.
 comment 'CVM0146 (Cortex-M4)'
 define_bool CONFIG_CORE_CM4 y
 define_bool CONFIG_CPU_CVM0146 y

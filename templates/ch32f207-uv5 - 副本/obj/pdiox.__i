@@ -1,5 +1,0 @@
---c99 --gnu -c --cpu Cortex-M3 -D__MICROLIB -g -O0 --apcs=interwork --split_sections -I ..\.\ -I ..\..\src\lib\common -I ..\..\src\lib\uv5 -I ..\..\src\lib\sys -I ..\..\src\include -I ..\..\src\cpu\ch32f20x\EVT\SRC\CMSIS -I ..\..\src\cpu\ch32f20x\EVT\SRC\StdPeriphDriver\inc -I ..\..\src\cpu\ch32f20x -I ..\..\scripts -I ..\..\src\tasks\usbhub -I ..\..\src\tasks\hvt\plc -I ..\..\src\tasks\bcm --diag_suppress=231
--IC:\Keil_v5\ARM\PACK\Keil\WCH32F2xx_DFP\1.0.3\Device\Include
--IC:\Keil_v5\ARM\CMSIS\Include
--D__UVISION_VERSION="532" -DSTACK_SIZE="0x800" -DHEAP_SIZE="0x1000" -DHSE_VALUE="16000000" -DLSE_VALUE="32768" -DCORE_MHZ="144" -DUSE_STDPERIPH -DCH32F20x_D8C
--o .\obj\pdiox.o --omf_browse .\obj\pdiox.crf --depend .\obj\pdiox.d "..\..\src\tasks\usbhub\pdiox.c"

@@ -1,4 +1,4 @@
-# Active target project. Historical templates remain as reference files.
+# Active target project.
 ifeq ($(CONFIG_CPU_CVM0146)$(CONFIG_UV5),yy)
 	PRJ_DIR = $(TMPL_DIR)/cvm0146-uv5
 endif

@@ -1,7 +1,0 @@
-place in HugeFuncCode   { section .shell.cmd };
-keep { section .shell.cmd };
-place in HugeFuncCode   { section .gpio };
-keep { section .gpio };
-
-place in NearData   { section .nvm.ram };
-keep { section .nvm.ram };

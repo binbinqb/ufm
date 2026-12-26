@@ -1,4 +1,0 @@
---cpu Cortex-M3 -g --apcs=interwork --pd "__MICROLIB SETA 1" -I ..\.\ -I ..\src\include\ -I ..\src\cpu\ch32f20x\.\ -I ..\src\cpu\ch32f20x\EVT\SRC\CMSIS\ -I ..\src\cpu\ch32f20x\EVT\SRC\StdPeriphDriver\inc\ -I ..\src\lib\uv5\ -I ..\src\lib\common\ -I ..\src\lib\sys\
--IC:\Users\Administrator\AppData\Local\Arm\Packs\Keil\WCH32F2xx_DFP\1.0.3\Device\Include
---pd "__UVISION_VERSION SETA 541" --pd "STACK_SIZE SETA 0x800" --pd "HEAP_SIZE SETA 0x1000" --pd "HSE_VALUE SETA 16000000" --pd "LSE_VALUE SETA 32768" --pd "CORE_MHZ SETA 144" --pd "USE_STDPERIPH SETA 1" --pd "CH32F20x_D8C SETA 1"
---list .\list\startup_ch32f20x_d8c.lst --xref -o .\obj\startup_ch32f20x_d8c.o --depend .\obj\startup_ch32f20x_d8c.d "..\..\src\cpu\ch32f20x\EVT\SRC\Startup\startup_ch32f20x_D8C.s"
