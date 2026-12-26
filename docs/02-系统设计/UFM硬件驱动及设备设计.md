@@ -196,7 +196,14 @@
 
 ### 6.1 先判断究竟是谁被软件触发
 
-ADC#1 的适用判断要追到 ADC 触发选择位和预触发路径，不能仅搜索函数名中的 Swtrig。当前 [ADC 公共实现](../../src/drivers/adc/adc_cvm0146_common.c)结合[仓库 SDK 的 adc_drv.c](../../src/cpu/cvm0146/sdk/drivers/adc/adc_drv.c)可以追到下列关系。
+**ADC01 对象和调用边界**
+
+- adc0_cvm0146.c、adc1_cvm0146.c 分别绑定 ADC、PDB、时钟、DMA 和中断入口。adc_cvm0146.c 直接实现对对象的操作。板级持有只读通道表，前台初始化后用 adc_read(&adc0, "AN_POT_1") 读取电压。固定通道可以先查 adc_rank，再调用 adc_read_fast 取原始码。配置表在使用期间不得释放或修改。
+- 重新初始化先停本实例旧扫描，撤销旧配置。只有配置成功且 DMA 完成首组扫描后才公布配置。两路独立尝试，EVB 返回首个失败码。参数错误或未就绪返回 -1，等待超时或样本过期返回 -2，驱动检测到硬件错误返回 -3。电压接口把负值传给调用者，0 V 仍是有效读数。
+- DMA 每毫秒扫描一组。中断记录时间和计数，前台按无符号毫秒差判断，达到 10 ms 即拒绝旧值。adc_get_scans 失败时不写输出参数。扫描号用于识别进度，单次读数只保证单通道访问，不保证多通道同时采样。必须有运行中的毫秒时基，间隔不能跨完整的 32 位计时周期。
+- DMA 首组最多等待 10 ms，轮询单次最多等待 5 ms。另设循环次数上限防止时基停滞时一直等待。前台负责重试初始化，不在读取中反复重配硬件。Shell 调试仅在 CONFIG_LIB_SHELL 和 CONFIG_ADC_CMD 都打开时编入，示波命令另需 CONFIG_ADC_SCOPE。
+
+ADC#1 的适用判断要追到 ADC 触发选择位和预触发路径，不能仅搜索函数名中的 Swtrig。当前 [ADC 公共实现](../../src/drivers/adc/adc_cvm0146.c)结合[仓库 SDK 的 adc_drv.c](../../src/cpu/cvm0146/sdk/drivers/adc/adc_drv.c)可以追到下列关系。
 
 ```text
 UFM 当前路径

@@ -102,14 +102,14 @@ static const adc_cfg_t adc1_cfg = {
 #if CONFIG_DRIVER_ADC0 == 1
 int board_adc0_init(void)
 {
-	return adc0.init(&adc0_cfg);
+	return adc_init(&adc0, &adc0_cfg);
 }
 #endif
 
 #if CONFIG_DRIVER_ADC1 == 1
 int board_adc1_init(void)
 {
-	return adc1.init(&adc1_cfg);
+	return adc_init(&adc1, &adc1_cfg);
 }
 #endif
 

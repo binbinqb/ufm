@@ -134,14 +134,14 @@ static void sample_analog(uint32_t now_ms)
 	bool valid = false;
 #endif
 #if CONFIG_DRIVER_ADC0 == 1
-	valid = pot_value(adc0.read("AN_POT_1"), &pot1);
+	valid = pot_value(adc_read(&adc0, "AN_POT_1"), &pot1);
 	if (valid)
 		app_signal_write_pot1_permille(pot1);
 #endif
 #if CONFIG_DRIVER_ADC0 == 1 && CONFIG_DRIVER_ADC1 == 1
-	float vbat = adc0.read("I_AN_VBAT");
+	float vbat = adc_read(&adc0, "I_AN_VBAT");
 	uint32_t pot2 = 0;
-	bool pot2_valid = pot_value(adc1.read("AN_POT_2"), &pot2);
+	bool pot2_valid = pot_value(adc_read(&adc1, "AN_POT_2"), &pot2);
 
 	/* 整组有效才更新电压和 POT2。POT1 单独参与调光。 */
 	bool group_valid = valid && pot2_valid && vbat >= 0.0f;

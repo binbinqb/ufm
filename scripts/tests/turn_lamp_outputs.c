@@ -9,7 +9,29 @@
 #include "project/turn_lamp/hsd_sim.h"
 #include "project/turn_lamp/turn_lamp.h"
 
-const adc_t adc0 = {0}, adc1 = {0};
+struct adc_device { unsigned index; };
+adc_t adc0 = {0}, adc1 = {1};
+
+int adc_rank(const adc_t *adc, const char *name)
+{
+    (void)adc;
+    (void)name;
+    return ADC_ERROR;
+}
+
+int adc_get_scans(const adc_t *adc, uint32_t *scans)
+{
+    (void)adc;
+    (void)scans;
+    return ADC_ERROR;
+}
+
+int adc_read_fast(const adc_t *adc, int rank)
+{
+    (void)adc;
+    (void)rank;
+    return ADC_ERROR;
+}
 int board_adc0_init(void) { return -1; }
 int board_adc1_init(void) { return -1; }
 static int failed_pin = -1, failed_level, latch[2], off_calls[2];

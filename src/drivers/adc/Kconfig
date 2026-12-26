@@ -1,9 +1,4 @@
-#
-# bldc configuration written in linux configuration language
-#
-# Written by miaofng@2021
-#
-
+# CVM0146 ADC
 bool "with adc0" CONFIG_DRIVER_ADC0
 bool "with adc1" CONFIG_DRIVER_ADC1
 if [ "$CONFIG_CPU_CVM0146" = "y" ]; then
@@ -15,8 +10,8 @@ if [ "$CONFIG_CPU_CVM0146" = "y" ]; then
 	fi
 fi
 if [ "$CONFIG_LIB_SHELL" = "y" ]; then
-	bool "with adc cmd" CONFIG_ADC_CMD
+	bool "with adc cmd" CONFIG_ADC_CMD n
 	if [ "$CONFIG_ADC_CMD" = "y" ]; then
-		bool "with adc scope" CONFIG_ADC_SCOPE
+		bool "with adc scope" CONFIG_ADC_SCOPE n
 	fi
 fi

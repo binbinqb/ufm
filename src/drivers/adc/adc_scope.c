@@ -99,7 +99,7 @@ static int scope_on_samp(void)
 	list_for_each(pos, &scope_ch_busy) {
 		scope_ch_t *ch = list_entry(pos, scope_ch_t, list);
 		float *wave = (float *) &ch[1];
-		wave[scope_wpos] = adc_cmd->read(ch->name);
+		wave[scope_wpos] = adc_read(adc_cmd, ch->name);
 	}
 
 	scope_wpos += 1;

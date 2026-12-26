@@ -161,35 +161,23 @@ const pwm_bus_t pwm27 = {.init = pwm_alias_init, .set = pwm_set_7};
 int board_adc0_init(void) { ++adc_init_calls[0]; return adc_init_result[0]; }
 int board_adc1_init(void) { ++adc_init_calls[1]; return adc_init_result[1]; }
 
-static int adc_get_scans(unsigned i, adc_ioctl_type_t cmd, va_list args)
+struct adc_device { unsigned index; };
+adc_t adc0 = {0};
+adc_t adc1 = {1};
+
+int adc_get_scans(const adc_t *adc, uint32_t *ndx)
 {
+    unsigned i = adc->index;
     assert(adc_init_calls[i] == 1U && adc_init_result[i] == 0);
-    assert(cmd == ADC_IOCTL_GET_DMA_SCANS);
-    uint32_t *ndx = va_arg(args, uint32_t *);
     assert(ndx);
     ++scans_calls[i];
-    if (adc_ioctl_result[i] != 0)
+    if (adc_ioctl_result[i] != 0) {
         return adc_ioctl_result[i];
+    }
     *ndx = scans[i];
     return 0;
 }
 
-static int adc_ioctl0(adc_ioctl_type_t cmd, ...)
-{
-    va_list args;
-    va_start(args, cmd);
-    const int rc = adc_get_scans(0, cmd, args);
-    va_end(args);
-    return rc;
-}
-static int adc_ioctl1(adc_ioctl_type_t cmd, ...)
-{
-    va_list args;
-    va_start(args, cmd);
-    const int rc = adc_get_scans(1, cmd, args);
-    va_end(args);
-    return rc;
-}
 static float adc_read0(const char *name)
 {
     assert(adc_init_calls[0] == 1U && adc_init_result[0] == 0);
@@ -207,8 +195,13 @@ static float adc_read1(const char *name)
     return pot2;
 }
 
-const adc_t adc0 = {.read = adc_read0, .ioctl = adc_ioctl0};
-const adc_t adc1 = {.read = adc_read1, .ioctl = adc_ioctl1};
+float adc_read(const adc_t *adc, const char *name)
+{
+    if (adc == &adc0) {
+        return adc_read0(name);
+    }
+    return adc_read1(name);
+}
 
 int evb_can_init(unsigned required_ports)
 {

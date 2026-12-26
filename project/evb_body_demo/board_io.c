@@ -209,7 +209,7 @@ static void sample_voltage(unsigned channel, const adc_t *adc, const char *name,
     sample->observed_scan = scan;
     sample->scan_known = true;
 
-    float volts = adc->read(name);
+    float volts = adc_read(adc, name);
     if (!(volts >= 0.0f)) {
         analog_error(channel);
         return;
@@ -232,7 +232,7 @@ static void sample_adc0(uint32_t now_ms)
     if (!adc_ready[0])
         return;
     uint32_t scan;
-    if (adc0.ioctl(ADC_IOCTL_GET_DMA_SCANS, &scan) != 0) {
+    if (adc_get_scans(&adc0, &scan) != 0) {
         samples[0].scan_known = false;
         samples[2].scan_known = false;
         analog_error(0);
@@ -249,7 +249,7 @@ static void sample_adc1(uint32_t now_ms)
     if (!adc_ready[1])
         return;
     uint32_t scan;
-    if (adc1.ioctl(ADC_IOCTL_GET_DMA_SCANS, &scan) != 0) {
+    if (adc_get_scans(&adc1, &scan) != 0) {
         samples[1].scan_known = false;
         analog_error(1);
         return;

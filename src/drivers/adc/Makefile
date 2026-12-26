@@ -7,7 +7,7 @@ endif
 
 ifeq ($(CONFIG_CPU_CVM0146),y)
 	ifneq ($(filter y,$(CONFIG_DRIVER_ADC0) $(CONFIG_DRIVER_ADC1)),)
-		obj-y += adc_cvm0146_common.o
+		obj-y += adc_cvm0146.o
 	endif
 	obj-$(CONFIG_DRIVER_ADC0) += adc0_cvm0146.o
 	obj-$(CONFIG_DRIVER_ADC1) += adc1_cvm0146.o

@@ -34,9 +34,9 @@ void hsd_init(void) {
   (void)hsd_set(HSD_CH1, false, 0);
   (void)hsd_set(HSD_CH2, false, 0);
   if (board_adc0_init() == 0)
-    channels[HSD_CH1].rank = adc0.rank("AN_POT_1");
+    channels[HSD_CH1].rank = adc_rank(&adc0, "AN_POT_1");
   if (board_adc1_init() == 0)
-    channels[HSD_CH2].rank = adc1.rank("AN_POT_2");
+    channels[HSD_CH2].rank = adc_rank(&adc1, "AN_POT_2");
 }
 
 const hsd_channel_t *hsd_channel(unsigned channel) {
@@ -81,14 +81,14 @@ static void sample(channel_t *ch, const adc_t *adc, uint32_t now) {
   if (ch->rank < 0)
     return;
   uint32_t scan;
-  if (adc->ioctl(ADC_IOCTL_GET_DMA_SCANS, &scan) != 0) {
+  if (adc_get_scans(adc, &scan) != 0) {
     out->valid = false;
     return;
   }
   /* 旋钮不动时电压不变。用扫描次数识别新样本。 */
   if (scan == ch->scan)
     return;
-  int raw = adc->read_fast(ch->rank);
+  int raw = adc_read_fast(adc, ch->rank);
   if (raw < 0 || raw > 4095) {
     out->valid = false;
     return;

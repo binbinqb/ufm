@@ -45,10 +45,14 @@ int evb_adc_init(void)
 {
 	int status = 0;
 #if CONFIG_DRIVER_ADC0 == 1
-	status |= board_adc0_init();
+	status = board_adc0_init();
 #endif
 #if CONFIG_DRIVER_ADC1 == 1
-	status |= board_adc1_init();
+	/* 两路独立启动，返回首个错误，不能按位合并负错误码。 */
+	int adc1_status = board_adc1_init();
+	if (status == 0) {
+		status = adc1_status;
+	}
 #endif
 #if CONFIG_LIB_SHELL == 1 && CONFIG_ADC_CMD == 1
 #if CONFIG_DRIVER_ADC0 == 1
