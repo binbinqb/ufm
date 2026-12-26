@@ -524,6 +524,9 @@ class NativePlatformTest(unittest.TestCase):
                         for macro in ("HSE_VALUE=16000000", "LSE_VALUE=32768", "CORE_MHZ=120"):
                             self.assertEqual(defines.count(macro), 1)
                         self.assertFalse(any("_USE_EXT_OSC_" in macro for macro in defines))
+                    for item in tree.findall(".//FilePath"):
+                        source = target.parent / item.text.replace("\\", "/")
+                        self.assertTrue(source.is_file(), f"{preset}: missing {source}")
                     files = [p.text.replace("\\", "/").lower()
                              for p in tree.findall(".//FilePath")]
                     self.assertFalse(any(p.endswith("/system_m014x.c") for p in files))

@@ -205,17 +205,37 @@ class BuildTest(unittest.TestCase):
             header.write("#define CONFIG_WITH_RTOS 1\n")
         self.assertIn("CONFIG_WITH_RTOS", self.run_script("prj.py", "check", ".config", success=False))
 
-    def test_driver_object_sources(self):
-        # Inspect inactive options too. Only literal C objects are checked here.
-        for manifest in (ROOT / "src/drivers").rglob("Makefile"):
+    def check_driver_sources(self, root):
+        # Inactive options count too. Dynamic expressions need project generation.
+        manifests = list(root.rglob("Makefile"))
+        self.assertTrue(manifests, f"No driver manifests under {root}")
+        for manifest in manifests:
             for line in manifest.read_text().splitlines():
                 rule = line.partition("#")[0].strip()
                 if not rule.startswith("obj-"):
                     continue
                 for obj in rule.partition("+=")[2].split():
-                    if obj.endswith(".o") and "$" not in obj:
-                        source = (manifest.parent / obj).with_suffix(".c")
+                    if "$" in obj:
+                        continue
+                    path = manifest.parent / obj
+                    if obj.endswith("/"):
+                        child = path / "Makefile"
+                        self.assertTrue(child.is_file(), f"{manifest}: missing {child}")
+                    elif obj.endswith(".o"):
+                        source = path.with_suffix(".c")
                         self.assertTrue(source.is_file(), f"{manifest}: missing {source}")
+
+    def test_driver_object_sources(self):
+        self.check_driver_sources(ROOT / "src/drivers")
+
+    def test_inactive_driver_missing_files(self):
+        manifest = self.work / "Makefile"
+        for entry, missing in (("absent.o", "absent.c"), ("missing_bus/", "missing_bus/Makefile")):
+            with self.subTest(entry=entry):
+                manifest.write_text(f"obj-$(CONFIG_DRIVER_UNUSED) += {entry}\n")
+                with self.assertRaises(AssertionError) as failure:
+                    self.check_driver_sources(self.work)
+                self.assertIn(str(self.work / missing), str(failure.exception))
 
     def test_command_objects(self):
         make = shutil.which("mingw32-make") or shutil.which("make")
