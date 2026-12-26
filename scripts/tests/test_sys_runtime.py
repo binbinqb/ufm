@@ -1,4 +1,4 @@
-"""Compile production timer code and the sys_update body with simulated IRQ registers."""
+"""Compile production timer code and the complete system core with simulated IRQ registers."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -11,7 +11,7 @@ class SystemRuntime(unittest.TestCase):
     def test_runtime(self):
         with tempfile.TemporaryDirectory() as folder:
             tmp = Path(folder)
-            for header in ("ulp/config.h", "ulp/console.h", "shell/ansi.h", "intrinsics.h"):
+            for header in ("ulp/config.h", "ulp/console.h", "shell/ansi.h", "shell/shell.h", "intrinsics.h"):
                 path = tmp / header
                 path.parent.mkdir(exist_ok=True)
                 path.touch()
@@ -20,15 +20,13 @@ class SystemRuntime(unittest.TestCase):
             (tmp / "linux/types.h").write_text("#include <stdint.h>\n#include <asm/types.h>\n")
             (tmp / "ulp_cpu.h").write_text("""
 #pragma once
+#define __weak __attribute__((weak))
 #include <stdbool.h>
 #include <stdint.h>
 extern uint32_t mask;
 #define __get_BASEPRI() mask
 #define __set_BASEPRI(x) (mask = (x))
 """)
-            source = (ROOT / "src/lib/sys/sys.c").read_text(encoding="utf8")
-            body = source[source.index("void sys_update(void)"):source.index("__weak void sys_mdelay")]
-            (tmp / "update.inc").write_text(body, encoding="utf8")
             for enabled in (0, 1):
                 with self.subTest(timer=enabled):
                     exe = tmp / "runtime.exe"
@@ -36,7 +34,7 @@ extern uint32_t mask;
                         "gcc", "-std=c99", "-Dtypeof=__typeof__", "-O2", "-Werror=implicit-function-declaration",
                         "-Wno-pointer-to-int-cast", "-I", str(tmp), "-I", "src/include",
                         "-DCONFIG_CORE_CM4=1", f"-DCONFIG_SYS_TIMER={enabled}",
-                        "scripts/tests/sys_runtime.c", "src/lib/sys/sys_timer.c",
+                        "scripts/tests/sys_runtime.c", "src/lib/sys/sys.c", "src/lib/sys/sys_timer.c",
                         "-o", str(exe),
                     ], cwd=ROOT, check=True)
                     subprocess.run([exe], cwd=tmp, check=True, timeout=5)

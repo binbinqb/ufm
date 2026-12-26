@@ -4,14 +4,13 @@
 
 uint32_t mask;
 static unsigned now = 100;
-static int hooks, leds, sleeps, calls, other, sys_low_power_mode;
+static int hooks, leds, sleeps, calls, other;
 
 time_t time_get(int32_t ms) { return now + ms; }
 int32_t time_left(time_t deadline) { return (int32_t)((uint32_t)deadline - now); }
 void __sys_update(void) { ++hooks; }
 void led_update(void) { ++leds; }
 void sys_halt(int32_t ms) { assert(ms > 0); ++sleeps; }
-#include "update.inc"
 
 static int victim(void)
 {
@@ -94,7 +93,7 @@ int main(void)
 	sys_update();
 	assert(hooks == 1 && leds == 1 - CONFIG_SYS_TIMER);
 	assert(other == CONFIG_SYS_TIMER);
-	sys_low_power_mode = 1;
+	assert(sys_low_power(1) == 0);
 	sys_update();
 	assert(hooks == 2 - CONFIG_SYS_TIMER && sleeps == CONFIG_SYS_TIMER);
 	assert(leds == 2 * (1 - CONFIG_SYS_TIMER));
