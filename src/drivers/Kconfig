@@ -35,6 +35,9 @@ fi
 
 bool 'gpio driver' CONFIG_DRIVER_GPIO y
 if [ "$CONFIG_DRIVER_GPIO" = "y" ]; then
+	if [ "$CONFIG_LIB_SHELL" = "y" ]; then
+		bool "with GPIO debug command" CONFIG_GPIO_CMD n
+	fi
 	bool 'dummy gpio extension driver' CONFIG_GPIO_DUMMY
 	bool 'jtag pins used as GPIO' CONFIG_GPIO_JTAG
 	bool 'mcp23s gpio extension driver' CONFIG_GPIO_MCP

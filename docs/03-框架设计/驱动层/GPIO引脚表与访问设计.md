@@ -31,3 +31,7 @@ GPIO_DECLARE_INV(GPIO_PP0, PD03, LED_G)
 ## 后续
 
 另行核查无调试断言时 gpio_init 的配置失败传播、板级重复绑定检查和外扩驱动错误语义。GPIO01 不修改上述策略，也未增加新运行期注册表。验证见 [GPIO01](../../07-评审与验证/基础运行验收/GPIO01-引脚查找与板级回归.md)。
+
+## GPIO 调试命令
+
+只有 CONFIG_LIB_SHELL 和 CONFIG_GPIO_CMD 同时开启，才编入 GPIO 命令、模式字符串解析和批量调试接口。默认关闭 GPIO_CMD，cvm0146 调试预设和 defconfig 显式开启。常规引脚访问和启动检查独立于这两个开关。

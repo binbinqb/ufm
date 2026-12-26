@@ -32,7 +32,30 @@ class GpioOutputs(unittest.TestCase):
                 subprocess.run(command, cwd=ROOT, check=True, timeout=30)
                 subprocess.run([exe], cwd=tmp, check=True, timeout=5)
 
-            check("gpio", ["scripts/tests/gpio_checked.c"])
+            # Any GPIO command dependency must disappear when either switch is off.
+            header("shell/cmd.h", '#error "GPIO core included a Shell dependency"\n')
+            for shell, command in ((0, 0), (0, 1), (1, 0)):
+                check("gpio", ["scripts/tests/gpio_checked.c"],
+                      [f"-DCONFIG_LIB_SHELL={shell}", f"-DCONFIG_GPIO_CMD={command}"])
+            header("shell/cmd.h", """
+#define NOT_IN_LIST (-1)
+#define CMD_ERR_PARA "arg"
+#define CMD_ERR_EXEC "exec"
+#define CMD_ERR_CNDS "condition"
+#define CMD_ERR_NONE ""
+#define cmd_error(msg) return (msg)[0]
+#define DECLARE_CMD(x) struct {const char *name; int (*fn)(int, char **); const char *doc;} x
+#define xtoi(text, value) (*(value) = atoi(text), 0)
+static inline int in_list_str(const char *text, const char **names, int count)
+{
+    for (int i = 0; i < count; ++i)
+        if (!strcmp(text, names[i])) return i;
+    return NOT_IN_LIST;
+}
+""")
+            check("gpio_cmd", ["scripts/tests/gpio_checked.c"],
+                  ["-DCONFIG_LIB_SHELL=1", "-DCONFIG_GPIO_CMD=1"])
+            header("shell/cmd.h")
             for debug in (0, 1):
                 for irq in (0, 1):
                     with self.subTest(debug=debug, irq=irq):

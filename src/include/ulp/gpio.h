@@ -176,7 +176,6 @@ typedef const struct gpio_s {
 #define GPIO_SET(name, high) gpio_set(#name, high);
 #define GPIO_GET(name) gpio_get(#name)
 
-int gpio_cfg_mode(const char *name, const char *mode);
 
 int gpio_cfg(const char *name);
 int gpio_set(const char *name, int high);
@@ -282,6 +281,9 @@ void gpio_dummy_init(const gpio_dummy_t *chip, void *image, int bytes);
 
 //auto called by sys_init
 void gpio_init(void);
+#if CONFIG_LIB_SHELL == 1 && CONFIG_GPIO_CMD == 1
+int gpio_cfg_mode(const char *name, const char *mode);
 int gpio_set_multi(const char *filter, int high);
 void gpio_dump(int hgpio);
+#endif
 #endif /* __GPIO_H_ */

@@ -6,16 +6,19 @@
  */
 
 #include "ulp/sys.h"
-#include "ulp/led.h"
 #include <string.h>
-#include <ctype.h>
 #include <stdio.h>
 #include <stdarg.h>
-#include "shell/cmd.h"
-#include "common/bitops.h"
 #include "ulp/gpio.h"
 
+#if CONFIG_LIB_SHELL == 1 && CONFIG_GPIO_CMD == 1
+#include <ctype.h>
+#include "shell/cmd.h"
+#include "common/bitops.h"
 #define NR_OF_GPIO (GPIO_TAIL - GPIO_HEAD)
+static const char *gpio_mode_name_list[] = GPIO_MODE_LIST;
+#endif
+
 /* AC6 将板级引脚描述连续放入只读段，Limit 指向最后一项的下一位置。 */
 #if defined(__ARMCC_VERSION)
 extern const int __gpio$$Base;
@@ -24,7 +27,6 @@ extern const int __gpio$$Limit;
 #define GPIO_TAIL ((gpio_t *)&__gpio$$Limit)
 #endif
 
-static const char *gpio_mode_name_list[] = GPIO_MODE_LIST;
 static const gpio_drv_t *const gpio_drv_list[] = {
 	&gpio_def,
 #if CONFIG_GPIO_DUMMY == 1
@@ -110,17 +112,6 @@ static gpio_t *name_search(const char *name)
 		}
 	}
 	return NULL;
-}
-
-static int mode_search(const char *mode_name)
-{
-	int mode = in_list_str(
-		mode_name,
-		gpio_mode_name_list,
-		sizeof(gpio_mode_name_list) / sizeof(gpio_mode_name_list[0])
-	);
-
-	return mode;
 }
 
 static const gpio_drv_t *gpio_driver_search(const char *bind)
@@ -261,6 +252,38 @@ int gpio_inv_h(int handle)
 }
 
 //////////////////////gpio_xxx/////////////////////////////
+int gpio_cfg(const char *name)
+{
+	return gpio_cfg_h((int)name_search(name));
+}
+
+int gpio_set(const char *name, int high)
+{
+	return gpio_set_h((int)name_search(name), high);
+}
+
+int gpio_get(const char *name)
+{
+	return gpio_get_h((int)name_search(name));
+}
+
+int gpio_inv(const char *name)
+{
+	return gpio_inv_h((int)name_search(name));
+}
+
+#if CONFIG_LIB_SHELL == 1 && CONFIG_GPIO_CMD == 1
+static int mode_search(const char *mode_name)
+{
+	int mode = in_list_str(
+		mode_name,
+		gpio_mode_name_list,
+		sizeof(gpio_mode_name_list) / sizeof(gpio_mode_name_list[0])
+	);
+
+	return mode;
+}
+
 int gpio_cfg_mode(const char *name, const char *mode_name)
 {
 	int ecode = -1;
@@ -282,27 +305,6 @@ error:
 	return ecode;
 }
 
-int gpio_cfg(const char *name)
-{
-	return gpio_cfg_h((int)name_search(name));
-}
-
-int gpio_set(const char *name, int high)
-{
-	return gpio_set_h((int)name_search(name), high);
-}
-
-int gpio_get(const char *name)
-{
-	return gpio_get_h((int)name_search(name));
-}
-
-int gpio_inv(const char *name)
-{
-	return gpio_inv_h((int)name_search(name));
-}
-
-#if CONFIG_LIB_SHELL == 1
 //1 ->   true
 //0 ->   false
 static int IsMatch(const char* reg, const char *str) {
@@ -348,7 +350,7 @@ int gpio_set_multi(const char *filter, int high)
 	int nr_matched = 0;
 
 	gpio_t *gpio = GPIO_HEAD;
-	for(int i = 0; gpio < GPIO_TAIL; gpio ++, i ++) {
+	for (; gpio < GPIO_TAIL; ++gpio) {
 		int matched = 1;
 		if(filter != NULL) {
 			matched = IsMatch(filter, gpio->name) ? 1 : 0;
@@ -374,7 +376,7 @@ int gpio_exist(const char *filter)
 	int nr_matched = 0;
 
 	gpio_t *gpio = GPIO_HEAD;
-	for(int i = 0; gpio < GPIO_TAIL; gpio ++, i ++) {
+	for (; gpio < GPIO_TAIL; ++gpio) {
 		int matched = IsMatch(filter, gpio->name) ? 1 : 0;
 		if(gpio->alias) {
 			matched = IsMatch(filter, gpio->alias) ? 1 : matched;
@@ -396,7 +398,7 @@ int gpio_get_multi(const char *filter)
 	int nr_matched = 0;
 
 	gpio_t *gpio = GPIO_HEAD;
-	for(int i = 0; gpio < GPIO_TAIL; gpio ++, i ++) {
+	for (; gpio < GPIO_TAIL; ++gpio) {
 		int matched_name  = 0;
 		int matched_alias = 0;
 		if(filter != NULL) {
@@ -415,7 +417,6 @@ int gpio_get_multi(const char *filter)
 
 	if(nr_matched > 0)
 		ecode = 0;
-error:
 	return ecode;
 }
 
@@ -447,7 +448,7 @@ static void gpio_dumps(const char *filter)
 {
 	gpio_t *gpio = GPIO_HEAD;
 	int matched_count = 0;
-	for(int i = 0; gpio < GPIO_TAIL; gpio ++, i ++) {
+	for (; gpio < GPIO_TAIL; ++gpio) {
 		int matched = 1;
 		if(filter != NULL) {
 			matched = IsMatch(filter, gpio->name) ? 1 : 0;
@@ -475,6 +476,7 @@ static char *trim(char *str)
 	return p;
 }
 
+#if CONFIG_CMD_PATTERN == 1
 static int gpio_wimg(const void *pattern, int bits, uint32_t image)
 {
 	int ecode = -1;
@@ -514,6 +516,8 @@ static int gpio_rimg(const void *pattern, int bits, uint32_t *pimage)
 error:
 	return ecode;
 }
+
+#endif
 
 static int cmd_gpio_func(int argc, char *argv[])
 {

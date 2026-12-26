@@ -12,12 +12,6 @@ static gpio_t pins[] = {
 };
 #define GPIO_HEAD pins
 #define GPIO_TAIL (pins + 2)
-#define NOT_IN_LIST (-1)
-static int in_list_str(const char *s, const char **names, int count)
-{
-    (void)s; (void)names; (void)count;
-    return -1;
-}
 #include "src/drivers/gpio/gpio_ulp.c"
 static int raw;
 static int get_pin(const gpio_t *gpio) { (void)gpio; return raw; }
@@ -47,7 +41,9 @@ int main(void)
     assert(gpio_set(NULL, 1) < 0);
     assert(gpio_get("MISSING") < 0);
     assert(gpio_inv("UNKNOWN") < 0);
+#if CONFIG_LIB_SHELL == 1 && CONFIG_GPIO_CMD == 1
     assert(gpio_cfg_mode(NULL, "DIN") < 0);
     assert(gpio_cfg_mode("LED_R", NULL) < 0);
+#endif
     return 0;
 }
