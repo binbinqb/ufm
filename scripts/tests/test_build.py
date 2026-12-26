@@ -205,6 +205,18 @@ class BuildTest(unittest.TestCase):
             header.write("#define CONFIG_WITH_RTOS 1\n")
         self.assertIn("CONFIG_WITH_RTOS", self.run_script("prj.py", "check", ".config", success=False))
 
+    def test_driver_object_sources(self):
+        # Inspect inactive options too. Only literal C objects are checked here.
+        for manifest in (ROOT / "src/drivers").rglob("Makefile"):
+            for line in manifest.read_text().splitlines():
+                rule = line.partition("#")[0].strip()
+                if not rule.startswith("obj-"):
+                    continue
+                for obj in rule.partition("+=")[2].split():
+                    if obj.endswith(".o") and "$" not in obj:
+                        source = (manifest.parent / obj).with_suffix(".c")
+                        self.assertTrue(source.is_file(), f"{manifest}: missing {source}")
+
     def test_command_objects(self):
         make = shutil.which("mingw32-make") or shutil.which("make")
         self.assertIsNotNone(make, "GNU Make required")
