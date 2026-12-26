@@ -31,21 +31,25 @@
 
 ## 2. 当前工程真实布局
 
+2026-12-26 更新。本节及第 4 节的矩阵选择已按单平台清理分支校正。其他章节中的多平台迁移讨论保留原评审背景。参见[目录复查和软件验证](../07-评审与验证/平台收缩验收/CVM0146目录与构建依赖复查.md)。
+
 下图只列与组织判断有关的路径。省略 SDK 内部目录、个人文件和大部分历史任务。
 
 ```text
 ufm/
 ├── Makefile
-├── configs/                  产品和平台预设，另有按系列分组的旧预设
+├── configs/                  三个产品和两个专项试验预置
 ├── src/
 │   ├── Kconfig、Makefile     公共选择入口和源码清单
+│   ├── product.mk           旧台架矩阵选择
 │   ├── cpu/                  目标芯片、SDK、启动支持
-│   ├── boards/cvm0146_evb/   两个产品共用的板级资源
+│   ├── boards/cvm0146_evb/   三个产品共用的板级资源
 │   ├── drivers/              外设驱动及已有器件驱动
 │   ├── include/              公开头文件和已有兼容头
 │   ├── lib/                  基础服务、系统运行及工具库
-│   ├── mid/                  canif、dbc、isotp、isotp_lin、nvm、uds
-│   └── tasks/                cvm0146_evb、bcm、hvt、usbhub 等已有入口
+│   ├── mid/                  canif、can_sm、com_m、dbc、isotp、nvm、uds 等
+│   └── tasks/                仅保留 cvm0146_evb
+├── project/evb_body_demo/    车身示例及其配置、生成结果和测试
 ├── project/turn_lamp/        独立产品、矩阵、生成结果、测试及 Keil 工程
 ├── scripts/                 工程生成、导出、检查及 tkconfig
 ├── templates/               目标工程模板、链接布局及版本模板
@@ -57,17 +61,16 @@ ufm/
 
 工作区存在不等于 Git 已跟踪，也不等于允许删除。根目录还有 inc/config.h、活动配置和散落的目标文件。仅凭名称无法判断它们是否参与某个旧目标。本文没有据此提出批量清理命令。
 
-### 2.1 三条现有构建路径
+### 2.1 现有构建路径
 
 | 场景 | 产品选择与源文件入口 | 生成输入和输出 |
 |---|---|---|
 | EVB 开启 RTE、CanIf 和 DBC | [cvm0146.config](../../configs/cvm0146.config) 所在预设体系，经 [src/tasks/Makefile](../../src/tasks/Makefile) 进入 [EVB 清单](../../src/tasks/cvm0146_evb/Makefile) | [工程 JSON](../../src/tasks/cvm0146_evb/config/cvm0146_evb.json) 引用同目录矩阵和绑定，输出到本产品 generated |
 | 转向灯 | [turn_lamp.config](../../configs/turn_lamp.config) 选择 CONFIG_TASK_TURN_LAMP。[根 Makefile](../../Makefile) 在遍历 src 时另外进入[产品清单](../../project/turn_lamp/Makefile) | [工程 JSON](../../project/turn_lamp/config/turn_lamp.json) 引用一份矩阵，输出到本产品 generated |
-| 已有 DBC 兼容路径 | [中间件清单](../../src/mid/dbc/Makefile) 在进入 DBC 模块后，排除转向灯及 EVB 任务与 EVB_RTE 同时启用的组合 | [旧工程 JSON](../../tools/can_dbc_tools/cvm0146.json) 的输出指向 src/mid/dbc/generated，仍是现有依赖 |
+| Body Demo | [产品清单](../../project/evb_body_demo/Makefile) 供普通版、A1 和 A2 共用 | [产品配置](../../project/evb_body_demo/config/evb_body_demo.json) 和产品内 generated |
+| 旧台架 | [产品规则](../../src/product.mk) 选中 EVB、CanIf、DBC 且未启用 EVB_RTE 时使用 | [中间件清单](../../src/mid/dbc/Makefile) 按推导结果加入本地 generated |
 
-两个产品还通过 [src/Makefile](../../src/Makefile) 共同选入 [board_cfg.c](../../src/boards/cvm0146_evb/board_cfg.c)。[配置检查脚本](../../scripts/prj.py) 对转向灯的生成文件逐项检查。只移动 C 文件，即使 IDE 里看得到文件，也可能在配置检查、头文件解析或导出阶段失败。
-
-现有痛点是同一个选择散布于根 Makefile、src、tasks、DBC 模块和检查脚本。新产品若继续追加条件，公共模块就会逐渐认识所有客户。目标是让产品选择处只解析一次“当前产品、板卡、矩阵来源”，其余清单按已选能力工作。先验证工具支持，再决定采用何种配置语法。
+三个产品通过 [src/Makefile](../../src/Makefile) 选入 [board_cfg.c](../../src/boards/cvm0146_evb/board_cfg.c)。根 Makefile 每次递归都在读配置后、读模块清单前加载 product.mk，避免依赖其他目录遍历顺序。UFM_DBC_BENCH_MATRIX 是内部推导结果。CONFIG_DBC_BENCH 控制台架命令，不能用它代替矩阵选择。
 
 ### 2.2 两个相同名字的 EVB 目录为什么都要保留
 
@@ -155,7 +158,7 @@ project/<产品>/
 “唯一”针对同一目标内的同一组符号和接口。一个产品允许接入多路 CAN，由一份产品工程描述管理多条网络。没有通信能力时，生成来源可以为空。两个分别构建的产品可以有同名符号，不得把它们同时链接到一个固件里。
 
 1. **选择入口。** configs 保存可分享的产品或变体预设，根 .config 是活动选择。沿用仓库的 tkconfig 和[主菜单](../../src/Kconfig)，不假设支持其他 Kconfig 实现的完整语法。新预设名称在当前查找范围内应唯一。
-2. **组合清单。** 产品选择负责把板卡、产品和通信来源对应起来。公共模块按能力编入，产品清单只列自己的文件。目标是新增一个产品时不用再给 src/mid/dbc/Makefile 加产品名称判断。
+2. **组合清单。** 产品选择负责把板卡、产品和通信来源对应起来。公共模块按能力编入，产品清单只列自己的文件。公共 DBC 清单已移除产品名称判断。产品入口和板卡选择仍分布在根 Makefile 和 src/Makefile。
 3. **限制头文件搜索范围。** 一个目标仅能看见自己的产品私有头、配置头和生成接口。禁止把所有产品 generated 或所有 SDK 目录递归加入公共搜索路径。检查实际预处理引用或编译依赖，不能仅凭编译成功判断来源正确。
 4. **控制依赖方向。** 产品可以使用公共接口、具体设备和生成接口。生成适配允许引用公开的产品契约。公共库通过参数、配置或回调取得差异，不直接包含某个产品的私有头。避免让公共头反向包含生成的产品枚举。
 5. **裁剪一致。** Kconfig 决定 Shell 和具体命令是否可用，Makefile 组合源码，IDE 清单来自同一次选择。交付版检查命令源、注册表、字符串及相关依赖是否仍被链接，不能只隐藏菜单。
