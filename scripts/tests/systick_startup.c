@@ -100,8 +100,25 @@ int main(int argc, char **argv)
         assert(configurations == 1 && host_tick.LOAD == CONFIG_CORE_MHZ * 1000U - 1U);
         assert(host_tick.CTRL == 7U && priority == 15 && product_steps == 5 && ready == 1);
         assert(time_now_ms() == 0 && time_get(0) == 1);
+        /* A stopped tick must not block a zero or negative delay. */
+        mdelay(0);
+        mdelay(-1);
+        assert(time_now_ms() == 0);
         SysTick_Handler();
         assert(time_now_ms() == 1 && callbacks == 1);
+
+        /* FFFFFFFF -> 0 -> 1. Legacy deadline zero is reserved. */
+        time_on_sync(-2);
+        assert(time_now_ms() == UINT32_MAX);
+        time_t deadline = time_get(1);
+        assert(deadline == 1 && time_left(deadline) == 2);
+        SysTick_Handler();
+        mdelay(0);
+        assert(time_now_ms() == 0 && time_left(deadline) == 1);
+        SysTick_Handler();
+        assert(time_left(deadline) == 0);
+        SysTick_Handler();
+        assert(time_left(deadline) == -1);
 #endif
     } else {
 #ifndef OLD_TIMEBASE

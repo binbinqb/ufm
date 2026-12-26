@@ -112,15 +112,15 @@ int32_t time_left(time_t deadline) {
 }
 
 void mdelay(int16_t ms) {
-#if 1
-  time_t deadline = time_get(ms);
-  while (time_left(deadline) > 0)
-    ;
-#else
-  while (ms-- > 0) {
-    udelay(1000);
+  /* tick 为 0 时，time_get(0) 会得到 1。无需等待时直接返回。 */
+  if (ms <= 0) {
+    return;
   }
-#endif
+
+  time_t deadline = time_get(ms);
+  while (time_left(deadline) > 0) {
+    /* 忙等，期间仍需 SysTick 中断推进时钟。 */
+  }
 }
 
 /* Measure elapsed SysTick counts across counter reloads. */

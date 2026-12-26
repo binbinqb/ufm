@@ -60,6 +60,10 @@ void __sys_on_wake(void);
 void sys_init(void);
 void sys_update(void);
 void sys_reset(void);
+/**
+ * @brief Wait while servicing the foreground loop. Nonpositive delays skip dispatch.
+ * @param[in] ms Delay in milliseconds. Positive delays require a running tick.
+ */
 void sys_mdelay(int ms);
 int sys_uuid(void);
 /** @brief Offer watchdog service after a completed foreground loop; CVM0146 refreshes its internal counter only when due. */

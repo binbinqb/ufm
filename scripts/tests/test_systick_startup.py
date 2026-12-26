@@ -23,6 +23,10 @@ SYS_H = """
 #define CONFIG_DRIVER_GPIO 1
 #define CONFIG_DRIVER_CONSOLE 1
 #define CONFIG_LIB_SHELL 1
+#ifdef HOST_UNSIGNED_TIME
+#include <time.h>
+#define time_t uint32_t
+#endif
 #include "ulp/sys_time.h"
 typedef struct { int clockDrv; } McuType;
 extern McuType cvm_mcu;
@@ -67,7 +71,7 @@ void sys_init(void);
 void SysTick_Handler(void);
 """
 
-def build_test(folder, source=None, *, baseline=False):
+def build_test(folder, source=None, *, baseline=False, unsigned_time=False):
     for name in ("ulp/sys.h", "ulp/led.h", "ulp/gpio.h",
                  "ulp/sys_timer.h", "shell/shell.h", "intrinsics.h"):
         header = folder / name
@@ -81,6 +85,8 @@ def build_test(folder, source=None, *, baseline=False):
     unit = source or (SRC / "drivers/time_cm4.c")
     flags = ["gcc", "-std=c99", "-O1", "-Wall", "-Wextra", "-Werror",
              "-I", folder, "-I", SRC / "include", '-DTIME_IMPLEMENTATION="' + unit.as_posix() + '"']
+    if unsigned_time:
+        flags.append("-DHOST_UNSIGNED_TIME")
     if baseline:
         flags.append("-DOLD_TIMEBASE")
     subprocess.run([*flags, HERE / "systick_startup.c", SRC / "lib/sys/sys_cvm0146.c",
@@ -89,6 +95,11 @@ def build_test(folder, source=None, *, baseline=False):
 
 @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
 class TestSysTickStartup(unittest.TestCase):
+    def test_unsigned_deadline_wrap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = build_test(Path(tmp), unsigned_time=True)
+            subprocess.run([exe, "normal"], check=True, timeout=5)
+
     def test_configured_or_stopped(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = build_test(Path(tmp))

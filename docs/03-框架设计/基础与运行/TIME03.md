@@ -31,3 +31,7 @@ x86-64 GCC 14.2 -O2，模拟 BASEPRI，关闭 Shell。五轮中位数，单位 n
 |src/lib/sys/sys_cvm0146.c|保留 MCU 初始化、复位采集、SysTick 和休眠。__sys_init 早于 time_init，依赖时基的业务放在 __sys_ready 后。拆分前先用桩记录调用顺序。|
 |src/lib/sys/sys.c|保留前台调度。低功耗且开定时器时，仅剩余时间为正才进入 sys_halt。关定时器时仍调用低功耗 __sys_update 和 led_update。sys_mdelay 会重入 sys_update，定时器防重入不能覆盖 Shell。|
 |src/lib/sys/sys_timer.c|保留现有目标实现。先补前台重入、低功耗和初始化顺序测试，避免搬文件时改变行为。|
+
+## TIME04 延时入口补充
+
+主线 mdelay 和 sys_mdelay 对非正毫秒数立即返回，避免零 tick 时将无需等待的请求转成截止值 1。sys_mdelay 仅在正延时等待期间调用 sys_update。旧截止值为 0 时仍映射为 1，正延时在该点可能多等一个 tick。此修改与数组候选无关。见[验证记录](../../07-评审与验证/基础运行验收/TIME04-非正延时与回绕.md)。

@@ -6,9 +6,23 @@ uint32_t mask;
 static unsigned now = 100;
 static int hooks, leds, sleeps, calls, other;
 
-time_t time_get(int32_t ms) { return now + ms; }
+static unsigned deadline_reads;
+
+time_t time_get(int32_t ms)
+{
+	++deadline_reads;
+	return now + ms;
+}
 int32_t time_left(time_t deadline) { return (int32_t)((uint32_t)deadline - now); }
-void __sys_update(void) { ++hooks; }
+static int advance_tick;
+
+void __sys_update(void)
+{
+	++hooks;
+	if (advance_tick) {
+		++now;
+	}
+}
 void led_update(void) { ++leds; }
 void sys_halt(int32_t ms) { assert(ms > 0); ++sleeps; }
 
@@ -69,6 +83,11 @@ static void check_mask(unsigned initial, unsigned expected)
 
 int main(void)
 {
+	sys_mdelay(0);
+	sys_mdelay(-1);
+	assert(deadline_reads == 0);
+	assert(hooks == 0);
+	check_mask(64, 64);
 	check_mask(0, 64);
 	check_mask(32, 32);
 	check_mask(128, 64);
@@ -144,5 +163,13 @@ int main(void)
 	now += 10;
 	sys_timer_update();
 	assert(other == 64);
+
+	sys_timer_init();
+	sys_low_power(0);
+	hooks = 0;
+	advance_tick = 1;
+	now = UINT32_MAX - 1U;
+	sys_mdelay(3);
+	assert(now == 1 && hooks == 3);
 	return 0;
 }

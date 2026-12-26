@@ -42,6 +42,10 @@ static inline int time_diff(time_t t0, time_t t1)
 	return left;
 }
 
+/**
+ * @brief Busy wait without foreground dispatch. Nonpositive delays return immediately.
+ * @param[in] ms Delay in milliseconds. Positive delays require a running tick.
+ */
 void mdelay(int16_t ms);
 void udelay(int16_t us);
 

@@ -70,8 +70,12 @@ void sys_update(void)
 
 __weak void sys_mdelay(int ms)
 {
+	if (ms <= 0) {
+		return;
+	}
+
 	time_t deadline = time_get(ms);
-	while(time_left(deadline) > 0) {
+	while (time_left(deadline) > 0) {
 		sys_update();
 	}
 }
