@@ -1,11 +1,13 @@
 /**
- *  \file sys_timer.c
- *  \brief
- *  2021-09-13 initial version by miaofng
- *  introduced dueto all ulp8 low-power support
- *  2021-12-14 reimplemented based on hashtable
- *  to solve issues when uart send
- *
+ * @file sys_timer.c
+ * @brief Manage the fixed software timer pool and foreground callbacks.
+ * @details Timer registration and cancellation share the BASEPRI guard. The
+ * foreground copies due slots before dispatch and diagnostic rows before output.
+ * @author binbina
+ * @date 2026-12-26
+ * @version V1.1.0
+ * @par Original implementation
+ * miaofng, 2021-09-13. Hash table added 2021-12-14.
  */
 #include "ulp/sys.h"
 #include "ulp/sys_timer.h"
@@ -14,8 +16,6 @@
 #include "linux/jhash.h"
 #include "intrinsics.h"
 #include <string.h>
-
-#define __DEBUG_SORT 0
 
 #define NTIMER_BITS 5
 #define NTIMERS (1 << NTIMER_BITS)
@@ -42,27 +42,6 @@ struct list_head sys_timer_used;
 static bool dispatching;
 static uint8_t sys_timer_used_cnt;
 static uint8_t sys_timer_used_cnt_max;
-
-#if CONFIG_DRIVER_CONSOLE == 1
-static void sys_timer_print(struct list_head *q)
-{
-	int seq = 0;
-	struct list_head *pos;
-	list_for_each(pos, q) {
-		sys_timer_t *timer = list_entry(pos, sys_timer_t, list);
-		printf("{'seq':%02d, 'idx':%02d, 'cb':%08x, 'cp':%08x, 'sorted':%d, 'ms':%08d}\n",
-			seq ++,
-			timer->idx,
-			(uint32_t)(timer->callback),
-			(uint32_t)(timer->callpara),
-			timer->sorted,
-			//timer->used,
-			time_left(timer->deadline)
-		);
-	}
-	printf("total = %d\n", seq);
-}
-#endif
 
 static sys_timer_t *sys_timer_malloc(void)
 {
@@ -148,15 +127,8 @@ static struct list_head* sys_timer_search_by_deadline(time_t deadline)
 static void sys_timer_sort_by_deadline(void)
 {
 	struct hlist_node *pos = NULL;
-#if __DEBUG_SORT == 1
-	printf("before:\n");
-	sys_timer_print(&sys_timer_used);
-#endif
 	hash_for_each(sys_timers, pos) {
 		sys_timer_t *timer = hlist_entry(pos, sys_timer_t, hash);
-		#if __DEBUG_SORT == 1
-		printf("idx=%d\n", timer->idx);
-		#endif
 		if(!timer->sorted) {
 			struct list_head *next = sys_timer_search_by_deadline(timer->deadline);
 			if(next == NULL) next = &sys_timer_used;
@@ -164,11 +136,6 @@ static void sys_timer_sort_by_deadline(void)
 			timer->sorted = 1;
 		}
 	}
-
-#if __DEBUG_SORT == 1
-	printf("after:\n");
-	sys_timer_print(&sys_timer_used);
-#endif
 }
 
 void sys_timer_update(void)
@@ -292,6 +259,66 @@ void sys_alarm_cancel(const void *callback)
 }
 
 #if CONFIG_LIB_SHELL == 1
+typedef struct {
+	uint32_t callback;
+	uint32_t argument;
+	int32_t remaining_ms;
+	uint8_t index;
+	uint8_t sorted;
+	uint8_t bucket;
+} timer_row_t;
+
+/* Foreground Shell only. Never follow a live timer link during UART output. */
+static timer_row_t timer_rows[NTIMERS];
+
+/** @brief Copy a timer under the timer lock. */
+static void capture_row(timer_row_t *row, const sys_timer_t *timer, unsigned bucket)
+{
+	row->callback = (uint32_t)(uintptr_t)timer->callback;
+	row->argument = (uint32_t)(uintptr_t)timer->callpara;
+	row->remaining_ms = time_left(timer->deadline);
+	row->index = timer->idx;
+	row->sorted = timer->sorted;
+	row->bucket = (uint8_t)bucket;
+}
+
+/** @brief Capture a deadline or hash traversal, then print with the caller's mask restored. */
+static void print_timers(bool by_deadline, const void *filter)
+{
+	unsigned count = 0;
+	sys_irq_state_t state = sys_irq_save();
+	if (by_deadline) {
+		struct list_head *pos;
+		sys_timer_sort_by_deadline();
+		list_for_each(pos, &sys_timer_used) {
+			sys_timer_t *timer = list_entry(pos, sys_timer_t, list);
+			capture_row(&timer_rows[count++], timer, 0);
+		}
+	} else {
+		struct hlist_node *pos = NULL;
+		hash_for_each(sys_timers, pos) {
+			sys_timer_t *timer = hlist_entry(pos, sys_timer_t, hash);
+			if (filter == NULL || filter == timer->callback)
+				capture_row(&timer_rows[count++], timer, bkt);
+		}
+	}
+	sys_irq_restore(state);
+
+	for (unsigned i = 0; i < count; ++i) {
+		const timer_row_t *row = &timer_rows[i];
+		if (by_deadline) {
+			printf("{'seq':%02u, 'idx':%02d, 'cb':%08x, 'cp':%08x, 'sorted':%d, 'ms':%08d}\n",
+				i, row->index, (unsigned)row->callback, (unsigned)row->argument,
+				row->sorted, (int)row->remaining_ms);
+		} else {
+			printf("{'bkt':%02d, 'idx:%02d, 'cb':%08x, 'cp':%08x, 'sorted':%d, 'ms':%04d}\n",
+				row->bucket, row->index, (unsigned)row->callback, (unsigned)row->argument,
+				row->sorted, (int)row->remaining_ms);
+		}
+	}
+	printf("total = %u\n", count);
+}
+
 #include "shell/cmd.h"
 
 static int cmd_stimer_func(int argc, char *argv[])
@@ -331,38 +358,14 @@ static int cmd_stimer_func(int argc, char *argv[])
 		return 0;
 	case CMD_LIST:
 		{
-			int total = 0;
-			struct hlist_node *pos = NULL;
 			const void *callback = NULL;
-			if(argc > 2) callback = (const void *) htoi(argv[2]);
-
-			hash_for_each(sys_timers, pos) {
-				sys_timer_t *timer = hlist_entry(pos, sys_timer_t, hash);
-				int yes = callback == NULL;
-				yes |= callback == timer->callback;
-				if(yes) {
-					total += 1;
-					printf("{'bkt':%02d, 'idx:%02d, 'cb':%08x, 'cp':%08x, 'sorted':%d, 'ms':%04d}\n",
-						bkt,
-						timer->idx,
-						(uint32_t)(timer->callback),
-						(uint32_t)(timer->callpara),
-						timer->sorted,
-						//timer->used,
-						time_left(timer->deadline)
-					);
-				}
-			}
-			printf("total = %d\n", total);
+			if (argc > 2)
+				callback = (const void *)(uintptr_t)htoi(argv[2]);
+			print_timers(false, callback);
 		}
 		return 0;
 	case CMD_SORT:
-		{
-			sys_irq_state_t state = sys_irq_save();
-			sys_timer_sort_by_deadline();
-			sys_timer_print(&sys_timer_used);
-			sys_irq_restore(state);
-		}
+		print_timers(true, NULL);
 		return 0;
 	default:
 		sys_verify(1 == 0);

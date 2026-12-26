@@ -41,6 +41,27 @@ extern uint32_t mask;
                     ], cwd=ROOT, check=True)
                     subprocess.run([exe], cwd=tmp, check=True, timeout=5)
 
+            (tmp / "shell/cmd.h").write_text("""
+#define DECLARE_CMD(x) static struct {char *name; int (*fn)(int,char **); char *doc;} x
+#define CMD_ERR_PARA "parameter"
+#define CMD_ERR_NONE ""
+#define cmd_error(e) return -1
+#define htoi(text) strtoul(text, NULL, 16)
+static int in_list_str(char *text, const char **names, unsigned count)
+{
+    for (unsigned i = 0; i < count; ++i)
+        if (!strcmp(text, names[i])) return i;
+    return -1;
+}
+""")
+            exe = tmp / "timer_shell"
+            subprocess.run([
+                "gcc", "-std=c99", "-Dtypeof=__typeof__", "-O2", "-Wno-pointer-to-int-cast",
+                "-I", str(tmp), "-I", "src/include", "-DCONFIG_LIB_SHELL=1",
+                "-DCONFIG_DRIVER_CONSOLE=1", "scripts/tests/sys_timer_shell.c", "-o", str(exe),
+            ], cwd=ROOT, check=True)
+            subprocess.run([exe], cwd=tmp, check=True, timeout=5)
+
     def test_board_status(self):
         with tempfile.TemporaryDirectory() as folder:
             tmp = Path(folder)
