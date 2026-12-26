@@ -12,9 +12,7 @@ if [ "$CONFIG_I2C_SOFT" = "y" ]; then
 	define_bool CONFIG_I2C_PINMAP_GPIO y
 fi
 
-bool "chip M24LR04E(NFC)" CONFIG_DRIVER_M24LR04E
 bool "chip at24cxx(eeprom)" CONFIG_DRIVER_AT24CXX
-bool "chip mcp23017 (IO expand)" CONFIG_DRIVER_MCP23017
 bool "chip pca955x (IO expand)" CONFIG_DRIVER_PCA955X
 bool "chip pca9545 (I2C 1:4 expand)" CONFIG_DRIVER_PCA9545
 bool "chip ltr381 (rgb sensor)" CONFIG_DRIVER_LTR381

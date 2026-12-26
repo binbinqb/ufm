@@ -5,7 +5,3 @@
 #
 
 bool "enable pwm2, pwm20, ..." CONFIG_DRIVER_PWM2
-
-if [ "$CONFIG_LIB_SHELL" = "y" ]; then
-	bool "enable pwm cmd         " CONFIG_DRIVER_PWM_CMD
-fi

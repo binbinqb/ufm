@@ -5,9 +5,7 @@ endif
 obj-$(CONFIG_I2C_SOFT) += i2c_soft.o
 
 #i2c chips
-obj-$(CONFIG_DRIVER_M24LR04E) += m24lr04e.o
 obj-$(CONFIG_DRIVER_AT24CXX)  += eeprom.o
-obj-$(CONFIG_DRIVER_MCP23017) += mcp23017.o
 obj-$(CONFIG_DRIVER_PCA955X)  += pca955x.o
 obj-$(CONFIG_DRIVER_PCA9545)  += pca9545.o
 obj-$(CONFIG_DRIVER_LTR381)   += ltr381.o

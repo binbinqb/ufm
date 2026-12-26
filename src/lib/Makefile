@@ -8,8 +8,4 @@ inc-y += common/
 obj-y += sys/
 inc-y += sys/
 
-ifeq ($(CONFIG_WITH_RTOS),y)
-	obj-$(CONFIG_RTOS_TOS) += tos/
-endif
-
 obj-$(CONFIG_LIB_SHELL) += shell/

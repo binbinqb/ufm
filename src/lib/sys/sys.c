@@ -7,9 +7,7 @@
 #include "ulp/led.h"
 #include "ulp/console.h"
 #include "ulp/sys_timer.h"
-#include "ulp/os.h"
 #include "shell/shell.h"
-
 
 int sys_ecode = 0;
 const char *sys_emsg = "OK";
@@ -47,7 +45,6 @@ void sys_update(void)
 		#if CONFIG_LIB_SHELL == 1
 		shell_Update();
 		#endif
-
 	}
 
 #if CONFIG_SYS_TIMER == 1
@@ -68,10 +65,6 @@ void sys_update(void)
 			//don't sleep! get up and work first ...
 		}
 	}
-#endif
-
-#if CONFIG_WITH_RTOS == 1
-	os_sleep(0);
 #endif
 }
 

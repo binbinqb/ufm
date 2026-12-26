@@ -186,10 +186,21 @@ class BuildTest(unittest.TestCase):
     def test_removed_backends_are_rejected(self):
         for key in ("CONFIG_LIB_LWIP", "CONFIG_DRIVER_RTC", "CONFIG_DRIVER_UART1",
                     "CONFIG_DRIVER_SPI2", "CONFIG_DRIVER_I2C1", "CONFIG_DRIVER_PWM3",
-                    "CONFIG_DRIVER_DAC0", "CONFIG_DRIVER_UCPD1", "CONFIG_DRIVER_MAC"):
+                    "CONFIG_DRIVER_DAC0", "CONFIG_DRIVER_UCPD1", "CONFIG_DRIVER_MAC",
+                    "CONFIG_WITH_RTOS", "CONFIG_RTOS_TOS", "CONFIG_CONSOLE_NET",
+                    "CONFIG_DRIVER_M24LR04E", "CONFIG_DRIVER_MCP23017",
+                    "CONFIG_DRIVER_PWM_CMD", "CONFIG_LCD_1602", "CONFIG_LCD_JHD204A",
+                    "CONFIG_LCD_ILI932X", "CONFIG_LCD_S6B33", "CONFIG_LCD_ILI9161",
+                    "CONFIG_LCD_SSD1289", "CONFIG_CUSTOM_DISPLAY"):
             with self.subTest(key=key):
                 self.configure(PRESET + f"\n{key}=y\n")
                 self.assertIn(key, self.run_script("prj.py", "check", ".config", success=False))
+
+    def test_retired_switch_in_header_only(self):
+        self.configure(PRESET)
+        with self.header.open("a") as header:
+            header.write("#define CONFIG_WITH_RTOS 1\n")
+        self.assertIn("CONFIG_WITH_RTOS", self.run_script("prj.py", "check", ".config", success=False))
 
     def test_command_objects(self):
         make = shutil.which("mingw32-make") or shutil.which("make")

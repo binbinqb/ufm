@@ -106,6 +106,30 @@ def read_build_switches():
 	return switches
 
 
+# Retired switches can still occur in manually edited configs and stale headers.
+UNSUPPORTED_BACKENDS = {
+	"CONFIG_CONSOLE_NET",
+	"CONFIG_CUSTOM_DISPLAY",
+	"CONFIG_DRIVER_DAC0",
+	"CONFIG_DRIVER_M24LR04E",
+	"CONFIG_DRIVER_MAC",
+	"CONFIG_DRIVER_MCP23017",
+	"CONFIG_DRIVER_PWM_CMD",
+	"CONFIG_DRIVER_RTC",
+	"CONFIG_DRIVER_UCPD1",
+	"CONFIG_DRIVER_UCPD2",
+	"CONFIG_LCD_1602",
+	"CONFIG_LCD_ILI9161",
+	"CONFIG_LCD_ILI932X",
+	"CONFIG_LCD_JHD204A",
+	"CONFIG_LCD_S6B33",
+	"CONFIG_LCD_SSD1289",
+	"CONFIG_LIB_LWIP",
+	"CONFIG_RTOS_TOS",
+	"CONFIG_WITH_RTOS",
+}
+
+
 def check_config(fname):
 	# Make 和 C 编译器必须选中同一组模块。
 	queue_sizes = ("CONFIG_CANIF_RX_QUEUE_SIZE", "CONFIG_CANIF_TX_QUEUE_SIZE")
@@ -115,9 +139,6 @@ def check_config(fname):
 	read_make_env()
 	enabled = {key for key, value in settings.items() if value.rstrip() in ("y", "1")}
 	for key in sorted(enabled):
-		if key in ("CONFIG_LIB_LWIP", "CONFIG_DRIVER_MAC", "CONFIG_DRIVER_RTC",
-		           "CONFIG_DRIVER_DAC0", "CONFIG_DRIVER_UCPD1", "CONFIG_DRIVER_UCPD2"):
-			raise ValueError("No CVM0146 backend for " + key)
 		if re.fullmatch(r"CONFIG_(DRIVER_(UART|SPI|I2C|PWM)|CONSOLE_UART)[0-9]+", key):
 			if key not in ("CONFIG_DRIVER_UART2", "CONFIG_CONSOLE_UART2", "CONFIG_DRIVER_SPI1",
 			               "CONFIG_DRIVER_I2C0", "CONFIG_DRIVER_PWM2"):
@@ -127,6 +148,10 @@ def check_config(fname):
 	check_header_platform(header_values, header_duplicates, task)
 	check_header_clock(header_values, header_duplicates, settings)
 	defined = {key for key, value in header_values.items() if value == "1"}
+
+	for key in sorted(UNSUPPORTED_BACKENDS):
+		if settings.get(key, "n") != "n" or key in header_values:
+			raise ValueError("No CVM0146 backend for " + key)
 
 	module_prefixes = ("CONFIG_CPU_", "CONFIG_TASK_", "CONFIG_DRIVER_", "CONFIG_LIB_")
 	features = {"CONFIG_CANIF", "CONFIG_DBC", "CONFIG_EVB_RTE", "CONFIG_ISOTP",

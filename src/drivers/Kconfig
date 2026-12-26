@@ -27,7 +27,6 @@ if [ "$CONFIG_DRIVER_CONSOLE" = "y" ]; then
 		bool "console bridge support" CONFIG_CONSOLE_BRIDGE n
 		bool "virtual fifo console support" CONFIG_CONSOLE_FIFO n
 		if [ "$CONFIG_CONSOLE_FIFO" = "y" ]; then
-			bool "virtual fifo console - net" CONFIG_CONSOLE_NET n
 			bool "virtual fifo console - can" CONFIG_CONSOLE_CAN n
 		fi
 	fi

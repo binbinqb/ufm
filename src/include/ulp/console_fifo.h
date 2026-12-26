@@ -46,35 +46,6 @@ int console_fifo_fill(
 	int bytes
 );
 
-#if CONFIG_CONSOLE_NET == 1
-#include "lwip/tcp.h"
-typedef struct {
-	struct console_s *console;
-	cnsl_fifo_t fifo;
-	struct tcp_pcb *pcb_server;
-	struct tcp_pcb *pcb_active;
-} cnsl_net_t;
-
-cnsl_net_t* console_register_net(
-	uint16_t tcp_port,
-	const char *name
-);
-
-#include "lwip/udp.h"
-typedef struct {
-	struct console_s *console;
-	cnsl_fifo_t fifo;
-	struct udp_pcb *pcb_server;
-	uint16_t client_port;
-	ip_addr_t client_addr;
-} cnsl_udp_t;
-
-cnsl_udp_t* console_register_udp(
-	uint16_t udp_port,
-	const char *name
-);
-#endif
-
 #if CONFIG_CONSOLE_CAN == 1
 #include "ulp/can.h"
 
