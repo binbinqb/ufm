@@ -35,6 +35,15 @@ static int capture(const char *fmt, ...)
         sys_alarm_cancel(first);
         sys_alarm_cancel(second);
         assert(sys_alarm(99, first) == 0);
+
+        /* A second console must not overwrite the snapshot being printed. */
+        char *nested[] = {"stimer", "sort"};
+        assert(cmd_stimer_func(2, nested) < 0);
+        nested[1] = "list";
+        assert(cmd_stimer_func(2, nested) < 0);
+        nested[1] = "info";
+        assert(cmd_stimer_func(2, nested) < 0);
+        assert(written == 0);
     }
     va_list args;
     va_start(args, fmt);

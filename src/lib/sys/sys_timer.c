@@ -279,6 +279,7 @@ typedef struct {
 
 /* Foreground Shell only. Never follow a live timer link during UART output. */
 static timer_row_t timer_rows[NTIMERS];
+static bool timer_printing;
 
 /** @brief Copy a timer under the timer lock. */
 static void capture_row(timer_row_t *row, const sys_timer_t *timer, unsigned bucket)
@@ -313,6 +314,7 @@ static void print_timers(bool by_deadline, const void *filter)
 	}
 	sys_irq_restore(state);
 
+	timer_printing = true;
 	for (unsigned i = 0; i < count; ++i) {
 		const timer_row_t *row = &timer_rows[i];
 		if (by_deadline) {
@@ -326,12 +328,18 @@ static void print_timers(bool by_deadline, const void *filter)
 		}
 	}
 	printf("total = %u\n", count);
+	timer_printing = false;
 }
 
 #include "shell/cmd.h"
 
 static int cmd_stimer_func(int argc, char *argv[])
 {
+	/* 两个前台命令共用一份快照。输出中重入时不能改写快照，也不能再调用 printf。 */
+	if (timer_printing) {
+		return -1;
+	}
+
 	const char *usage = {
 		"usage:\n"
 		"stimer info           show timer usage\n"
