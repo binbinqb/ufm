@@ -23,6 +23,11 @@ void sys_reset(void)
 	/* Drain the last echoed byte, with a bound even if SysTick is masked. */
 	if (console_get(NULL)) {
 		for (unsigned i = 0; i < 100000; ++i) {
+#if CONFIG_UART2_TXFIFO_SZ > 0
+			if (uart2_tx_pending()) {
+				continue;
+			}
+#endif
 			if (UartDrv_GetStatus(&cvm_mcu.uartDrv2, UARTDRV_STATUS_TC))
 				break;
 		}

@@ -105,9 +105,10 @@ void console_on_halt_exit(void)
 
 int console_putch(char c)
 {
-	//sys_assert(cnsl != NULL);
-	if(cnsl) cnsl->send(cnsl, c);
-	return 0;
+	if (cnsl == NULL) {
+		return -1;
+	}
+	return cnsl->send(cnsl, c);
 }
 
 int console_getch(void)
@@ -135,12 +136,12 @@ void console_flush(void)
 
 int console_putchar(char c)
 {
-	//sys_assert(cnsl != NULL);
-	if(c == '\n') {
-		console_putch('\r');
+	if (c == '\n') {
+		if (console_putch('\r') != 0) {
+			return -1;
+		}
 	}
-	console_putch(c);
-	return 0;
+	return console_putch(c);
 }
 
 int console_getchar(void)

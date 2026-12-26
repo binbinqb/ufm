@@ -48,6 +48,19 @@ class BuildTest(unittest.TestCase):
         self.assertFalse(self.header.exists())
         self.assertIn("configs/b/unique.config", env.read_text())
 
+    def test_uart_tx_slots(self):
+        key = "CONFIG_UART2_TXFIFO_SZ"
+        for slots in ("0", "2", "512", "1", "-1", "08"):
+            with self.subTest(slots=slots):
+                self.configure(PRESET.replace(key + "=0", key + "=" + slots))
+                valid = slots in ("0", "2", "512")
+                result = self.run_script("prj.py", "check", ".config", success=valid)
+                if not valid:
+                    self.assertIn(key, result)
+        self.configure(PRESET)
+        self.config.write_text(PRESET.replace(key + "=0", key + "=512"))
+        self.assertIn(key, self.run_script("prj.py", "check", ".config", success=False))
+
     def test_stale_header(self):
         self.configure(PRESET)
         self.assertIn('#define CONFIG_BOARD_NAME "CVM0146"', self.header.read_text())

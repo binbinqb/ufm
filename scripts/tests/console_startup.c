@@ -60,7 +60,7 @@ int main(void)
     console_flush();
     assert(console_enum(0) == NULL);
     assert(shells == 0);
-    console_putchar('A');
+    assert(console_putchar('A') < 0);
     assert(sent == 0);
 
     if (!CONFIG_CONSOLE_UART2) {
@@ -71,7 +71,7 @@ int main(void)
     console_Init();
     assert(strcmp(console_enum(0), "UART2") == 0);
     assert(shells == CONFIG_LIB_SHELL);
-    console_putchar('A');
+    assert(console_putchar('A') == 0);
     assert(sent == 1);
     available = 1;
     assert(console_getch() == 255);

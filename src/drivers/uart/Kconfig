@@ -16,7 +16,7 @@ if [ "$CONFIG_LIB_SHELL" = "y" ]; then
 fi
 
 bool 'uart2 driver' CONFIG_DRIVER_UART2 n
-if [ "$CONFIG_DRIVER_UART2" = "y"]; then
-	int 'uart2 txfifo size' CONFIG_UART2_TXFIFO_SZ 0
+if [ "$CONFIG_DRIVER_UART2" = "y" ]; then
+	int 'UART2 TX slots (0 bounded polling, 2+ interrupt, one reserved)' CONFIG_UART2_TXFIFO_SZ 0
 	int 'uart2 rxfifo size' CONFIG_UART2_RXFIFO_SZ 64
 fi

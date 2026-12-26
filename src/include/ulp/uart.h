@@ -8,6 +8,7 @@
 
 #include "ulp/sys.h"
 #include <stdint.h>
+#include <stdbool.h>
 
 //baudrate
 enum {
@@ -70,6 +71,10 @@ extern uart_bus_t uartg;
 extern uart_bus_t uart0;
 extern uart_bus_t uart1;
 extern uart_bus_t uart2;
+#if CONFIG_UART2_TXFIFO_SZ > 0
+/** @return True while UART2 software queue still holds unsent bytes. */
+bool uart2_tx_pending(void);
+#endif
 extern uart_bus_t uart3;
 extern uart_bus_t uart4;
 extern uart_bus_t uart5;

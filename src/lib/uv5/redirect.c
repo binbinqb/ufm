@@ -16,7 +16,9 @@ FILE __stderr;
 
 int fputc(int ch, FILE *f)
 {
-	console_putchar(ch);
+	if (console_putchar(ch) != 0) {
+		return EOF;
+	}
 	return ch;
 }
 

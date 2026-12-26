@@ -53,9 +53,11 @@ console_t* console_select(console_t *); //return last console
 void console_Init(void);
 
 void console_close(void); //for low-power purpose
+/** @return Zero if accepted, negative if unavailable, full or timed out. */
 int console_putch(char c);
 /** @return EOF if the console is unavailable, 0 on timeout, or the received character. */
 int console_getch(void);
+/** @return Zero if accepted, negative on failure, including partial CR/LF output. */
 int console_putchar(char c);
 /** @return Same as console_getch(), with local echo when a console is available. */
 int console_getchar(void);

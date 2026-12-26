@@ -147,6 +147,15 @@ def check_config(fname):
 	header_values, header_duplicates = read_header("autoconfig.h")
 	check_header_platform(header_values, header_duplicates, task)
 	check_header_clock(header_values, header_duplicates, settings)
+	if "CONFIG_DRIVER_UART2" in enabled:
+		name = "CONFIG_UART2_TXFIFO_SZ"
+		value = settings.get(name, "").strip()
+		if not re.fullmatch(r"0|[1-9][0-9]*", value) or value == "1":
+			raise ValueError(name + " requires 0 or at least 2 slots")
+		if name in duplicate or name in header_duplicates:
+			raise ValueError("Duplicate UART setting: " + name)
+		if header_values.get(name) not in (value, "(" + value + ")"):
+			raise ValueError("Configuration mismatch: " + name)
 	defined = {key for key, value in header_values.items() if value == "1"}
 
 	for key in sorted(UNSUPPORTED_BACKENDS):
