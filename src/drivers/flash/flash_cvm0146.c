@@ -6,13 +6,14 @@
  */
 /*
  * 所有操作都先检查产品分区，再访问控制器。
- * flash_program -> flash_probe before programming; then FlashDrv_DFlashProgramChecked per phrase.
- * flash_read_checked -> flash_probe per phrase; only nonblank phrases take the SDK ECC/read path.
+ * flash_program -> flash_probe before programming; then ftfc_program_checked per phrase.
+ * flash_read_checked -> flash_probe per phrase; only nonblank phrases take the private FTFC ECC/read path.
  * flash_erase_sector -> flash_probe; only proven nonblank triggers erase; probe again before OK.
- * The SDK owns command launch and quarantine. No UFM retry or late publication of success.
+ * The private FTFC layer owns command launch and quarantine. No UFM retry or late publication of success.
  */
 #include "ulp/flash.h"
 #include "ulp/sys.h"
+#include "flash_ftfc_cvm0146.h"
 #include <string.h>
 
 #define PHRASE_BYTES FLASHDRV_PHRASE_SIZE /**< @brief DFlash programming unit in bytes. */
@@ -45,21 +46,21 @@ static bool allowed(const flash_region_t *region, uintptr_t addr, size_t bytes)
 	return contains(region, addr, bytes);
 }
 
-static flash_result_t command_result(FlashDrv_DFlashResult status)
+static flash_result_t command_result(ftfc_result_t status)
 {
 	switch (status) {
-	case FLASHDRV_DF_OK:              return FLASH_OK;
-	case FLASHDRV_DF_INVALID:         return FLASH_INVALID;
-	case FLASHDRV_DF_BUSY:            return FLASH_BUSY;
-	case FLASHDRV_DF_ACCESS:          return FLASH_ACCESS;
-	case FLASHDRV_DF_PROTECTED:       return FLASH_PROTECTED;
-	case FLASHDRV_DF_ECC_CORRECTED:           return FLASH_ECC_CORRECTED;
-	case FLASHDRV_DF_ECC_UNCORRECTABLE:       return FLASH_ECC_UNCORRECTABLE;
-	case FLASHDRV_DF_PRIOR_ECC_CORRECTED:     return FLASH_PRIOR_ECC_CORRECTED;
-	case FLASHDRV_DF_PRIOR_ECC_UNCORRECTABLE: return FLASH_PRIOR_ECC_UNCORRECTABLE;
-	case FLASHDRV_DF_VERIFY:          return FLASH_VERIFY;
-	case FLASHDRV_DF_OUTCOME_UNKNOWN: return FLASH_OUTCOME_UNKNOWN;
-	case FLASHDRV_DF_QUARANTINED:     return FLASH_QUARANTINED;
+	case FTFC_DF_OK:              return FLASH_OK;
+	case FTFC_DF_INVALID:         return FLASH_INVALID;
+	case FTFC_DF_BUSY:            return FLASH_BUSY;
+	case FTFC_DF_ACCESS:          return FLASH_ACCESS;
+	case FTFC_DF_PROTECTED:       return FLASH_PROTECTED;
+	case FTFC_DF_ECC_CORRECTED:           return FLASH_ECC_CORRECTED;
+	case FTFC_DF_ECC_UNCORRECTABLE:       return FLASH_ECC_UNCORRECTABLE;
+	case FTFC_DF_PRIOR_ECC_CORRECTED:     return FLASH_PRIOR_ECC_CORRECTED;
+	case FTFC_DF_PRIOR_ECC_UNCORRECTABLE: return FLASH_PRIOR_ECC_UNCORRECTABLE;
+	case FTFC_DF_VERIFY:          return FLASH_VERIFY;
+	case FTFC_DF_OUTCOME_UNKNOWN: return FLASH_OUTCOME_UNKNOWN;
+	case FTFC_DF_QUARANTINED:     return FLASH_QUARANTINED;
 	default:                          return FLASH_IO;
 	}
 }
@@ -79,11 +80,11 @@ flash_result_t flash_probe(const flash_region_t *region, uintptr_t addr,
 		if (segment > bytes) {
 			segment = bytes;
 		}
-		FlashDrv_DFlashResult status = FlashDrv_DFlashSectionChecked(&cvm_mcu.flashDrv,
-				FLASHDRV_DF_PROBE, (uint32_t)addr, (uint32_t)segment);
-		if (status == FLASHDRV_DF_NOT_BLANK) {
+		ftfc_result_t status = ftfc_section_checked(&cvm_mcu.flashDrv,
+				FTFC_DF_PROBE, (uint32_t)addr, (uint32_t)segment);
+		if (status == FTFC_DF_NOT_BLANK) {
 			observed = FLASH_NONBLANK;
-		} else if (status != FLASHDRV_DF_OK) {
+		} else if (status != FTFC_DF_OK) {
 			return command_result(status);
 		}
 		addr += segment;
@@ -116,9 +117,9 @@ flash_result_t flash_read_checked(const flash_region_t *region, uintptr_t addr,
 			memset(cursor, 0xff, count);
 		} else {
 			uint8_t data[PHRASE_BYTES];
-			FlashDrv_DFlashResult status = FlashDrv_DFlashReadChecked(&cvm_mcu.flashDrv,
+			ftfc_result_t status = ftfc_read_checked(&cvm_mcu.flashDrv,
 					(uint32_t)phrase, data);
-			if (status != FLASHDRV_DF_OK) {
+			if (status != FTFC_DF_OK) {
 				return command_result(status);
 			}
 			memcpy(cursor, data + offset, count);
@@ -146,9 +147,9 @@ flash_result_t flash_program(const flash_region_t *region, uintptr_t addr,
 		return FLASH_NOT_ERASED;
 	}
 	while (bytes > 0) {
-		FlashDrv_DFlashResult status = FlashDrv_DFlashProgramChecked(&cvm_mcu.flashDrv,
+		ftfc_result_t status = ftfc_program_checked(&cvm_mcu.flashDrv,
 				(uint32_t)addr, cursor);
-		if (status != FLASHDRV_DF_OK) {
+		if (status != FTFC_DF_OK) {
 			return command_result(status);
 		}
 		addr += PHRASE_BYTES;
@@ -168,9 +169,9 @@ flash_result_t flash_erase_sector(const flash_region_t *region, uintptr_t addr)
 	if (result != FLASH_OK || blank == FLASH_BLANK) {
 		return result;
 	}
-	FlashDrv_DFlashResult status = FlashDrv_DFlashSectionChecked(&cvm_mcu.flashDrv,
-			FLASHDRV_DF_ERASE_SECTOR, (uint32_t)addr, FLASH_PAGE_SZ);
-	if (status != FLASHDRV_DF_OK) {
+	ftfc_result_t status = ftfc_section_checked(&cvm_mcu.flashDrv,
+			FTFC_DF_ERASE_SECTOR, (uint32_t)addr, FLASH_PAGE_SZ);
+	if (status != FTFC_DF_OK) {
 		return command_result(status);
 	}
 	result = flash_probe(region, addr, FLASH_PAGE_SZ, &blank);
@@ -182,8 +183,8 @@ flash_result_t flash_erase_sector(const flash_region_t *region, uintptr_t addr)
 
 bool flash_observe_timeout(flash_timeout_info_t *info)
 {
-	FlashDrv_DFlashTimeout observation;
-	if (info == NULL || !FlashDrv_ObserveDFlashTimeout(&cvm_mcu.flashDrv, &observation)) {
+	ftfc_timeout_t observation;
+	if (info == NULL || !ftfc_observe_timeout(&cvm_mcu.flashDrv, &observation)) {
 		return false;
 	}
 	info->address = observation.address;
