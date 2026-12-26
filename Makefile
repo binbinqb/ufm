@@ -153,6 +153,7 @@ prj_copy:
 ifeq ($(TARGET),PRJ)
 	@mkdir -p $(BLD_DIR)
 	@cp -rf $(PRJ_DIR)/* $(BLD_DIR)/
+	@cd $(BLD_DIR) && if test ! Project.uvprojx -ef project.uvprojx; then mv -f Project.uvprojx project.uvprojx; fi
 endif
 
 prj_cfg:
