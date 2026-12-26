@@ -16,7 +16,7 @@ GNU Make 收集目标源码、宏、头文件并生成 Keil 工程；真正的�
 | `configs/evb_body_demo_managed.config` | 同一 Body Demo | A1 受管直通试验 |
 | `configs/evb_body_demo_cold_probe.config` | 同一 Body Demo | A2 冷启动专项 |
 
-后两个预置是试验变体，不是额外产品 task。历史 CPU、驱动、任务、预置、模板仍保存原路径，仅退出受支持构建入口。历史文件既未删除、移动，也不承诺仍可在当前构建入口编译。
+后两个预置是试验变体，不是额外产品 task。旧平台已于 2026-12-26 移出当前工程，见第 5 节。前文 S2 结论只描述当时的构建入口。
 
 ## 2. 正常构建：一次完整走查
 
@@ -156,107 +156,28 @@ configs/cvm0146.config
 
 本次工具验证可使用原生解析器生成的 Tcl 与无图形 tclsh 执行实际 writer、保存标记及 UTF-8 读写流程。此方式即使通过，也只能记为无界面工具/流程证据；不能声称用户实际点击 GUI 操作已通过。交互点击、窗口行为仍需专门验证。目标构建也不能替代 A2 的真实正常 POR、旧责任隔离、实际停用和恢复证据。
 
-## 5. 历史平台归档索引
+## 5. CVM0146 单平台源码清理
 
-归档是**支持范围的逻辑分类**，不是迁移、改名和删除操作。下列文件及目录维持原路径。需要复现旧产品时，从其历史版本的独立工作树执行旧构建流程，不把旧平台恢复到当前产品菜单。
+2026-12-26，清理前基线为 `c12b93d10c2d955c136dd51211b5d97fa94e626c`。需要查找旧实现时可使用 `git worktree add --detach ../ufm-before-cleanup c12b93d`。该版本已限制构建入口，查阅旧源码不代表能构建旧产品。
 
-### 当前保留的 5 个活动预置
+- 移除 11 个旧 CPU 目录、对应系统初始化和外设后端、旧任务、旧工程模板及重复的 `templates/src`。移除旧 MAC 和 lwIP 平台适配，保留第三方协议栈源码。移除会误选 CH32 的静态配置头，目标配置由构建流程提供。
+- 保持原厂 SDK/reg、四个 CAN 实例、CVM0146 时钟与 SysTick 算法、BASEPRI 阈值不变。仅保留 CM4 的中断嵌套测试。Linux Host 使用独立类型头隔离嵌入式 typedef 与系统 libc。
+- `configs/` 只提供第 1 节所列五个预置。`scripts/tests/legacy_configs/` 中的 41 个旧预置仅在隔离测试目录内加载并验证拒绝。禁止通过旧驱动开关重新启用已删除的后端。
+- 原工程固定加入的 `src/drivers/ucpd/ucpd.c` 只提供旧 USB PD 中断入口。五个预置均未启用相应通道。删除该项后重新生成 TurnLamp 和 Body Demo 工程，保留原有 XML 序列化格式。
 
-- `configs/cvm0146.config`
-- `configs/evb_body_demo.config`
-- `configs/evb_body_demo_cold_probe.config`
-- `configs/evb_body_demo_managed.config`
-- `configs/turn_lamp.config`
+### 软件复验
 
-### 41 历史预置
+Linux 环境按文件运行 `scripts/tests/test_*.py`，21 个测试文件共 58 项通过。按第 2 节重建五份工程并与基线比较。基线在区分大小写的文件系统上用临时符号链接对齐 Project.uvprojx 与 project.uvprojx；本版由 Make 在复制时处理文件名。
 
-- `configs/bcm/bcmctrl.config`
-- `configs/bcm/bcmctrl_auxcan.config`
-- `configs/bcm/bcmctrl_auxpul.config`
-- `configs/bcm/bcmctrl_auxpul_c8.config`
-- `configs/bcm/bcmctrl_auxpul_cb.config`
-- `configs/bcm/bcmio_1a96.config`
-- `configs/bcm/bcmio_5a16_10a16.config`
-- `configs/bcm/bcmplc.config`
-- `configs/bcm/pdiox2bcmplc.config`
-- `configs/ch32f20x.config`
-- `configs/ch579.config`
-- `configs/cpd/cpd_ls.config`
-- `configs/hc32f460.config`
-- `configs/hpos/hpbase.config`
-- `configs/hpos/hpbase_charger.config`
-- `configs/hpos/hpcard.config`
-- `configs/hpos/hpsensor.config`
-- `configs/hpos/hpsub.config`
-- `configs/hvt/hvctrl.config`
-- `configs/hvt/hvctrl_lv.config`
-- `configs/hvt/hvplc.config`
-- `configs/hvt/hvslot.config`
-- `configs/hvt/hvslot_stm32l431.config`
-- `configs/irt/irc.config`
-- `configs/irt/irc_hv.config`
-- `configs/irt/irc_is.config`
-- `configs/irt/irc_lv.config`
-- `configs/irt/slot.config`
-- `configs/irt/slot_stm32l431.config`
-- `configs/ispnet/ispnet.config`
-- `configs/ispnet/ispnet_ch9121.config`
-- `configs/n32g032.config`
-- `configs/nucleo_stm32f103rb.config`
-- `configs/stm32g030.config`
-- `configs/stm32g0xx.config`
-- `configs/usbhub/pdiox.config`
-- `configs/usbhub/pdiox_3843.config`
-- `configs/usbhub/pdplc.config`
-- `configs/usbhub/pdplc_aux.config`
-- `configs/usbhub/pdsig.config`
-- `configs/usbhub/pdtrap.config`
+| 预置 | 原工程 FilePath 数 | 当前 FilePath 数 |
+|---|---:|---:|
+| EVB | 118 | 117 |
+| TurnLamp | 81 | 80 |
+| Body Demo | 84 | 83 |
+| A1 managed | 86 | 85 |
+| A2 cold probe | 90 | 89 |
 
-### 历史 CPU/任务源
-
-- `src/cpu/ch32f20x/`
-- `src/cpu/ch579/`
-- `src/cpu/cm32m10x/`
-- `src/cpu/hc32f030/`
-- `src/cpu/hc32f460/`
-- `src/cpu/hc32l13x/`
-- `src/cpu/n32g032x/`
-- `src/cpu/stm32f10x/`
-- `src/cpu/stm32g0xx/`
-- `src/cpu/stm32l4xx/`
-- `src/cpu/stm8l/`
-- `src/tasks/bcm/`
-- `src/tasks/cpd/`
-- `src/tasks/hpos/`
-- `src/tasks/hvt/`
-- `src/tasks/irt/`
-- `src/tasks/ispnet/`
-- `src/tasks/usbhub/`
-- `src/tasks/test.c`、`src/tasks/nucleo_stm32f103rb.c`、`src/tasks/kvm.c`（仅保留历史源）
-
-### 历史模板目录
-
-- `templates/ch32f207-uv5/`
-- `templates/ch32f207-uv5 - 副本/`
-- `templates/ch32f20x-uv5/`
-- `templates/ch32f20x-uv5 - 副本 - 副本/`
-- `templates/ch32f20x-uv5me/`
-- `templates/ch579-uv5/`
-- `templates/cm32m10x-uv5/`
-- `templates/hc32f030-iar/`
-- `templates/hc32f460-iar/`
-- `templates/hc32l13x-iar/`
-- `templates/n32g032x-uv5/`
-- `templates/stm32f103=uv5/`
-- `templates/stm32f10x-iar/`
-- `templates/stm32g030-uv5/`
-- `templates/stm32g0b1-uv5/`
-- `templates/stm32g0xx-iar/`
-- `templates/stm32g0xx-uv5/`
-- `templates/stm32l4xx-iar/`
-- `templates/stm8l-iar/`
-
-历史模板仍含 Keil Pack 例程或独立 XML；不进入受支持产品生成入口。templates/src、version.h 与公共工具需依据实际依赖保留，不为历史分类误删。
+五份 autoconfig.h 逐字节一致。工程 XML 按统一换行比较，仅移除 UCPD 组，剩余源文件路径均存在。尚未在 Keil AC6 编译链接，未比较 MAP、镜像或执行实板测试。上板前需确认链接及向量表，并复测启动、CAN、UART2 与输出。
 
 ## 6. 源码与文档入口
 

@@ -60,7 +60,7 @@ configs/<preset>.config
 4. Host 用 scripts/tests、project/<产品>/tests/run_host.py 与 tools/can_dbc_tools 的实际入口，输出归隔离工作区/outputs；若使用 SOURCE_DATE_EPOCH 做镜像差分，固定并记录其值。
 5. 交付保存真实日志、AXF/HEX/MAP、编译输入 SHA、产品配置、工具版本和验收结果。make export 也必须使用同一配置校验，导出后干净环境复建。
 
-S0–S2 已将其他 MCU、旧任务、旧 presets/templates、IAR/历史源码保留于原位置并退出受支持构建，目录存在不代表支持。S3 按模块完成整改与验收后，独立核对依赖/外部交付、建立可回退归档，再清理该模块对应旧平台源并重新回归；不在最后集中清理。
+2026-12-26 起，旧 MCU 源码、任务和工程模板通过 Git 基线 `c12b93d` 追溯。当前工作树只保留 CVM0146 平台实现。41 份旧预置移入测试目录，继续验证旧平台配置会被拒绝。范围与复验见[单平台构建第 5 节](../06-开发与交付/UFM单平台构建与历史平台归档.md)。本次清理不替代 TIME/IRQ 等专项评审。
 
 ## 3. 顶层层次与依赖
 
