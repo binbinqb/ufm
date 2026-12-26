@@ -6,9 +6,6 @@
 #include "ulp/console.h"
 #include "shell/shell.h"
 #include "ulp/uart.h"
-#if CONFIG_DRIVER_USB_CDC == 1
-#include "usb/usb_cdc.h"
-#endif
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -36,70 +33,50 @@ static int _cnsl_uart_poll(struct console_s *cnsl)
 	return uart->poll();
 }
 
-console_t* console_register_uart(uart_bus_t *uart, const char *name)
+console_t *console_register_uart(uart_bus_t *uart, const char *name)
 {
 	uart_cfg_t cfg = UART_CFG_DEF;
-#if CONFIG_CPU_CVM0146 == 1
-	cfg.baud = CONFIG_CONSOLE_BAUD;
-#else
-	cfg.baud = BAUD_115200;
-#endif
 	console_t console = {0};
 
-	uart->init(&cfg);
+	if (uart == NULL || name == NULL) {
+		return NULL;
+	}
+	if (uart->init == NULL || uart->send == NULL) {
+		return NULL;
+	}
+	if (uart->recv == NULL || uart->poll == NULL) {
+		return NULL;
+	}
+
+	/* 串口没有启动时，后续日志不能再访问它的发送寄存器。 */
+	cfg.baud = CONFIG_CONSOLE_BAUD;
+	if (uart->init(&cfg) != 0) {
+		return NULL;
+	}
+
 	console.name = name;
 	console.send = _cnsl_uart_send;
 	console.recv = _cnsl_uart_recv;
 	console.poll = _cnsl_uart_poll;
-	console.priv = (const void *) uart;
-	//console.on_halt_enter = uart->on_halt_enter;
-	//console.on_halt_exit = uart->on_halt_exit;
+	console.priv = uart;
 	return console_register(&console);
 }
 
 void console_Init(void)
 {
-	console_t *console = NULL;
+	cnsl = NULL;
 #if CONFIG_CONSOLE_MULTI == 1
 	cnsl_head = NULL;
 #endif
 
-#if CONFIG_CONSOLE_UART0 == 1
-	console = console_register_uart(&uart0, "UART0");
-	#if CONFIG_LIB_SHELL == 1
-	shell_register(console, CONFIG_SHELL_LEN_CMD_MAX, CONFIG_SHELL_LEN_HIS_MAX);
-	#endif
-#endif
-
-#if CONFIG_CONSOLE_UART1 == 1
-	console = console_register_uart(&uart1, "UART1");
-	#if CONFIG_LIB_SHELL == 1
-	shell_register(console, CONFIG_SHELL_LEN_CMD_MAX, CONFIG_SHELL_LEN_HIS_MAX);
-	#endif
-#endif
-
 #if CONFIG_CONSOLE_UART2 == 1
-	console = console_register_uart(&uart2, "UART2");
-	#if CONFIG_LIB_SHELL == 1
-	shell_register(console, CONFIG_SHELL_LEN_CMD_MAX, CONFIG_SHELL_LEN_HIS_MAX);
-	#endif
+	cnsl = console_register_uart(&uart2, "UART2");
+#if CONFIG_LIB_SHELL == 1
+	if (cnsl != NULL) {
+		shell_register(cnsl, CONFIG_SHELL_LEN_CMD_MAX, CONFIG_SHELL_LEN_HIS_MAX);
+	}
 #endif
-
-#if CONFIG_CONSOLE_UART3 == 1
-	console = console_register_uart(&uart3, "UART3");
-	#if CONFIG_LIB_SHELL == 1
-	shell_register(console, CONFIG_SHELL_LEN_CMD_MAX, CONFIG_SHELL_LEN_HIS_MAX);
-	#endif
 #endif
-
-#if CONFIG_CONSOLE_USB_CDC == 1
-	console = console_register_usb_cdc("USB_CDC");
-	#if CONFIG_LIB_SHELL == 1
-	shell_register(console, CONFIG_SHELL_LEN_CMD_MAX, CONFIG_SHELL_LEN_HIS_MAX);
-	#endif
-#endif
-
-	cnsl = console;
 }
 
 void console_on_halt_enter(void)
@@ -116,11 +93,7 @@ void console_on_halt_enter(void)
 void console_on_halt_exit(void)
 {
 	uart_cfg_t cfg = UART_CFG_DEF;
-#if CONFIG_CPU_CVM0146 == 1
 	cfg.baud = CONFIG_CONSOLE_BAUD;
-#else
-	cfg.baud = BAUD_115200;
-#endif
 	for(int i = 0;; i ++) {
 		const char *name = console_enum(i);
 		if(name == NULL) break;
@@ -139,8 +112,10 @@ int console_putch(char c)
 
 int console_getch(void)
 {
-	sys_assert(cnsl != NULL);
-	char c = 0;
+	if (cnsl == NULL) {
+		return EOF;
+	}
+	int c = 0;
 	time_t deadline = time_get(100);
 	while(time_left(deadline) > 0) {
 		if(console_IsNotEmpty()) {
@@ -153,8 +128,7 @@ int console_getch(void)
 
 void console_flush(void)
 {
-	sys_assert(cnsl != NULL);
-	while(console_IsNotEmpty()) {
+	while (console_IsNotEmpty()) {
 		console_getch();
 	}
 }
@@ -171,8 +145,10 @@ int console_putchar(char c)
 
 int console_getchar(void)
 {
-	sys_assert(cnsl != NULL);
 	int ret = console_getch();
+	if (ret == EOF) {
+		return EOF;
+	}
 	console_putch((char) ret);
 	return ret;
 }

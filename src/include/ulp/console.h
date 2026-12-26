@@ -37,7 +37,13 @@ typedef struct console_s {
 console_t* console_register(console_t *);
 int console_unregister(const char *name);
 
-console_t* console_register_uart(uart_bus_t *uart, const char *name);
+/**
+ * @brief Register a UART console after the port starts successfully.
+ * @param[in] uart Persistent UART interface with init, send, recv and poll.
+ * @param[in] name Persistent console name.
+ * @return Registered console, or NULL for invalid input or UART startup failure.
+ */
+console_t *console_register_uart(uart_bus_t *uart, const char *name);
 
 //return NULL if console @ idx not exist
 const char *console_enum(int idx);
@@ -48,8 +54,10 @@ void console_Init(void);
 
 void console_close(void); //for low-power purpose
 int console_putch(char c);
+/** @return EOF if the console is unavailable, 0 on timeout, or the received character. */
 int console_getch(void);
 int console_putchar(char c);
+/** @return Same as console_getch(), with local echo when a console is available. */
 int console_getchar(void);
 
 int console_IsNotEmpty(void);
