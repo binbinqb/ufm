@@ -150,12 +150,4 @@ extern const sys_emsg_t sys_emsg_list[];
 
 /*translate ecode to emsg according to sys_emsg_list[]*/
 const char *sys_translate(int ecode);
-
-//common api for resource allocation, such as: DMA
-void sys_resource_register(const char *name, int nr_of_ch);
-int sys_resource_malloc(const char *name, const char *requester);
-void sys_resource_free(const char *name, int ch);
-
-int __sys_mem_detect(uint32_t addr); //return 0 if passed
-int sys_mem_detect_size(uint32_t addr, uint32_t step_size);
 #endif
