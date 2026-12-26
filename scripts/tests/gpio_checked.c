@@ -6,9 +6,12 @@
 #include "ulp/gpio.h"
 
 /* The production linker supplies these section boundaries on target. */
-static const gpio_t unused;
-#define GPIO_HEAD (&unused)
-#define GPIO_TAIL (&unused)
+static gpio_t pins[] = {
+    {.name = "LED_R", .alias = "RED", .bind = "PD01"},
+    {.name = "123456789012345", .bind = "PA02"},
+};
+#define GPIO_HEAD pins
+#define GPIO_TAIL (pins + 2)
 #define NOT_IN_LIST (-1)
 static int in_list_str(const char *s, const char **names, int count)
 {
@@ -31,5 +34,20 @@ int main(void)
     raw = -7;
     assert(gpio_read_checked(&active_high) == -7 && gpio_read_checked(&active_low) == -7);
     assert(gpio_read_checked(NULL) < 0);
+    assert(gpio_handle("%s_R", "LED") == (int)&pins[0]);
+    assert(gpio_handle("RED") == (int)&pins[0]);
+    assert(gpio_handle("123456789012345") == (int)&pins[1]);
+    assert(gpio_handle("1234567890123456") == GPIO_NONE);
+    assert(gpio_handle(NULL) == GPIO_NONE);
+    assert(gpio_cfg_h(GPIO_NONE) < 0);
+    assert(gpio_set_h(GPIO_NONE, 1) < 0);
+    assert(gpio_get_h(GPIO_NONE) < 0);
+    assert(gpio_inv_h(GPIO_NONE) < 0);
+    assert(gpio_cfg("UNKNOWN") < 0);
+    assert(gpio_set(NULL, 1) < 0);
+    assert(gpio_get("MISSING") < 0);
+    assert(gpio_inv("UNKNOWN") < 0);
+    assert(gpio_cfg_mode(NULL, "DIN") < 0);
+    assert(gpio_cfg_mode("LED_R", NULL) < 0);
     return 0;
 }

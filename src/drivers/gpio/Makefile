@@ -1,5 +1,3 @@
-icf-$(CONFIG_IAR) += gpio.icf
-
 obj-y += gpio_ulp.o
 
 obj-$(CONFIG_CPU_CVM0146)  += gpio_cvm0146.o

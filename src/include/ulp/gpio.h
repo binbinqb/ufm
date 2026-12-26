@@ -76,12 +76,7 @@ typedef const struct gpio_s {
 	int (*on_set)(int gpio, int yes);
 } gpio_t;
 
-#if __ICCARM__ == 1 || __ICCSTM8__ == 1
-#pragma section = ".gpio"
-#define __GPIO @".gpio"
-#endif
-
-#if __CC_ARM == 1 || defined(__ARMCC_VERSION)
+#if defined(__ARMCC_VERSION)
 #define __GPIO __attribute__((used, section("__gpio")))
 #endif
 
@@ -204,7 +199,12 @@ int gpio_rbits(void *img, const void *msk, int nbits);
 
 #define GPIO_NONE 0 //not exist
 
-int gpio_handle(const char *fmt, ...); //return hgpio or GPIO_NONE
+/**
+ * @brief Resolve a formatted GPIO name or alias of at most 15 bytes.
+ * @return GPIO_NONE if missing, invalid or truncated. Pass only returned handles
+ *         or GPIO_HANDLE values to the handle APIs. GPIO_NONE returns an error.
+ */
+int gpio_handle(const char *fmt, ...);
 int gpio_cfg_h(int gpio);
 int gpio_set_h(int gpio, int high);
 /** @brief Return the logical level (0/1), or a negative driver error. */

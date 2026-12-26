@@ -1,10 +1,9 @@
-/*
-*
-*  miaofng@2016-09-12 routine for usbhub ctrl board v2.x
-*  miaofng@2017-07-15 remove hash algo
-*  miaofng@2019-01-17 port to stm8 platform, eliminated ram consumption
-*
-*/
+/**
+ * @file gpio_ulp.c
+ * @brief Resolve board GPIO names and dispatch logical pin operations.
+ * @par Original implementation
+ * miaofng, 2016-09-12.
+ */
 
 #include "ulp/sys.h"
 #include "ulp/led.h"
@@ -17,11 +16,8 @@
 #include "ulp/gpio.h"
 
 #define NR_OF_GPIO (GPIO_TAIL - GPIO_HEAD)
-#if __ICCARM__ == 1 || __ICCSTM8__ == 1
-#define GPIO_HEAD ((gpio_t *)__section_begin(".gpio"))
-#define GPIO_TAIL ((gpio_t *)__section_end(".gpio"))
-#endif
-#if __CC_ARM == 1 || defined(__ARMCC_VERSION)
+/* AC6 将板级引脚描述连续放入只读段，Limit 指向最后一项的下一位置。 */
+#if defined(__ARMCC_VERSION)
 extern const int __gpio$$Base;
 extern const int __gpio$$Limit;
 #define GPIO_HEAD ((gpio_t *)&__gpio$$Base)
@@ -99,38 +95,21 @@ void gpio_init(void)
 	}
 }
 
-#if 0
-static gpio_t *bind_search(const char *bind)
-{
-	char searched = 0;
-	gpio_t *gpio = GPIO_HEAD;
-	for(;gpio < GPIO_TAIL; gpio ++) {
-		if(!strcmp(gpio->bind, bind)) {
-			searched = 1;
-			break;
-		}
-	}
-	return searched ? gpio : NULL;
-}
-#endif
-
 static gpio_t *name_search(const char *name)
 {
-	char searched = 0;
-	gpio_t *gpio = GPIO_HEAD;
-	for(;gpio < GPIO_TAIL; gpio ++) {
-		if(!strcmp(gpio->name, name)) {
-			searched = 1;
-			break;
+	if (name == NULL || *name == '\0') {
+		return NULL;
+	}
+
+	for (gpio_t *gpio = GPIO_HEAD; gpio < GPIO_TAIL; ++gpio) {
+		if (strcmp(gpio->name, name) == 0) {
+			return gpio;
 		}
-		if(gpio->alias) {
-			if(!strcmp(gpio->alias, name)) {
-				searched = 1;
-				break;
-			}
+		if (gpio->alias != NULL && strcmp(gpio->alias, name) == 0) {
+			return gpio;
 		}
 	}
-	return searched ? gpio : NULL;
+	return NULL;
 }
 
 static int mode_search(const char *mode_name)
@@ -160,7 +139,6 @@ static const gpio_drv_t *gpio_driver_search(const char *bind)
 	return result;
 }
 
-//////////////////////gpio_xxx_hw/////////////////////////////
 static inline int gpio_cfg_hw(gpio_t *gpio)
 {
 	int ecode = -1;
@@ -196,43 +174,56 @@ static inline int gpio_get_hw(gpio_t *gpio)
 	return driver->get(gpio);
 }
 
-//////////////////////gpio_xxx_h/////////////////////////////
 int gpio_handle(const char *fmt, ...)
 {
-	va_list args;
 	char name[16];
+	va_list args;
 
+	if (fmt == NULL) {
+		return GPIO_NONE;
+	}
 	va_start(args, fmt);
-	vsnprintf(name, 16, fmt, args);
+	int length = vsnprintf(name, sizeof(name), fmt, args);
 	va_end(args);
 
-	gpio_t *gpio = name_search(name);
-	return (int) gpio;
+	/* 名字被截断时不能继续查找，否则可能操作同前缀的另一个引脚。 */
+	if (length < 0 || (size_t)length >= sizeof(name)) {
+		return GPIO_NONE;
+	}
+	return (int)name_search(name);
 }
 
 int gpio_cfg_h(int handle)
 {
-	//sys_assert(handle != GPIO_NONE);
-	return gpio_cfg_hw((gpio_t *) handle);
+	if (handle == GPIO_NONE) {
+		return -1;
+	}
+	return gpio_cfg_hw((gpio_t *)handle);
 }
 
 int gpio_set_h(int handle, int yes)
 {
-	//sys_assert(handle != GPIO_NONE);
-	int ecode = 0;
-	gpio_t *gpio = (gpio_t *) handle;
-	if(gpio->on_set) {
-		ecode = gpio->on_set(handle, yes);
+	if (handle == GPIO_NONE) {
+		return -1;
 	}
 
-	if(!ecode) {
-		int high = yes ? 1 : 0;
-		high = high ^ gpio->invt;
-		ecode = gpio_set_hw(gpio, high);
+	gpio_t *gpio = (gpio_t *)handle;
+	if (gpio->on_set != NULL) {
+		int result = gpio->on_set(handle, yes);
+		if (result == GPIO_OVER) {
+			return 0;
+		}
+		if (result != 0) {
+			return result;
+		}
 	}
 
-	ecode = (ecode == GPIO_OVER) ? 0 : ecode;
-	return ecode;
+	int high = (yes != 0) ^ gpio->invt;
+	int result = gpio_set_hw(gpio, high);
+	if (result == GPIO_OVER) {
+		return 0;
+	}
+	return result;
 }
 
 int gpio_read_checked(gpio_t *gpio)
@@ -256,11 +247,13 @@ int gpio_get_h(int handle)
 
 int gpio_inv_h(int handle)
 {
-#if CONFIG_CPU_CVM0146 == 1
+	if (handle == GPIO_NONE) {
+		return -1;
+	}
 	gpio_t *gpio = (gpio_t *)handle;
-	if (!gpio->on_set && gpio_driver_search(gpio->bind) == &gpio_def)
+	if (!gpio->on_set && gpio_driver_search(gpio->bind) == &gpio_def) {
 		return gpio_def.inv(gpio);
-#endif
+	}
 	int yes = gpio_read_checked((gpio_t *)handle);
 	if (yes < 0)
 		return yes;
@@ -273,6 +266,9 @@ int gpio_cfg_mode(const char *name, const char *mode_name)
 	int ecode = -1;
 	struct gpio_s gpiox;
 
+	if (mode_name == NULL) {
+		return -1;
+	}
 	gpio_t *gpiox_rom = name_search(name);
 	int mode = mode_search(mode_name);
 	sys_verify(gpiox_rom != NULL);
@@ -288,35 +284,24 @@ error:
 
 int gpio_cfg(const char *name)
 {
-	int handle = gpio_handle(name);
-	sys_assert(handle != GPIO_NONE);
-	return gpio_cfg_h(handle);
+	return gpio_cfg_h((int)name_search(name));
 }
 
 int gpio_set(const char *name, int high)
 {
-	int handle = gpio_handle(name);
-	sys_assert(handle != GPIO_NONE);
-	return gpio_set_h(handle, high);
+	return gpio_set_h((int)name_search(name), high);
 }
 
 int gpio_get(const char *name)
 {
-	int handle = gpio_handle(name);
-	sys_assert(handle != GPIO_NONE);
-	return gpio_get_h(handle);
+	return gpio_get_h((int)name_search(name));
 }
 
 int gpio_inv(const char *name)
 {
-	int handle = gpio_handle(name);
-	sys_assert(handle != GPIO_NONE);
-	return gpio_inv_h(handle);
+	return gpio_inv_h((int)name_search(name));
 }
 
-#if CONFIG_CPU_CVM0146 != 1
-#define CONFIG_LIB_SHELL 1
-#endif
 #if CONFIG_LIB_SHELL == 1
 //1 ->   true
 //0 ->   false
@@ -635,7 +620,7 @@ static int cmd_gpio_func(int argc, char *argv[])
 				}
 				else { //read, only support 1
 					char *pname = trim(argv[i]);
-					int handle = gpio_handle(pname);
+					int handle = (int)name_search(pname);
 					if(handle != GPIO_NONE) {
 						int level = gpio_get_h(handle);
 						gpio_t *gpio = (gpio_t *) handle;
