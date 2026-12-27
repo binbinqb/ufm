@@ -268,7 +268,16 @@ static bool identity_valid(const fee_v2_identity_t *id)
 bool fee_v2_encode_header(const fee_v2_config_t *cfg, const fee_v2_header_t *header, uint8_t out[FEE_V2_HEADER_BYTES])
 {
     uint32_t fingerprint;
-    if (header == NULL || out == NULL || !fee_v2_config_validate(cfg, &fingerprint) ||
+    if (header == NULL || out == NULL || !fee_v2_config_validate(cfg, &fingerprint)) {
+        return false;
+    }
+    return fee_v2_encode_verified_header(cfg, fingerprint, header, out);
+}
+
+bool fee_v2_encode_verified_header(const fee_v2_config_t *cfg, uint32_t fingerprint,
+    const fee_v2_header_t *header, uint8_t out[FEE_V2_HEADER_BYTES])
+{
+    if (cfg == NULL || header == NULL || out == NULL ||
             !identity_valid(&header->identity) || header->checkpoint_count > cfg->key_count) {
         return false;
     }

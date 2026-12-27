@@ -132,6 +132,10 @@ bool fee_v2_checkpoint_digest(const fee_v2_config_t *cfg, const uint8_t *const *
 /** @brief Serialize one complete header into a separate RAM buffer, unchanged on failure. */
 bool fee_v2_encode_header(const fee_v2_config_t *cfg, const fee_v2_header_t *header, uint8_t out[FEE_V2_HEADER_BYTES]);
 
+/** @brief Only after mounting the same immutable configuration. */
+bool fee_v2_encode_verified_header(const fee_v2_config_t *cfg, uint32_t fingerprint,
+    const fee_v2_header_t *header, uint8_t out[FEE_V2_HEADER_BYTES]);
+
 /** @brief Decode one header into separate storage, unchanged on INVALID; physical blank proof is separate. */
 fee_v2_header_state_t fee_v2_decode_header(const fee_v2_config_t *cfg, uint8_t zone,
     const uint8_t bytes[FEE_V2_HEADER_BYTES], fee_v2_header_t *header);
