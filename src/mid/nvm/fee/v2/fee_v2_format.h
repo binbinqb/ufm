@@ -306,6 +306,9 @@ uint32_t fee_v2_set_crc_begin(const fee_v2_config_t *cfg, uint32_t fingerprint);
 uint32_t fee_v2_set_crc_key(uint32_t state, const fee_v2_key_t *key, bool present);
 bool fee_v2_record_crc_matches(const uint8_t commit[8], uint32_t state);
 void fee_v2_record_commit_encode(uint32_t state, uint8_t commit[8]);
+/** @brief Binary search in a verified configuration with strictly increasing keys. */
+bool fee_v2_find_key(const fee_v2_config_t *cfg, uint16_t key, uint16_t *index);
+
 bool fee_v2_descriptor_encode(const fee_v2_config_t *cfg, uint16_t slot,
     uint16_t key, uint16_t offset, uint16_t length, uint8_t descriptor[8], uint16_t *key_index);
 bool fee_v2_descriptor_decode(const fee_v2_config_t *cfg, uint16_t slot,

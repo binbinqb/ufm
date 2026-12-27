@@ -351,8 +351,11 @@ fee_v2_header_state_t fee_v2_decode_header(const fee_v2_config_t *cfg, uint8_t z
 }
 
 /* Sorted uint16 key count gives at most 16 binary-search comparisons. */
-static bool find_key(const fee_v2_config_t *cfg, uint16_t key, uint16_t *index)
+bool fee_v2_find_key(const fee_v2_config_t *cfg, uint16_t key, uint16_t *index)
 {
+    if (cfg == NULL || cfg->keys == NULL || index == NULL) {
+        return false;
+    }
     uint32_t low = 0U;
     uint32_t high = cfg->key_count;
     while (low < high) {
@@ -384,7 +387,7 @@ bool fee_v2_descriptor_decode(const fee_v2_config_t *cfg, uint16_t slot,
             (uint32_t)data + aligned_length(length) + FEE_V2_GAP_BYTES > slot) {
         return false;
     }
-    if (!find_key(cfg, load16(descriptor), &index) || cfg->keys[index].length != length) {
+    if (!fee_v2_find_key(cfg, load16(descriptor), &index) || cfg->keys[index].length != length) {
         return false;
     }
     *key_index = index;
