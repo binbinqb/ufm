@@ -15,11 +15,11 @@ class V1Link(unittest.TestCase):
             flags = ["gcc", "-std=gnu11", "-Werror=implicit-function-declaration",
                      "-Wno-pointer-to-int-cast", "-Wno-int-to-pointer-cast",
                      "-I", tmp, "-I", ROOT / "src/include", "-I", NVM]
-            sources = ["nvm.c", "nvm_queue.c", "nvm_block.c", "nvm_statemachine.c",
+            sources = ["nvm.c", "ufm_nvm_queue.c", "nvm_block.c", "nvm_statemachine.c",
                        "nvm_cvm0146.c", "nvm_fee_v1.c", "fee/fee.c", "fee/fee_initialization.c"]
             # Catch a missing or duplicate binding in the actual object list.
             objects = (NVM / "Makefile").read_text(encoding="utf8").split()
-            for name in ("nvm_cvm0146.o", "nvm_fee_v1.o", "fee/"):
+            for name in ("ufm_nvm_queue.o", "nvm_cvm0146.o", "nvm_fee_v1.o", "fee/"):
                 self.assertEqual(objects.count(name), 1)
             exe = tmp / "link.exe"
             subprocess.run([*flags, Path(__file__).with_name("nvm_v1_link.c"),

@@ -5,6 +5,7 @@
 #include "ulp/sys.h"
 #include "ulp/flash.h"
 #include "nvm_cvm0146.h"
+#include "nvm_queue.h"
 #include <string.h>
 
 #define BASE (CVM_DFLASH_BASE + 64U * FLASH_PAGE_SZ)
@@ -80,24 +81,77 @@ static void advance(void)
     }
 }
 
+/** @brief 队首执行时不允许插队，同级任务保持原顺序。 */
+static bool queue_boundaries(void)
+{
+    Nvm_QueueMemberType slots[4];
+    Nvm_QueueType queue = {0U, 4U, slots};
+    Nvm_QueueMemberType request;
+    uint8_t data = 0U;
+    Nvm_Queue_Init(&queue);
+    Nvm_Queue_RemoveFirstItem(&queue);
+    Nvm_Queue_RemoveLastItem(&queue);
+    if (queue.index != 0U) {
+        return false;
+    }
+    Nvm_Queue_InitMember(&request, 0U, 0U, NVM_STATE_WRITE, 3U, &data);
+    Nvm_Queue_Insert(&queue, &request);
+    slots[0].state = NVM_QUEUEMEMBERSTATE_LOCK;
+    Nvm_Queue_RemoveLastItem(&queue);
+    if (queue.index != 1U) {
+        return false;
+    }
+    request.blockIdx = 1U;
+    Nvm_Queue_Insert(&queue, &request);
+    request.priority = 1U;
+    for (uint16_t i = 2U; i <= 4U; ++i) {
+        request.blockIdx = i;
+        Nvm_Queue_Insert(&queue, &request);
+    }
+    if (queue.index != 4U || slots[0].blockIdx != 0U || slots[3].blockIdx != 1U) {
+        return false;
+    }
+    Nvm_Queue_RemoveLastItem(&queue);
+    Nvm_Queue_RemoveFirstItem(&queue);
+    if (queue.index != 2U || slots[0].blockIdx != 2U || slots[1].blockIdx != 3U) {
+        return false;
+    }
+    return slots[2].databuff == NULL && slots[3].databuff == NULL;
+}
+
 /** @brief 返回首个失败行号，零表示写入、重新初始化和读取成功。 */
 int main(void)
 {
     uint8_t value[CVM_NVM_SIZE];
     uint8_t result[CVM_NVM_SIZE] = {0};
-    memset(value, 0xa5, sizeof(value));
+    if (!queue_boundaries()) {
+        return __LINE__;
+    }
     memset(media, 0xff, sizeof(media));
     cvm_nvm_init();
     advance();
+    /* ReadAll 已完成，连续两次取消空队列不能触碰相邻内存。 */
+    Nvm_CancelJob(&cvm_nvm);
+    Nvm_CancelJob(&cvm_nvm);
+    if (cvm_nvm.runtime->queue->index != 0U) {
+        return __LINE__;
+    }
+    /* 写满第一页并触发搬运，每次必须等回读确认后才能复用缓冲。 */
+    for (unsigned i = 1U; i <= 40U; ++i) {
+        memset(value, (int)i, sizeof(value));
+        unsigned previous = changes;
+        if (Nvm_Write(&cvm_nvm, CVM_NVM_BLOCK, value) != NVM_RETURN_OK) {
+            return __LINE__;
+        }
+        advance();
+        if (changes == previous || Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) != NVM_REQ_OK) {
+            return __LINE__;
+        }
+    }
+    if (media[FLASH_PAGE_SZ] == 0xffU) {
+        return __LINE__;
+    }
     unsigned before = changes;
-    if (Nvm_Write(&cvm_nvm, CVM_NVM_BLOCK, value) != NVM_RETURN_OK) {
-        return __LINE__;
-    }
-    advance();
-    if (changes == before || Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) != NVM_REQ_OK) {
-        return __LINE__;
-    }
-    before = changes;
     cvm_nvm_init();
     advance();
     if (Nvm_Read(&cvm_nvm, CVM_NVM_BLOCK, result) != NVM_RETURN_OK) {

@@ -32,7 +32,7 @@ class NvmStorage(unittest.TestCase):
             tmp = Path(folder)
             prepare_host_flash(tmp)
             exe = tmp / "nvm-test.exe"
-            sources = ["nvm.c", "nvm_block.c", "nvm_queue.c", "nvm_statemachine.c",
+            sources = ["nvm.c", "nvm_block.c", "ufm_nvm_queue.c", "nvm_statemachine.c",
                        "fee/fee.c", "fee/fee_initialization.c"]
             subprocess.run([
                 "gcc", "-std=gnu11", "-O0", "-Werror=implicit-function-declaration",

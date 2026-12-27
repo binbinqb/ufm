@@ -14,7 +14,10 @@ def build_joint(tmp, src=SRC, historical=False):
     subprocess.run([baseline, "board-fstat"], check=True, timeout=5)
     nvm = src / "mid/nvm"
     exe = tmp / "nvm-dflash.exe"
-    nvm_sources = ["nvm.c", "nvm_block.c", "nvm_queue.c", "nvm_statemachine.c",
+    queue = "ufm_nvm_queue.c"
+    if historical:
+        queue = "nvm_queue.c"
+    nvm_sources = ["nvm.c", "nvm_block.c", queue, "nvm_statemachine.c",
                "fee/fee.c", "fee/fee_initialization.c"]
     subprocess.run([
         "gcc", "-DMCU_CVM0146FMLQ", "-DTEST_CHECKED", "-DFLASHDRV_CHECKED_POLL_LIMIT=8",
