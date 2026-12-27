@@ -1,172 +1,32 @@
 /**
  * @file    nvm_cvm0146.c
- * @brief   Bind the product's NVM block and FEE sectors to checked CVM0146 DFlash.
- * @details Single foreground owner. A successful byte read does not establish record existence.
+ * @brief   管理产品 NVM 块、队列和前台调度。
+ * @details 启动先准备后端，再排队读取。每轮先推进后端，再处理 NVM 请求。
  * @author  binbina <qingbinjia@qq.com>
  */
-/*
- * cvm_nvm_init   -> configure FEE and NVM, then queue ReadAll.
- * cvm_nvm_update -> advance FEE, then NVM. Both layers retain their own job result.
- * FEE -> writable / fetch -> physical blank probe / raw bytes, respectively.
- * FEE -> program / erase_sector -> checked DFlash; no retry on uncertain completion.
- */
 #include "ulp/sys.h"
-#include "ulp/flash.h"
-#include "nvm_cvm0146.h"
+#include "nvm_backend.h"
 #include "nvm_statemachine.h"
-#include "fee/fee.h"
 
-/* Reserve DFlash pages 64 and 65 for FEE, one active and one spare. */
-#define FEE_BASE (CVM_DFLASH_BASE + 64 * FLASH_PAGE_SZ)
-#define FEE_END  (FEE_BASE + 2 * FLASH_PAGE_SZ)
-#define RECORD_BYTES (CVM_NVM_SIZE + 1) /* CRC8 */
-#define BUFFER_BYTES ALIGN8BYTE(RECORD_BYTES)
+#define BUFFER_BYTES ALIGN8BYTE(CVM_NVM_RECORD_BYTES)
 
-#if FEE_SECTION_LENGTH != FLASH_PAGE_SZ || FEE_END > CVM_DFLASH_BASE + FLASH_BYTES
-#error Invalid FEE layout
-#endif
-
-static const flash_region_t fee_region = { FEE_BASE, FEE_END - FEE_BASE };
-
-/** @brief Map a checked result to FEE without converting uncertainty into a media observation. */
-static Fls_StateType checked_state(flash_result_t status, Fls_StateType failure)
+uint8_t cvm_nvm_crc8(void *data, uint32_t length)
 {
-	switch (status) {
-	case FLASH_OK:
-		return FLS_STATE_OK;
-	case FLASH_OUTCOME_UNKNOWN:
-	case FLASH_QUARANTINED:
-		return FLS_STATE_UNKNOW;
-	case FLASH_ECC_CORRECTED:
-	case FLASH_ECC_UNCORRECTABLE:
-	case FLASH_PRIOR_ECC_CORRECTED:
-	case FLASH_PRIOR_ECC_UNCORRECTABLE:
-		return FLS_STATE_ECC_ERROR;
-	default:
-		return failure;
+	const uint8_t *bytes = data;
+	uint8_t crc = 0xffU;
+	for (uint32_t i = 0U; i < length; ++i) {
+		crc ^= bytes[i];
+		for (unsigned bit = 0U; bit < 8U; ++bit) {
+			if ((crc & 0x80U) != 0U) {
+				crc = (uint8_t)((crc << 1) ^ 0x1dU);
+			} else {
+				crc = (uint8_t)(crc << 1);
+			}
+		}
 	}
+	return crc ^ 0xffU;
 }
 
-/** @brief Probe whole phrases. Only a confirmed nonblank range is NOT_WRITABLE. */
-static Fls_StateType writable(uint8_t *addr, uint32_t bytes)
-{
-	flash_blank_t blank;
-	flash_result_t status = flash_probe(&fee_region, (uintptr_t)addr, bytes, &blank);
-	if (status != FLASH_OK) {
-		return checked_state(status, FLS_STATE_READ_BACK_FAIL);
-	}
-	if (blank == FLASH_BLANK) {
-		return FLS_STATE_OK;
-	}
-	return FLS_STATE_NOT_WRITABLE;
-}
-
-/** @brief Program whole phrases; OK means every phrase passed the driver's readback check. */
-static Fls_StateType program(uint8_t *addr, uint8_t *data, uint32_t bytes)
-{
-	flash_result_t status = flash_program(&fee_region, (uintptr_t)addr, data, bytes);
-	if (status == FLASH_NOT_ERASED) {
-		return FLS_STATE_NOT_WRITABLE;
-	}
-	return checked_state(status, FLS_STATE_PROGRAM_FAIL);
-}
-
-/** @brief Read raw bytes, including all FF. Discard the entire destination on failure. */
-static Fls_StateType fetch(uint8_t *addr, uint8_t *data, uint32_t bytes)
-{
-	flash_result_t status = flash_read_checked(&fee_region, (uintptr_t)addr, data, bytes);
-	return checked_state(status, FLS_STATE_READ_BACK_FAIL);
-}
-
-/** @brief Erase a FEE-authorized sector. OK means the entire sector was verified blank. */
-static Fls_StateType erase_sector(uint8_t *addr)
-{
-	flash_result_t status = flash_erase_sector(&fee_region, (uintptr_t)addr);
-	return checked_state(status, FLS_STATE_ERASE_FAIL);
-}
-
-static uint8_t crc8(void *data, uint32_t n)
-{
-	uint8_t *p = data, crc = 0xff;
-	while (n--) {
-		crc ^= *p++;
-		for (int i = 0; i < 8; ++i)
-			crc = (crc << 1) ^ ((crc & 0x80) ? 0x1d : 0);
-	}
-	return crc ^ 0xff;
-}
-
-static const Fee_MethodType flash_ops = {program, fetch, erase_sector, writable, crc8};
-static const Fee_BlockConfigType config = {CVM_NVM_BLOCK, RECORD_BYTES};
-static Fee_BlockInfoType block_info;
-static const Fee_BlockType block = {&config, &block_info};
-static Fee_SectorInfoType info[2];
-static const Fee_SectorConfigType sectors[] = {
-	{(void *)FEE_BASE, (void *)(FEE_BASE + FLASH_PAGE_SZ), 1, &info[0]},
-	{(void *)(FEE_BASE + FLASH_PAGE_SZ), (void *)FEE_END, 1, &info[1]},
-};
-static const Fee_SectorType layout = {2, sectors, 1, &block};
-static Fee_JobControlBlockType user_job, sys_job, job;
-static Fee_JobsType jobs = {false, &user_job, &sys_job};
-static Fee_GcRuntimeType gc; /* Fee_Configure initializes the foreground GC state. */
-static Fee_RunTimeType fee_runtime = {.jobs = &jobs, .job = &job, .gcRuntime = &gc};
-static uint8_t cache[ALIGN64BYTE(BUFFER_BYTES)];
-static const FeeType fee = {&layout, &flash_ops, &fee_runtime, cache};
-
-static bool write_block(uint16_t id, uint8_t *data, NvmNotificationPtrType notify)
-{
-	(void)notify;
-	return Fee_Write(&fee, id, data, NULL) == FEE_RETURN_OK;
-}
-
-static bool read_block(uint16_t id, uint16_t offset, uint8_t *data, NvmNotificationPtrType notify)
-{
-	(void)notify;
-	return Fee_Read(&fee, id, offset, data, NULL) == FEE_RETURN_OK;
-}
-
-static NVM_JobResultType result(void)
-{
-	/* FEE 的枚举值不能直接当成 NVM 结果。FULL 也不能让上层一直等。 */
-	switch (Fee_GetJobResult(&fee)) {
-	case FEE_JOB_RESULT_OK:
-		return NVM_JOB_RESULT_OK;
-	case FEE_JOB_RESULT_PENDING:
-		return NVM_JOB_RESULT_PENDING;
-	case FEE_JOB_RESULT_BL_INCONSISTENT:
-		return NVM_JOB_RESULT_BL_INCONSISTENT;
-	case FEE_JOB_RESULT_BL_INVALID:
-		return NVM_JOB_RESULT_BL_INVALID;
-	case FEE_JOB_RESULT_RECOVERED:
-		return NVM_JOB_RESULT_RECOVERED;
-	case FEE_JOB_RESULT_FULL:
-	case FEE_JOB_RESULT_NOT_OK:
-	default:
-		return NVM_JOB_RESULT_NOT_OK;
-	}
-}
-
-static Nvm_StatusType status(void)
-{
-	switch (Fee_GetStatus(&fee)) {
-	case FEE_STATUS_UNINIT:
-		return NVM_STATUS_UNINIT;
-	case FEE_STATUS_IDLE:
-		return NVM_STATUS_IDLE;
-	case FEE_STATUS_READ:
-		return NVM_STATUS_READ;
-	case FEE_STATUS_WRITE:
-		return NVM_STATUS_WRITE;
-	case FEE_STATUS_GC:
-		return NVM_STATUS_GC;
-	case FEE_STATUS_UNKNOW:
-	case FEE_STATUS_ERROR:
-	default:
-		return NVM_STATUS_ERROR;
-	}
-}
-
-static const Nvm_MethodType ops = {write_block, read_block, crc8, result, status};
 static const uint8_t defaults[CVM_NVM_SIZE];
 static uint8_t ram[BUFFER_BYTES], temp[BUFFER_BYTES];
 static const Nvm_BlockBuffType buffers = {defaults, ram};
@@ -198,18 +58,18 @@ static Nvm_RunTimeType runtime = {
 	.immediateReadJob = &(Nvm_ImmediateReadJobType){0},
 	.immediateWriteJob = &(Nvm_ImmediateWriteJobType){0},
 };
-const NvmType cvm_nvm = {&table, states, &ops, &runtime};
+const NvmType cvm_nvm = {&table, states, &nvm_backend_ops, &runtime};
 
 void cvm_nvm_init(void)
 {
-	Fee_Configure(&fee);
+	nvm_backend_init();
 	Nvm_Configure(&cvm_nvm);
 	Nvm_ReadAll(&cvm_nvm);
 }
 
 void cvm_nvm_update(void)
 {
-	Fee_MainFunction(&fee);
+	nvm_backend_update();
 	Nvm_MainFunction(&cvm_nvm);
 }
 
@@ -222,15 +82,16 @@ static int cmd_nvm_func(int argc, char **argv)
 {
 	static uint8_t data[CVM_NVM_SIZE];
 	if (argc == 1) {
-		printf("fee=%d nvm=%d block=%d data=", Fee_GetStatus(&fee),
+		printf("fee=%d nvm=%d block=%d data=", nvm_backend_ops.getStatus(),
 			Nvm_GetStatus(&cvm_nvm), Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK));
-		for (unsigned i = 0; i < sizeof(data); ++i)
+		for (unsigned i = 0; i < sizeof(data); ++i) {
 			printf("%02X", ram[i]);
+		}
 		printf("\n");
 		return 0;
 	}
 	if (queue.index || Nvm_GetStatus(&cvm_nvm) != NVM_STATE_IDLE ||
-	    Fee_GetStatus(&fee) != FEE_STATUS_IDLE) {
+	    nvm_backend_ops.getStatus() != NVM_STATUS_IDLE) {
 		printf("<-1, NVM busy or unavailable\n");
 		return -1;
 	}
@@ -245,8 +106,12 @@ static int cmd_nvm_func(int argc, char **argv)
 		printf("NVM [read|write <text up to 16 bytes>]\n");
 		return -1;
 	}
-	printf("%s\n", rc == NVM_RETURN_OK ? "<+0, queued" : "<-1, rejected");
-	return rc == NVM_RETURN_OK ? 0 : -1;
+	if (rc != NVM_RETURN_OK) {
+		printf("<-1, rejected\n");
+		return -1;
+	}
+	printf("<+0, queued\n");
+	return 0;
 }
 
 DECLARE_CMD(cmd_nvm) = {"NVM", cmd_nvm_func, "NVM status and RAM mirror, read, write <text>"};

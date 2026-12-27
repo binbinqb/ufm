@@ -13,7 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "nvm_block.h"
-#include "nvm_cvm0146.c" /* Inspect the product's private RAM mirror and record address. */
+#include "nvm_cvm0146.c" /* Inspect the private RAM mirror. */
+#include "nvm_fee_v1.c" /* Inject faults at the physical record address. */
 
 #include "nvm_contract.h"
 
@@ -277,7 +278,7 @@ static void test_storage(const char *mode)
     }
 
     assert(Nvm_GetBlockStatus(&cvm_nvm, CVM_NVM_BLOCK) == NVM_REQ_OK);
-    const size_t offset = offset_of(block_info.phyAddr, RECORD_BYTES);
+    const size_t offset = offset_of(block_info.phyAddr, CVM_NVM_RECORD_BYTES);
     assert(memcmp(media + offset, payload, sizeof payload) == 0);
     assert(media[offset + CVM_NVM_SIZE] == 0x0cU); /* Independent known-good stored byte. */
     if (strcmp(mode, "payload") == 0)
@@ -339,7 +340,7 @@ static void test_no_crc(void)
     const Nvm_BlockType plain_table = {1, &plain};
     uint8_t record[CVM_NVM_SIZE];
     memcpy(record, payload, sizeof record);
-    assert(Nvm_Block_LoadRecord(&plain_table, &ops, 0, 0, record));
+    assert(Nvm_Block_LoadRecord(&plain_table, &nvm_backend_ops, 0, 0, record));
     assert(memcmp(ram, record, sizeof record) == 0);
 }
 
@@ -517,7 +518,7 @@ static void test_deferred(const char *before_flush, const char *after_flush)
     Nvm_BlockItemType deferred_item = item;
     deferred_item.immediate = false;
     const Nvm_BlockType deferred_table = {1U, &deferred_item};
-    const NvmType deferred = {&deferred_table, states, &ops, &runtime};
+    const NvmType deferred = {&deferred_table, states, &nvm_backend_ops, &runtime};
     memset(a, 'A', sizeof a);
     memset(b, 'B', sizeof b);
     start();
@@ -538,7 +539,7 @@ static void test_deferred(const char *before_flush, const char *after_flush)
 
 /* This component test adds a second block descriptor, not a second flash device. */
 static Fee_BlockInfoType backup_info;
-static const Fee_BlockConfigType backup_config = {CVM_NVM_BLOCK + 1U, RECORD_BYTES};
+static const Fee_BlockConfigType backup_config = {CVM_NVM_BLOCK + 1U, CVM_NVM_RECORD_BYTES};
 static const Fee_BlockType pair_blocks[] = {{&config, &block_info}, {&backup_config, &backup_info}};
 static const Fee_SectorType pair_layout = {2U, sectors, 2U, pair_blocks};
 static const FeeType pair_fee = {&pair_layout, &flash_ops, &fee_runtime, cache};
@@ -576,7 +577,7 @@ static void test_redundant_write(void)
     };
     const Nvm_BlockType pair_table = {1U, &pair_item};
     /* Both Fee descriptors use the same fee_runtime: result/status are unchanged. */
-    const Nvm_MethodType pair_ops = {pair_write, pair_read, crc8, result, status};
+    const Nvm_MethodType pair_ops = {pair_write, pair_read, cvm_nvm_crc8, result, status};
     const NvmType pair = {&pair_table, states, &pair_ops, &runtime};
     uint8_t a[CVM_NVM_SIZE], b[CVM_NVM_SIZE];
     memset(media, 0xff, sizeof media);
@@ -602,7 +603,7 @@ static void test_redundant_write(void)
     assert(memcmp(backup_ram, b, sizeof b) == 0);
     assert(memcmp(media + first, b, sizeof b) == 0);
     assert(memcmp(media + second, b, sizeof b) == 0);
-    assert(media[second + sizeof b] == crc8(b, sizeof b));
+    assert(media[second + sizeof b] == cvm_nvm_crc8(b, sizeof b));
 
     unreadable_record = false;
     assert(Nvm_Erase(&pair, CVM_NVM_BLOCK) == NVM_RETURN_OK);
@@ -872,7 +873,7 @@ static void test_gc_nvm_pair(const char *mode, const char *operation, const char
         descriptor.type = NVM_BLOCK_REDUNDANT;
     }
     const Nvm_BlockType table = {1U, &descriptor};
-    const Nvm_MethodType methods = {pair_write, pair_read, crc8, result, status};
+    const Nvm_MethodType methods = {pair_write, pair_read, cvm_nvm_crc8, result, status};
     const NvmType nvm = {&table, states, &methods, &runtime};
 
     if (restore) {

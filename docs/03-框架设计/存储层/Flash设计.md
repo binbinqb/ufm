@@ -133,7 +133,7 @@ Flash03 组合候选的独立双审、Host、目标与链接结果见 [Flash03 �
 - [flash_cvm0146.c](../../../src/drivers/flash/flash_cvm0146.c)：范围及分段探测、读写、单扇区擦除及观察。
 - [flash_ftfc_cvm0146.c](../../../src/drivers/flash/flash_ftfc_cvm0146.c)：私有所有者、FSTAT 快照、前置门控、命令完成和读写比较；[私有接口](../../../src/drivers/flash/flash_ftfc_cvm0146.h) 只供 Flash 包装层使用。
 - [flash_drv.c](../../../src/cpu/cvm0146/sdk/drivers/flash/flash_drv.c)：原厂实现，生产只允许由原厂 MCU 初始化路径调用 `FlashDrv_Init`。
-- [nvm_cvm0146.c](../../../src/mid/nvm/nvm_cvm0146.c)：18–28 产品分区，30–85 结果翻译。
+- [nvm_fee_v1.c](../../../src/mid/nvm/nvm_fee_v1.c) 限定产品分区并转换 Flash 结果。
 
 
 ## Flash01 接口收敛与实板记录

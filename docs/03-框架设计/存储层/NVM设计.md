@@ -4,7 +4,7 @@
 
 适用于现有 V1 绑定及以后接入 V2 的约束。V2 仍未注册为产品后端。详见[接口验收](../../07-评审与验证/存储验收/FEE03e-NVM结果映射与只读验收.md)。
 
-- V1 在 nvm_cvm0146.c 显式转换结果和运行状态。UNINIT 等待启动，READ、WRITE、GC 等待前台推进。UNKNOW 和非法状态按 ERROR 处理。FULL 在 NVM 层归为 NOT_OK，具体原因仍由 FEE 保存。
+- V1 在 nvm_fee_v1.c 显式转换结果和运行状态。UNINIT 等待启动，READ、WRITE、GC 等待前台推进。UNKNOW 和非法状态按 ERROR 处理。FULL 在 NVM 层归为 NOT_OK，具体原因仍由 FEE 保存。
 - 提交返回 false 只表示本次未接受，可以沿用原有限重试。已受理后只查询。PENDING 且仍忙或刚排队仍为 IDLE 时继续等，停止服务或非法结果则结束失败。只有 ReadAll 可以接收 RECOVERED，并且必须有 CRC 且内容校验通过。
 - ReadAll 失败且 restoreFailed 为真时，单块读不能发布 RAM 值，WriteAll 必须跳过该项并报告 NOT_OK。单块立即写或恢复默认值在回读阶段得到 NOT_OK 也会设置该标志。后续可信读取可解除。正常权威区的 CRC 损坏、已知缺失与明确的延迟 RAM 写仍执行原有各自策略。
 - Nvm_Erase 写入指定数据集的 ROM 默认值，成功后按默认值和 CRC 回读确认。写失败保留失败结果，不读取旧记录覆盖它。冗余块分别向主、副数据集提交各自的默认值。EraseAll 仅在下层写成功后更新 RAM，不提供单块 Erase 的独立回读保证。
@@ -122,7 +122,7 @@ EEE/ECC 前置观察导致现有台架停止写擦，编译和 Host 镜像不是
 
 ## 附录 C：精确索引
 
-- [nvm_cvm0146.h](../../../src/mid/nvm/nvm_cvm0146.h)：6–7 产品键和值长；[nvm_cvm0146.c](../../../src/mid/nvm/nvm_cvm0146.c)：87–113 CRC 与 FEE 缓冲、137–182 块表及调度顺序。
+- [nvm_cvm0146.h](../../../src/mid/nvm/nvm_cvm0146.h)：6–7 产品键和值长；[nvm_cvm0146.c](../../../src/mid/nvm/nvm_cvm0146.c) 管理 CRC8、块表及调度。[nvm_fee_v1.c](../../../src/mid/nvm/nvm_fee_v1.c) 持有扇区、缓存和后端方法表。
 - [nvm.c](../../../src/mid/nvm/nvm.c)：54–74 状态切换与入口，119–182 ReadAll 和显式写入队，280–307 模块与块查询。
 - [nvm_statemachine.c](../../../src/mid/nvm/nvm_statemachine.c)：80–176 调度和 RAM 读，177–328 写子状态，338–494 批处理，757–844 回读核对。
 - [nvm_block.c](../../../src/mid/nvm/nvm_block.c)：290–305 校验原存记录后发布 RAM；[nvm_types.h](../../../src/mid/nvm/nvm_types.h)：120–136 写子状态。

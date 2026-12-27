@@ -11,6 +11,9 @@
 #undef host_launch
 #undef main
 #include "nvm_cvm0146.c"
+#if !defined(TEST_HISTORICAL_DRIVER)
+#include "nvm_fee_v1.c"
+#endif
 
 static unsigned programs;
 static unsigned erases;

@@ -209,7 +209,7 @@ V1→V2 使用独立获准区域。保留旧区只读，通过现有恢复路径
 
 ## 附录 C：现有 UFM 精确索引
 
-- src/mid/nvm/nvm_cvm0146.c:21–25、99–115、139–145：实际页64/65、双逻辑区、16B NORMAL块。
+- src/mid/nvm/nvm_fee_v1.c 使用第 64、65 页作为两个区。nvm_cvm0146.c 配置 16 B NORMAL 块。
 - src/mid/nvm/fee/fee_sector.h:61、69、180、395–416：状态头、物理页、尾头及双头写。
 - src/mid/nvm/fee/fee_block.h:55、129：16B索引、8B对齐载荷。
 - src/mid/nvm/fee/fee_initialization.c:284–312只接受两个不重叠区；316–368无代际的双区恢复，两个EN拒绝。

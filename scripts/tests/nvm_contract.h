@@ -30,7 +30,7 @@ static bool contract_read(uint16_t id, uint16_t offset, uint8_t *bytes, NvmNotif
     (void)notify;
     ++contract_reads;
     memset(bytes, 0x52, CVM_NVM_SIZE);
-    bytes[CVM_NVM_SIZE] = crc8(bytes, CVM_NVM_SIZE);
+    bytes[CVM_NVM_SIZE] = cvm_nvm_crc8(bytes, CVM_NVM_SIZE);
     return true;
 }
 
@@ -60,7 +60,7 @@ static bool contract_drain(const NvmType *obj)
 static int test_nvm_contract(void)
 {
     static const Nvm_MethodType methods = {
-        contract_write, contract_read, crc8, contract_result, contract_get_status
+        contract_write, contract_read, cvm_nvm_crc8, contract_result, contract_get_status
     };
     NvmType obj = cvm_nvm;
     obj.method = &methods;
@@ -118,7 +118,7 @@ static int test_nvm_contract(void)
     CHECK_CONTRACT(contract_drain(&obj));
     CHECK_CONTRACT(state.restoreFailed && contract_reads == 2U);
     memset(ram, 0x61, CVM_NVM_SIZE);
-    ram[CVM_NVM_SIZE] = crc8(ram, CVM_NVM_SIZE);
+    ram[CVM_NVM_SIZE] = cvm_nvm_crc8(ram, CVM_NVM_SIZE);
     CHECK_CONTRACT(Nvm_Read(&obj, CVM_NVM_BLOCK, bytes) == NVM_RETURN_OK);
     CHECK_CONTRACT(contract_drain(&obj));
     CHECK_CONTRACT(bytes[0] == 0x42 && Nvm_GetBlockStatus(&obj, CVM_NVM_BLOCK) == NVM_REQ_NOT_OK);
