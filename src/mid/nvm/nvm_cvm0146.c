@@ -127,12 +127,43 @@ static bool read_block(uint16_t id, uint16_t offset, uint8_t *data, NvmNotificat
 
 static NVM_JobResultType result(void)
 {
-	return (NVM_JobResultType)Fee_GetJobResult(&fee);
+	/* FEE 的枚举值不能直接当成 NVM 结果。FULL 也不能让上层一直等。 */
+	switch (Fee_GetJobResult(&fee)) {
+	case FEE_JOB_RESULT_OK:
+		return NVM_JOB_RESULT_OK;
+	case FEE_JOB_RESULT_PENDING:
+		return NVM_JOB_RESULT_PENDING;
+	case FEE_JOB_RESULT_BL_INCONSISTENT:
+		return NVM_JOB_RESULT_BL_INCONSISTENT;
+	case FEE_JOB_RESULT_BL_INVALID:
+		return NVM_JOB_RESULT_BL_INVALID;
+	case FEE_JOB_RESULT_RECOVERED:
+		return NVM_JOB_RESULT_RECOVERED;
+	case FEE_JOB_RESULT_FULL:
+	case FEE_JOB_RESULT_NOT_OK:
+	default:
+		return NVM_JOB_RESULT_NOT_OK;
+	}
 }
 
 static Nvm_StatusType status(void)
 {
-	return (Nvm_StatusType)Fee_GetStatus(&fee);
+	switch (Fee_GetStatus(&fee)) {
+	case FEE_STATUS_UNINIT:
+		return NVM_STATUS_UNINIT;
+	case FEE_STATUS_IDLE:
+		return NVM_STATUS_IDLE;
+	case FEE_STATUS_READ:
+		return NVM_STATUS_READ;
+	case FEE_STATUS_WRITE:
+		return NVM_STATUS_WRITE;
+	case FEE_STATUS_GC:
+		return NVM_STATUS_GC;
+	case FEE_STATUS_UNKNOW:
+	case FEE_STATUS_ERROR:
+	default:
+		return NVM_STATUS_ERROR;
+	}
 }
 
 static const Nvm_MethodType ops = {write_block, read_block, crc8, result, status};

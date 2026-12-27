@@ -15,6 +15,8 @@
 #include "nvm_block.h"
 #include "nvm_cvm0146.c" /* Inspect the product's private RAM mirror and record address. */
 
+#include "nvm_contract.h"
+
 static uint8_t media[FEE_END - FEE_BASE];
 static size_t fail_program_at = sizeof media;
 static size_t failed_header_bytes;
@@ -601,6 +603,14 @@ static void test_redundant_write(void)
     assert(memcmp(media + first, b, sizeof b) == 0);
     assert(memcmp(media + second, b, sizeof b) == 0);
     assert(media[second + sizeof b] == crc8(b, sizeof b));
+
+    unreadable_record = false;
+    assert(Nvm_Erase(&pair, CVM_NVM_BLOCK) == NVM_RETURN_OK);
+    drain_pair(&pair);
+    assert(Nvm_GetBlockStatus(&pair, CVM_NVM_BLOCK) == NVM_REQ_OK);
+    assert(Nvm_GetBlockStatus(&pair, CVM_NVM_BLOCK + 1U) == NVM_REQ_OK);
+    assert(memcmp(media + offset_of(block_info.phyAddr, BUFFER_BYTES), defaults, sizeof b) == 0);
+    assert(memcmp(media + offset_of(backup_info.phyAddr, BUFFER_BYTES), defaults, sizeof b) == 0);
 }
 
 static unsigned fee_notifications;
@@ -914,6 +924,11 @@ static void test_gc_nvm_pair(const char *mode, const char *operation, const char
 
 int main(int argc, char **argv)
 {
+    if (argc == 2 && strcmp(argv[1], "contract") == 0) {
+        int line = test_nvm_contract();
+        printf("NVM contract line=%d\n", line);
+        return line;
+    }
     if (argc == 5 && strcmp(argv[1], "gc-nvm-pair") == 0) {
         test_gc_nvm_pair(argv[2], argv[3], argv[4]);
         return 0;

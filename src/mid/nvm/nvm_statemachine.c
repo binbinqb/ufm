@@ -77,6 +77,12 @@ static void Nvm_StateMachine_Immediate_Write(const NvmType *obj);
 /*******************************************************************************
  * the functions
  ******************************************************************************/
+/** @brief True for lower-layer work that can legitimately delay an admitted job. */
+static bool Nvm_LowerLayerBusy(Nvm_StatusType status)
+{
+    return status == NVM_STATUS_GC || status == NVM_STATUS_READ || status == NVM_STATUS_WRITE;
+}
+
 void Nvm_StateMachine_Idle(const NvmType *obj)
 {
     Nvm_QueueType *queue = obj->runtime->queue;
@@ -89,7 +95,11 @@ void Nvm_StateMachine_Idle(const NvmType *obj)
     }
     const Nvm_StatusType status = obj->method->getStatus();
     const Nvm_QueueMemberType *first = &NVM_QUEUE_FIRST_JOB(queue);
-    if (status == NVM_STATUS_ERROR && first->op != NVM_STATE_READALL) {
+    if (status == NVM_STATUS_UNINIT || Nvm_LowerLayerBusy(status)) {
+        return;
+    }
+    /* 未知状态不能无限等待。ReadAll 仍逐块记录恢复失败。 */
+    if (status != NVM_STATUS_IDLE && first->op != NVM_STATE_READALL) {
         if (first->blockIdx < obj->blockTable->itemsNum) {
             Nvm_Block_SetState(obj->blockTable, first->blockIdx, first->datasetIdx, NVM_REQ_NOT_OK);
         } else {
@@ -105,9 +115,6 @@ void Nvm_StateMachine_Idle(const NvmType *obj)
         }
         Nvm_Queue_RemoveFirstItem(queue);
         return;
-    }
-    if (status != NVM_STATUS_IDLE && status != NVM_STATUS_ERROR) {
-        return; /* Startup/GC is transient. Only an explicit terminal ERROR drains the queue. */
     }
     NVM_QUEUE_LOCK_FIRST_JOB(queue);
     obj->runtime->nextState = first->op;
@@ -260,6 +267,12 @@ void Nvm_StateMachine_Write(const NvmType *obj)
             if (NVM_IMMEDIATE_READ_FINISH(obj) || NVM_IMMEDIATE_READ_FAIL(obj) ||
                 NVM_IMMEDIATE_READ_FATAL(obj))
             {
+                /* 写后读回没有可靠来源，修复出的 RAM 值不能当成已确认的数据。 */
+                const Nvm_WriteJobType *write = obj->runtime->writeJob;
+                Nvm_BlockInfoType *info = &obj->blockTable->items[write->blockIdx].info[write->datasetIdx];
+                if (info->internalState == NVM_REQ_NOT_OK) {
+                    info->restoreFailed = true;
+                }
                 obj->runtime->writeJob->job = NVM_WRITEFSM_CHECK;
             }
             break;
@@ -456,6 +469,14 @@ void Nvm_StateMachine_WriteAll(const NvmType *obj)
             /* Execute the preparation program before immediate writeing. */
             if(obj->runtime->writeAllJob->datasetIdx < NVM_BLOCK_GET_DATASETNUM(obj->blockTable, obj->runtime->writeAllJob->blockIdx))
             {
+                /* 恢复失败时，旧 RAM 值即使 CRC 正确也不能自动写回。 */
+                const uint16_t block = obj->runtime->writeAllJob->blockIdx;
+                const uint16_t dataset = obj->runtime->writeAllJob->datasetIdx;
+                if (obj->blockTable->items[block].info[dataset].restoreFailed) {
+                    Nvm_Block_SetState(obj->blockTable, block, dataset, NVM_REQ_NOT_OK);
+                    ++obj->runtime->writeAllJob->datasetIdx;
+                    break;
+                }
                 obj->runtime->writeAllJob->blockDatabuff = NVM_BLOCK_GET_TEMP_RAM_BUFF_PTR(obj->blockTable, obj->runtime->writeAllJob->blockIdx);
                 if(Nvm_Block_GetWriteData(obj->blockTable, obj->runtime->writeAllJob->blockIdx, obj->runtime->writeAllJob->datasetIdx, obj->method, obj->runtime->writeAllJob->blockDatabuff))
                 {
@@ -552,11 +573,17 @@ void Nvm_StateMachine_EraseAll(const NvmType *obj)
         }
     case NVM_ERASEALLFSM_ERASE:
         {
-            /* Execute immediate erase. */
             Nvm_StateMachine_Immediate_Write(obj);
-            if(NVM_IMMEDIATE_WRITE_FINISH(obj) || NVM_IMMEDIATE_WRITE_FAIL(obj) || NVM_IMMEDIATE_WRITE_FATAL(obj))
-            {
+            if (NVM_IMMEDIATE_WRITE_FINISH(obj)) {
                 obj->runtime->eraseAllJob->job = NVM_ERASEALLFSM_READBACK;
+            } else if (NVM_IMMEDIATE_WRITE_FAIL(obj) || NVM_IMMEDIATE_WRITE_FATAL(obj)) {
+                /* 下层没写成功，不能把默认值发布到 RAM。 */
+                const uint16_t block = obj->runtime->eraseAllJob->blockIdx;
+                const uint16_t dataset = obj->runtime->eraseAllJob->datasetIdx;
+                Nvm_Block_SetState(obj->blockTable, block, dataset,
+                    NVM_BLOCK_GET_INT_STATE(obj->blockTable, block, dataset));
+                ++obj->runtime->eraseAllJob->datasetIdx;
+                obj->runtime->eraseAllJob->job = NVM_ERASEALLFSM_ERASEENTRY;
             }
             break;
         }
@@ -606,93 +633,58 @@ void Nvm_StateMachine_Erase_Entry(const NvmType *obj)
     obj->runtime->eraseJob->blockDatabuff = NVM_BLOCK_GET_TEMP_RAM_BUFF_PTR(obj->blockTable, localBlockIdx);
     obj->runtime->eraseJob->job           = NVM_ERASEFSM_INIT;
 
-    Nvm_Block_GetRomData(obj->blockTable, obj->runtime->eraseJob->blockIdx, obj->runtime->eraseJob->datasetIdx, obj->runtime->eraseJob->blockDatabuff);
+    obj->runtime->eraseJob->blockBackUp = false;
 }
 
 void Nvm_StateMachine_Erase(const NvmType *obj)
 {
-    switch(obj->runtime->eraseJob->job)
+    Nvm_EraseJobType *erase = obj->runtime->eraseJob;
+    const uint16_t block = erase->blockIdx;
+    switch (erase->job)
     {
     case NVM_ERASEFSM_INIT:
-        {
-            /* If the type of the block is REDUNDANT, the state machine will be marked as a redundant state. */
-            /* If not, it will be judged whether it is an immediate state. */
-            /* Otherwise, it will be marked as an immediate state. */
-            if(NVM_BLOCK_IS_REDUNDANT(obj->blockTable, obj->runtime->eraseJob->blockIdx))
-            {
-                obj->runtime->eraseJob->job = NVM_ERASEFSM_REDUNDANT_MAIN;   
-            }
-            else
-            {
-                Nvm_StateMachine_Immediate_Write_Entry(obj, obj->runtime->eraseJob->blockIdx, obj->runtime->eraseJob->datasetIdx, NVM_BLOCK_RETRY_NUM, NULL);
-                obj->runtime->eraseJob->job = NVM_ERASEFSM_IMMEDIATE; 
-            }
-            break;
-        }
-    case NVM_ERASEFSM_IMMEDIATE:
-        {
-            
-            /* If the immediate execution is successful or an error occurs, */
-            /* mark the state machine to the read back state.*/
-            Nvm_StateMachine_Immediate_Write(obj);
-            if(NVM_IMMEDIATE_WRITE_FINISH(obj) || NVM_IMMEDIATE_WRITE_FAIL(obj) || NVM_IMMEDIATE_WRITE_FATAL(obj))
-            {
-                Nvm_StateMachine_Immediate_Read_Entry(obj, obj->runtime->eraseJob->blockIdx, obj->runtime->eraseJob->datasetIdx, NVM_BLOCK_RETRY_NUM, NULL);
-                obj->runtime->eraseJob->job = NVM_ERASEFSM_READBACK;
-            }
-            break;
-        }
-    case  NVM_ERASEFSM_REDUNDANT_MAIN:
-        {
-            /* Execute the erase main area of a REDUNDANT type block. */
-            obj->runtime->writeJob->blockBackUp = false;
-            obj->runtime->writeJob->datasetIdx = NVM_BLOCK_MAIN_IDX;
-            Nvm_StateMachine_Immediate_Write_Entry(obj, obj->runtime->writeJob->blockIdx, obj->runtime->writeJob->datasetIdx, NVM_BLOCK_RETRY_NUM, NULL);
-            obj->runtime->writeJob->job = NVM_WRITEFSM_IMMEDIATE;
-            break;
-        }
     case NVM_ERASEFSM_REDUNDANT_BACKUP:
-        {
-            /* Execute the erase backup area of a REDUNDANT type block. */
-            obj->runtime->writeJob->blockBackUp = true;
-            obj->runtime->writeJob->datasetIdx = NVM_BLOCK_BACKUP_IDX;
-            Nvm_StateMachine_Immediate_Write_Entry(obj, obj->runtime->writeJob->blockIdx, obj->runtime->writeJob->datasetIdx, NVM_BLOCK_RETRY_NUM, NULL);
-            obj->runtime->writeJob->job = NVM_WRITEFSM_IMMEDIATE;
-            break;
+        if (erase->job == NVM_ERASEFSM_REDUNDANT_BACKUP) {
+            erase->blockBackUp = true;
+            erase->datasetIdx = NVM_BLOCK_BACKUP_IDX;
+        } else if (NVM_BLOCK_IS_REDUNDANT(obj->blockTable, block)) {
+            erase->datasetIdx = NVM_BLOCK_MAIN_IDX;
         }
+        /* 主副本都要重新取默认值。前一次回读会复用这块临时缓冲。 */
+        Nvm_Block_GetRomData(obj->blockTable, block, erase->datasetIdx, erase->blockDatabuff);
+        Nvm_StateMachine_Immediate_Write_Entry(obj, block, erase->datasetIdx, NVM_BLOCK_RETRY_NUM, NULL);
+        erase->job = NVM_ERASEFSM_IMMEDIATE;
+        break;
+    case NVM_ERASEFSM_IMMEDIATE:
+        Nvm_StateMachine_Immediate_Write(obj);
+        if (NVM_IMMEDIATE_WRITE_FINISH(obj)) {
+            Nvm_StateMachine_Immediate_Read_Entry(obj, block, erase->datasetIdx, NVM_BLOCK_RETRY_NUM, NULL);
+            erase->job = NVM_ERASEFSM_READBACK;
+        } else if (NVM_IMMEDIATE_WRITE_FAIL(obj) || NVM_IMMEDIATE_WRITE_FATAL(obj)) {
+            /* 写失败后不能再用旧记录的读取结果覆盖错误。 */
+            erase->job = NVM_ERASEFSM_CHECK;
+        }
+        break;
     case NVM_ERASEFSM_READBACK:
-        {
-            /* Performing operations to read back data. */
-            Nvm_StateMachine_Immediate_Read(obj, NULL);
-            if(NVM_IMMEDIATE_READ_FINISH(obj) || NVM_IMMEDIATE_READ_FAIL(obj) || NVM_IMMEDIATE_READ_FATAL(obj))
-            {
-                obj->runtime->eraseJob->job = NVM_ERASEFSM_CHECK;
+        Nvm_StateMachine_Immediate_Read(obj, NVM_BLOCK_GET_ROM_BUFF_PTR(obj->blockTable, block, erase->datasetIdx));
+        if (NVM_IMMEDIATE_READ_FINISH(obj) || NVM_IMMEDIATE_READ_FAIL(obj) || NVM_IMMEDIATE_READ_FATAL(obj)) {
+            Nvm_BlockInfoType *info = &obj->blockTable->items[block].info[erase->datasetIdx];
+            if (info->internalState == NVM_REQ_NOT_OK) {
+                info->restoreFailed = true;
             }
-            break;
+            Nvm_Block_DataRepair(obj->blockTable, obj->method, block, erase->datasetIdx);
+            erase->job = NVM_ERASEFSM_CHECK;
         }
+        break;
     case NVM_ERASEFSM_CHECK:
-        {
-            /* Check the validity of data within the block. */
-            Nvm_Block_DataRepair(obj->blockTable, obj->method, obj->runtime->eraseJob->blockIdx, obj->runtime->eraseJob->datasetIdx);
-            Nvm_Block_SetState(obj->blockTable, obj->runtime->eraseJob->blockIdx, obj->runtime->eraseJob->datasetIdx, NVM_BLOCK_GET_INT_STATE(obj->blockTable, obj->runtime->eraseJob->blockIdx, obj->runtime->eraseJob->datasetIdx));
-            /* Determine the type of block. */
-            if(NVM_BLOCK_IS_REDUNDANT(obj->blockTable, obj->runtime->eraseJob->blockIdx))
-            {
-                if(obj->runtime->eraseJob->blockBackUp)
-                {
-                    obj->runtime->eraseJob->job = NVM_ERASEFSM_FINISH;
-                }
-                else
-                {
-                    obj->runtime->eraseJob->job = NVM_ERASEFSM_REDUNDANT_BACKUP;   
-                }
-            }
-            else
-            {
-                obj->runtime->eraseJob->job = NVM_ERASEFSM_FINISH;
-            }
-            break;
+        Nvm_Block_SetState(obj->blockTable, block, erase->datasetIdx,
+            NVM_BLOCK_GET_INT_STATE(obj->blockTable, block, erase->datasetIdx));
+        if (NVM_BLOCK_IS_REDUNDANT(obj->blockTable, block) && !erase->blockBackUp) {
+            erase->job = NVM_ERASEFSM_REDUNDANT_BACKUP;
+        } else {
+            erase->job = NVM_ERASEFSM_FINISH;
         }
+        break;
     case NVM_ERASEFSM_FINISH:
         {
             /* Complete response request. */
@@ -732,25 +724,32 @@ void Nvm_StateMachine_Immediate_Read_Entry(const NvmType *obj, uint16_t blockIdx
     obj->runtime->immediateReadJob->blockUseSize    = ALIGN8BYTE(Nvm_Block_CalcUseSize(obj->blockTable, blockIdx));
 }
 
-/** @brief True for lower-layer work that can legitimately delay an admitted job. */
-static bool Nvm_LowerLayerBusy(Nvm_StatusType status)
-{
-    return status == NVM_STATUS_GC || status == NVM_STATUS_READ || status == NVM_STATUS_WRITE;
-}
-
 /** @brief Read the submitted job's result once. A stopped lower layer cannot finish a pending job. */
-static NVM_JobResultType Nvm_SubmittedJobResult(const NvmType *obj)
+static NVM_JobResultType Nvm_SubmittedJobResult(const NvmType *obj, bool allowRecovery)
 {
     const NVM_JobResultType result = obj->method->getJobResult();
-    if (result == NVM_JOB_RESULT_PENDING)
-    {
+    switch (result) {
+    case NVM_JOB_RESULT_PENDING: {
+        /* 已受理的请求只能查询，不能再次调用 read 或 write。 */
         const Nvm_StatusType status = obj->method->getStatus();
-        if (status != NVM_STATUS_IDLE && !Nvm_LowerLayerBusy(status))
-        {
+        if (status == NVM_STATUS_IDLE || Nvm_LowerLayerBusy(status)) {
+            return NVM_JOB_RESULT_PENDING;
+        }
+        return NVM_JOB_RESULT_NOT_OK;
+    }
+    case NVM_JOB_RESULT_RECOVERED:
+        if (!allowRecovery) {
             return NVM_JOB_RESULT_NOT_OK;
         }
+        return result;
+    case NVM_JOB_RESULT_OK:
+    case NVM_JOB_RESULT_BL_INCONSISTENT:
+    case NVM_JOB_RESULT_BL_INVALID:
+        return result;
+    case NVM_JOB_RESULT_NOT_OK:
+    default:
+        return NVM_JOB_RESULT_NOT_OK;
     }
-    return result;
 }
 
 /** @brief Check the optional expected payload and publish only a valid record. */
@@ -816,7 +815,7 @@ static void Nvm_StateMachine_Immediate_Read(const NvmType *obj, const uint8_t *e
         }
     case NVM_IMMEDIATEREADFSM_WMF:
         {
-            const NVM_JobResultType result = Nvm_SubmittedJobResult(obj);
+            const NVM_JobResultType result = Nvm_SubmittedJobResult(obj, obj->runtime->state == NVM_STATE_READALL);
             if (result == NVM_JOB_RESULT_OK || result == NVM_JOB_RESULT_RECOVERED)
             {
                 Nvm_ImmediateReadJobType *readJob = obj->runtime->immediateReadJob;
@@ -955,7 +954,7 @@ static void Nvm_StateMachine_Immediate_Write(const NvmType *obj)
         }
     case NVM_IMMEDIATEWRITEFSM_WMF:
         {
-            const NVM_JobResultType result = Nvm_SubmittedJobResult(obj);
+            const NVM_JobResultType result = Nvm_SubmittedJobResult(obj, false);
             if(NVM_JOB_RESULT_OK == result)
             {
                 /* Wait for the lower level request status to respond successfully, then mark the internal management status of the block as FINISH. */

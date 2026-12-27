@@ -90,6 +90,7 @@ typedef enum
  */
 typedef enum
 {
+    NVM_STATUS_UNINIT = 0x00, /**< Startup scan in progress. Do not submit yet. */
     NVM_STATUS_IDLE   = 0x01,
     NVM_STATUS_READ   = 0x02,
     NVM_STATUS_WRITE  = 0x03,

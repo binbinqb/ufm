@@ -41,7 +41,7 @@ class NvmStorage(unittest.TestCase):
                 *(str(NVM / source) for source in sources), "-o", str(exe),
             ], cwd=tmp, check=True)
 
-            for case in ("good", "payload", "crc", "readback", "no_crc",
+            for case in ("contract", "good", "payload", "crc", "readback", "no_crc",
                          "marker0", "marker1", "marker2", "marker3",
                          "spare0", "spare1", "spare2", "spare3", "backup_recovery"):
                 with self.subTest(case=case):
