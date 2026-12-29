@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from threading import Event
 from time import monotonic, sleep
 from typing import Callable, Iterator
@@ -71,9 +72,16 @@ class Guard:
             raise IOError(f"CAN/ISO-TP: {self.fault}") from self.fault
 
 
-def make_stack(bus: can.BusABC, guard: Guard, timing: Timing, *, server: bool = False) -> isotp.TransportLayer:
+def frame_log(direction: str, msg: can.Message) -> str:
+    now = datetime.now().strftime("%H:%M:%S.%f")[:-3]
+    data = bytes(msg.data).hex(" ").upper()
+    return f"[{now}] {direction} ID=0x{msg.arbitration_id:03X} DLC={msg.dlc} {data}"
+
+
+def make_stack(bus: can.BusABC, guard: Guard, timing: Timing, *, server: bool = False,
+               tx_id: int = REQUEST_ID, rx_id: int = RESPONSE_ID,
+               trace: Callable[[str], None] | None = None) -> isotp.TransportLayer:
     """Adapt python-can frame I/O only. isotp owns segmentation, flow control and timing."""
-    tx_id, rx_id = REQUEST_ID, RESPONSE_ID
     if server:
         tx_id, rx_id = rx_id, tx_id
 
@@ -94,6 +102,8 @@ def make_stack(bus: can.BusABC, guard: Guard, timing: Timing, *, server: bool = 
                 if monotonic() >= deadline:
                     return None
                 continue
+            if trace is not None:
+                trace(frame_log("CAN_RX", msg))
             if msg.is_error_frame:
                 guard.fail(IOError("收到 CAN 错误帧"))
                 return None
@@ -110,8 +120,10 @@ def make_stack(bus: can.BusABC, guard: Guard, timing: Timing, *, server: bool = 
             return
         try:
             # Kvaser backend waits for its transmit queue with a bounded timeout.
-            bus.send(can.Message(arbitration_id=frame.arbitration_id, is_extended_id=False,
-                                 data=frame.data, check=True), timeout=0.25)
+            msg = can.Message(arbitration_id=frame.arbitration_id, is_extended_id=False, data=frame.data, check=True)
+            bus.send(msg, timeout=0.25)
+            if trace is not None:
+                trace(frame_log("CAN_TX", msg))
         except Exception as error:
             guard.fail(error)
 
@@ -157,7 +169,8 @@ class CheckedConnection(PythonIsoTpV2Connection):
 
 
 class BootClient:
-    def __init__(self, client: Client, guard: Guard) -> None:
+    def __init__(self, client: Client, guard: Guard, *, allow_programming: bool = False) -> None:
+        self.allow_programming = allow_programming
         self.client = client
         self.guard = guard
         self.failed = False
@@ -192,6 +205,8 @@ class BootClient:
 
     def download(self, image: FirmwareImage, progress: Callable[[Progress], None] = lambda _: None) -> None:
         self._check()
+        if not self.allow_programming:
+            raise RuntimeError("当前阶段真实升级未开放；禁止发送下载请求")
         try:
             status = self.query()
             self._require(status.can_program, "未获兼容 Boot 的升级许可，未请求擦除")
@@ -221,10 +236,12 @@ class BootClient:
 
 
 @contextmanager
-def session(bus: can.BusABC, cancel: Event, timing: Timing = Timing()) -> Iterator[BootClient]:
+def session(bus: can.BusABC, cancel: Event, timing: Timing = Timing(), *,
+            tx_id: int = REQUEST_ID, rx_id: int = RESPONSE_ID,
+            trace: Callable[[str], None] | None = None) -> Iterator[BootClient]:
     guard = Guard(cancel)
     guard.check()
-    stack = make_stack(bus, guard, timing)
+    stack = make_stack(bus, guard, timing, tx_id=tx_id, rx_id=rx_id, trace=trace)
     conn = CheckedConnection(stack, guard, timing)
     config = dict(configs.default_client_config, data_identifiers={0xF189: DidCodec(">4s"), 0xF1A0: DidCodec(">3s")},
                   request_timeout=timing.overall, p2_timeout=timing.first, p2_star_timeout=timing.pending,
@@ -232,7 +249,7 @@ def session(bus: can.BusABC, cancel: Event, timing: Timing = Timing()) -> Iterat
     prior_error = None
     try:
         with Client(conn, config=config) as uds:
-            yield BootClient(uds, guard)
+            yield BootClient(uds, guard, allow_programming=isinstance(bus, VirtualBus))
     except BaseException as error:
         prior_error = error
         raise

@@ -9,7 +9,7 @@ import zlib
 
 import can
 
-from boot_protocol import Guard, Timing, make_stack
+from boot_protocol import Guard, Timing, make_stack, REQUEST_ID, RESPONSE_ID
 from firmware_image import APP_START, CAPACITY
 
 
@@ -60,14 +60,15 @@ class SimulatedEcu:
 
 
 @contextmanager
-def virtual_peer(handler: Callable[[bytes], list[bytes]]) -> Iterator[can.BusABC]:
+def virtual_peer(handler: Callable[[bytes], list[bytes]], *, tx_id: int = REQUEST_ID,
+                 rx_id: int = RESPONSE_ID) -> Iterator[can.BusABC]:
     channel = "ufm-boot-" + uuid4().hex
     stop = Event()
     guard = Guard(stop)
     timing = Timing()
     with can.Bus(interface="virtual", channel=channel, ignore_config=True) as server:
         with can.Bus(interface="virtual", channel=channel, ignore_config=True) as tester:
-            stack = make_stack(server, guard, timing, server=True)
+            stack = make_stack(server, guard, timing, server=True, tx_id=tx_id, rx_id=rx_id)
 
             def serve() -> None:
                 try:

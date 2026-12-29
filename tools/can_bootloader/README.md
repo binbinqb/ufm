@@ -1,10 +1,10 @@
-# UFM CAN Boot V1 — Python 上位机
+# UFM 通用 CAN 上位机 — 升级页面第一步
 
-**仅用于独立 CVM0146 EVB，Classic CAN，无实车或负载。** 单 APP 区开发验证；没有 A/B、签名、安全认证、自动回滚或远程复位。CRC32 用于完整性，不是身份认证。作者 binbina。
+**仅限独立 CVM0146 EVB，无实车或功率负载。** 当前完成产品选择、双 SREC 文件预检、APP-only 虚拟 CAN 下载和测试页基础框架。FlashDriver 的实际地址、链接契约、装载/执行授权及双产物升级协议尚未定义；不执行、不传输 Driver。真实升级入口和应用层真实下载方法均关闭，仅保留经过验证的 EVB 现有只读身份和状态查询。不能将格式通过、APP-only 模拟或 CRC32 当作安全认证和真实刷写证据。
 
-## 安装和启动
+## 启动
 
-Python 3.12 x64；固定依赖版本见 requirements.txt。建议单独环境，不改全局：
+Python 3.12 x64；依赖版本固定于 requirements.txt。独立环境：
 
 ```powershell
 python -m venv .venv
@@ -12,46 +12,69 @@ python -m venv .venv
 .\.venv\Scripts\python.exe main.py
 ```
 
-Windows 已构建 .venv 时，也可以双击 start.cmd（默认离线模拟）。
+已有环境可以执行 start.cmd。真实只读查询还需要本机合法安装的 Kvaser CANlib 驱动。
 
-真实台架还需要合法安装的 Kvaser CANlib 驱动，不随工具分发。默认模拟使用 python-can virtual，不加载真实设备。依赖文档：[Qt for Python](https://doc.qt.io/qtforpython-6/)、[python-can Kvaser](https://python-can.readthedocs.io/en/stable/interfaces/kvaser.html)、[can-isotp](https://can-isotp.readthedocs.io/)、[udsoncan](https://udsoncan.readthedocs.io/)。
+## 产品配置
 
-## 操作
+`products.json` 是产品入口。选择产品后自动显示全部参数，页面不允许手改 ID/波特率。示例：
 
-- 模拟：选择 APP HEX/BIN，查询身份、执行模拟刷写；重置模拟 ECU 可重新开始。
-- 真实：仅独立台架，选择 Kvaser 零起始索引和波特率（项目 CAN0 默认 500 kbps），确认独占，读取 ECU 状态。APP 身份只读。如果 Boot 构建禁写、维护门未开或状态不符，刷写按钮禁用。选择文件、换通道、波特率或模式均使旧许可失效。
-- 选取正确 APP 文件，重新查询后点击刷写，确认旧 APP 可擦除、电源稳定且已备份。发送擦除请求前再次查询角色、版本、许可、状态。普通默认 Boot 构建不允许实际升级。
-- HEX 校验逐条长度、校验和、地址、重叠、EOF、向量和入口；BIN 固定从 0x10000 加载，检查 MSP=0x2000F000、Thumb、Reset_Handler 位于 APP 实际数据区且 ≥0x10400。补齐 FF 至 8 字节，CRC 覆盖补齐后的字节。绝不选择合并镜像或 Boot。
-- 收到 ECU 的最终 77 后才显示提交成功。松开维护键，人工复位，查询确认 APP 身份。没有 0x11 复位请求。
-- 失败/取消/超时不自动重发、不续传、不自动切电；保持供电，重新查询并按台架维护流程处置。已接受的擦写作业仍可能完成，已经交给控制器的帧不能保证物理撤销。
+```json
+{
+  "products": [
+    {"product_name":"UFM CVM0146 EVB（V1）","tx_id":"0x7E0","rx_id":"0x7E8",
+     "bitrate":500000,"simulation_only":false}
+  ]
+}
+```
 
-## 协议及职责
+- product_name：唯一产品名称。
+- tx_id：**上位机发送**、ECU 接收的 11 位标准 CAN ID；rx_id：**上位机接收**、ECU 发送的 ID；二者不能相同。
+- bitrate：bit/s（125000/250000/500000/1000000）；虚拟 CAN 无物理位速率，仅展示配置。
+- simulation_only：未验证产品必须为 true。目前真实许可仅是已验证 EVB 0x7E0/0x7E8/500 kbps 的只读契约，不代表该产品可以升级。新增虚拟产品无需改协议源码。
+- 产品/模式/通道/文件变化立即撤销旧查询资格，模式与通道切换还需重新确认台架。
 
-| 阶段 | V1 |
-| --- | --- |
-| 身份及许可 | 22 F189；Boot 22 F1A0：许可、APP 有效确认、事务状态 |
-| 编程会话 | 10 02，必须有目标物理维护许可和构建许可 |
-| 启动 | 34 00 44 + 大端地址/长度；78 等待后 74 20 01 02 |
-| 写入 | 36 seq + 8–256 字节数据，8 对齐，从 1 递增含 FF→00，确认 76 seq |
-| 提交 | 37 + 大端 CRC32 IEEE；78 等待后 77 |
+## 下载与测试
 
-APP 区 [0x10000, 0xEF800)，不写 Boot/元数据。物理 CAN 标准帧 0x7E0/0x7E8，8 字节零填充；can-isotp 完成分帧、FC/BS/STmin、SN 与协议超时。udsoncan 生成/解释 UDS、等待匹配 0x78 终态；适配只定义本项目的严格应答长度、命令顺序与私有 CRC 参数，初始 P2 Host 2s/P2* 5.5s，UDS 总等待 120s，ISO-TP 发送有独立有界时间。一个连接同一时刻只执行一个请求，失败后不可重用；无自动重试。
+```mermaid
+flowchart TD
+    A[选择产品 JSON] --> B[自动设置主机 TX/RX、bitrate]
+    B --> C{模拟或真实}
+    C -->|模拟| D[独立 Driver 和 APP SREC]
+    D --> E[Driver 仅记录格式检查]
+    E --> F[APP 范围、向量、对齐及 CRC32]
+    F --> G[虚拟 CAN V1 APP-only 下载]
+    C -->|真实| H[独立 EVB 已确认]
+    H --> I[仅 F189/F1A0 查询]
+    H --> J[双产物升级禁用]
+```
 
-- firmware_image.py：离线镜像、向量、CRC。
-- boot_protocol.py：python-can 帧 I/O 适配、库 ISO-TP 和 UDS 客户端。
-- simulation.py：独立虚拟 ECU 模型，不是 MCU Flash 实证。
-- main.py：PySide6 界面，Qt Worker 独占会话，退出等待 worker 返回。
-- selftest.py：离线单元和虚拟 CAN 正反例。
+下载 Tab 选择两个不同的 SREC，预检后才会启动虚拟通讯。Driver 只检查 Motorola S-record 记录语法、长度/校验和、数据地址宽度和溢出、重叠、可选 S5/S6 计数及终止 S7/S8/S9；**未知 Driver 目标地址、独立资格和执行条件均未验**。APP 还需满足 CVM0146 演示镜像契约：地址区间 [0x10000,0xEF800)，完整向量、MSP=0x2000F000、Thumb Reset_Handler 位于实际提供的 APP 数据，首半字不是填充。终止记录声明的非零入口须处于实际 APP 数据区；MCU 使用向量入口，声明值不用于启动。空洞填 FF，补齐到 8 字节后计算 CRC32 IEEE。后端仍可读取已有 HEX/BIN，GUI 采用双 SREC。
 
-真实发送采用 python-can Kvaser 的有界 send(timeout)；错误或关闭时清理队列。Kvaser 后端不暴露所有原始硬件溢出标志，现场对硬件错误的诊断、底层驱动取消及真实时序仍需独立台架验收，不能将模拟通过视为实板通过。
+测试 Tab 仅现有只读身份和许可；F189 是 V1 协议版本，不是 APP 软件/Boot 构建版本。扩展会话、EOL、软件版本读取分别待产品定义或 DID 契约，因此明确禁用。
 
-## 离线验证
+升级进度只表示本次两文件预检和 **APP-only 仿真**；100% 仅在模拟端最终提交成功。取消/超时不自动重发、续传、切电或远程复位。
+
+通信日志在实际 python-can 收发边界打点：`[HH:mm:ss.mmm] CAN_TX / CAN_RX ID=0x... DLC=... HEX`，本机观察时间，不是控制器硬件时间戳；TX 在 send 返回后记日志，RX 在读取到帧时记日志，并丢弃本地 TX 回响。Qt 使用限长队列、定时批处理和限长可见文本，出现队列溢出明确报数量。虚拟 CAN 截图/日志不是实板证据。
+
+## 后端职责
+
+- product_profiles.py / products.json：校验并选择配置。
+- srecord_image.py：独立 SREC 格式解析，不执行数据，不进行 Driver 合格判定。
+- firmware_image.py：CVM0146 APP 预检及 CRC32。
+- boot_protocol.py：python-can CAN I/O 适配、可配置 host IDs、can-isotp 与 udsoncan V1 客户端；真实会话的下载方法也拒绝。
+- simulation.py：虚拟 ECU APP-only 模型。
+- main.py：Qt 下载/测试页、有限日志及 worker 生命周期。
+- selftest.py / upgrade_selftest.py：V1 及本页离线回归。
+
+V1 仅为当前 APP 模拟使用，物理 CAN 标准帧 8 字节零填充，库负责 SF/FF/CF/FC/SN 与 P2/P2*。既有 DIDs 22 F189、22 F1A0；模拟会话和下载 10 02、34 00 44 + 地址/长度、36 seq/data、37 CRC32；不新增任何 Driver 装载、执行或双产物真实协议。真实 CAN 后端没有公开所有 Kvaser 溢出标志；仅只读查询仍需独立台架验收。
+
+## 离线验收
 
 ```powershell
 .\.venv\Scripts\python.exe selftest.py
-.\.venv\Scripts\python.exe selftest.py --image <APP_HEX_OR_BIN>
 $env:QT_QPA_PLATFORM='offscreen'
+.\.venv\Scripts\python.exe upgrade_selftest.py
 .\.venv\Scripts\python.exe main.py --smoke
 ```
 
-源码、依赖声明、文档可进 Git；不提交本机 venv、生成物、日志或外部 DLL。
+只提交源代码、产品 JSON、依赖声明及文档；不提交本机虚拟环境、构建产物、日志、截图或厂商 DLL。

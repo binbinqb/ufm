@@ -5,6 +5,8 @@ from pathlib import Path
 import struct
 import zlib
 
+from srecord_image import SRecordImage
+
 APP_START = 0x10000
 APP_LIMIT = 0xEF800
 CAPACITY = APP_LIMIT - APP_START
@@ -96,14 +98,38 @@ class FirmwareImage:
         return cls(bytes(data[:high + (-high % 8)]))
 
     @classmethod
+    def from_srecord(cls, srec: SRecordImage) -> "FirmwareImage":
+        if srec.start < APP_START or srec.end > APP_LIMIT:
+            raise ValueError("SREC 数据超出 APP 区")
+        data = bytearray(b"\xff" * (srec.end - APP_START))
+        written = bytearray(len(data))
+        for address, payload in srec.records:
+            offset = address - APP_START
+            data[offset:offset + len(payload)] = payload
+            written[offset:offset + len(payload)] = b"\x01" * len(payload)
+        if not all(written[:8]):
+            raise ValueError("SREC 缺少完整 APP 向量")
+        entry = cls._entry(data)
+        if not all(written[entry:entry + 2]):
+            raise ValueError("SREC 的 Reset_Handler 指向未提供的空洞")
+        # The termination address is only metadata, not used to launch code.
+        if srec.entry:
+            offset = (srec.entry & ~1) - APP_START
+            if not 0 <= offset < len(written) or not written[offset]:
+                raise ValueError("SREC 终止入口不在实际 APP 数据区")
+        return cls.from_binary(bytes(data))
+
+    @classmethod
     def open(cls, path: str | Path) -> "FirmwareImage":
         path = Path(path)
         with path.open("rb") as stream:
             data = stream.read(MAX_FILE + 1)
         if len(data) > MAX_FILE:
             raise ValueError("APP 文件超过 16 MiB")
+        if path.suffix.lower() in (".srec", ".s19", ".s28", ".s37", ".mot", ".srec32"):
+            return cls.from_srecord(SRecordImage.parse(data.decode("ascii")))
         if path.suffix.lower() == ".bin":
             return cls.from_binary(data)
         if path.suffix.lower() == ".hex":
             return cls.from_hex(data.decode("ascii"))
-        raise ValueError("仅支持 APP HEX/BIN")
+        raise ValueError("仅支持 APP SREC/HEX/BIN")
