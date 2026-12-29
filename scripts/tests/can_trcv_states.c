@@ -190,6 +190,26 @@ static void test_tja1042(void)
 	assert(set_events == 0);
 }
 
+static void test_stb_readback(void)
+{
+	cantrcv_tja1042_t dev;
+
+	reset_fakes();
+	assert(cantrcv_tja1042_check_stb(NULL, 1) == CAN_TRCV_INVALID);
+	assert(cantrcv_tja1042_init(&dev, PIN_1042_STB) == CAN_TRCV_OK);
+	assert(cantrcv_tja1042_check_stb(&dev, 1) == CAN_TRCV_INVALID);
+	assert(cantrcv_cfg(&dev.base) == CAN_TRCV_OK);
+	assert(cantrcv_tja1042_check_stb(&dev, 1) == CAN_TRCV_OK);
+	assert(cantrcv_tja1042_check_stb(&dev, 0) == CAN_TRCV_IO);
+	assert(dev.base.state == CAN_TRCV_STATE_UNKNOWN);
+	assert(cantrcv_set(&dev.base, CAN_TRCV_STATE_NORMAL) == CAN_TRCV_INVALID);
+	assert(cantrcv_cfg(&dev.base) == CAN_TRCV_OK);
+	assert(cantrcv_set(&dev.base, CAN_TRCV_STATE_NORMAL) == CAN_TRCV_OK);
+	assert(cantrcv_tja1042_check_stb(&dev, 0) == CAN_TRCV_OK);
+	assert(cantrcv_tja1042_check_stb(&dev, -1) == CAN_TRCV_IO);
+	assert(dev.base.state == CAN_TRCV_STATE_UNKNOWN);
+}
+
 static void test_tja1043(void)
 {
 	cantrcv_tja1043_t dev;
@@ -310,6 +330,7 @@ int main(void)
 {
 	test_base_entry_checks();
 	test_tja1042();
+	test_stb_readback();
 	test_tja1043();
 	return 0;
 }

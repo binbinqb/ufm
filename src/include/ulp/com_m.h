@@ -16,6 +16,11 @@ typedef enum {
 	COM_M_USER_APP = 0, COM_M_USER_POWER
 } com_m_user_t;
 
+/** Software access only. RX_ONLY allows protocol reception, not application traffic. */
+typedef enum {
+	COM_M_BLOCKED = 0, COM_M_RX_ONLY, COM_M_FULL, COM_M_FAULT
+} com_m_access_t;
+
 typedef struct {
 	unsigned channel;
 	const can_bus_t *bus;
@@ -46,5 +51,14 @@ int com_m_request(unsigned channel, com_m_user_t user, bool requested);
 int com_m_allow(unsigned channel, bool allowed);
 /** @brief Return a foreground request snapshot; output unchanged on invalid input. */
 int com_m_get(unsigned channel, com_m_view_t *out);
+
+/**
+ * @brief Query effective foreground access without driving the lifecycle.
+ * @param[in] channel Managed physical channel.
+ * @param[out] out Access from demand, permission and CanSM/CanIf evidence.
+ * @return Zero on success, negative on query failure with out unchanged.
+ * @note 轮次不一致或只允许协议帧时不返回 FULL。BLOCKED 不代表硬件已停机。
+ */
+int com_m_get_access(unsigned channel, com_m_access_t *out);
 #endif /* CONFIG_CAN_MANAGED */
 #endif /* ULP_COM_M_H */

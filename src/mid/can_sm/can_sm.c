@@ -82,8 +82,19 @@ static void fail_port(unsigned i, can_sm_reason_t reason)
 	port->reason = reason;
 	/* The role owns physical evidence; consume this opportunity even on failure.
 	 * A checked STB HIGH is not a confirmed hardware stop. */
-	if (contain && closed == 0)
-		(void)can_sm_port_quiesce(&config[i], CAN_SM_QUIESCE_CONTAIN, NULL);
+	if (contain && closed == 0) {
+		port->contain_attempted = true;
+		can_sm_quiesce_result_t result = can_sm_port_quiesce(&config[i], CAN_SM_QUIESCE_CONTAIN, NULL);
+		port->standby_pad_high = result == CAN_SM_QUIESCE_STANDBY_PAD_HIGH;
+	}
+}
+
+/* 有效标志只描述各自的本地状态，两个模块还须指向同一次启动。 */
+static bool same_epoch(const can_sm_port_t *port, const canif_managed_obs_t *obs)
+{
+	if (!port->epoch_valid || !obs->epoch_valid)
+		return false;
+	return port->epoch == obs->epoch;
 }
 
 static int observe(unsigned i, canif_managed_obs_t *obs)
@@ -103,7 +114,7 @@ static int observe(unsigned i, canif_managed_obs_t *obs)
 		fail_port(i, CAN_SM_REASON_STATUS);
 		return -1;
 	}
-	if (ports[i].epoch_valid && !obs->epoch_valid) {
+	if (ports[i].epoch_valid && !same_epoch(&ports[i], obs)) {
 		fail_port(i, CAN_SM_REASON_STATUS);
 		return -1;
 	}
@@ -122,6 +133,9 @@ static void start_port(unsigned i)
 		return;
 	}
 	can_sm_prepare_result_t expected = CAN_SM_PREPARE_COLD_PROVEN;
+#if CONFIG_EVB_BODY_DEMO_NM_PROBE == 1
+	expected = CAN_SM_PREPARE_BENCH_ISOLATED;
+#endif
 	if (restarting)
 		expected = CAN_SM_PREPARE_OLD_ISOLATED;
 	if (prepared != expected) {
@@ -414,7 +428,10 @@ int can_sm_get(unsigned channel, can_sm_view_t *out)
 	out->phase = port->phase;
 	out->reason = port->reason;
 	out->epoch = port->epoch;
-	out->epoch_valid = port->epoch_valid && obs.epoch_valid;
+	out->epoch_valid = same_epoch(port, &obs);
+	out->protocol_only = obs.protocol_only;
 	out->gate = obs.gate;
+	out->contain_attempted = port->contain_attempted;
+	out->standby_pad_high = port->standby_pad_high;
 	return 0;
 }

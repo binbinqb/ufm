@@ -35,7 +35,8 @@ typedef enum {
 
 typedef enum {
 	CAN_SM_PREPARE_CHECK_OK = 0, CAN_SM_PREPARE_COLD_PROVEN,
-	CAN_SM_PREPARE_OLD_ISOLATED, CAN_SM_PREPARE_UNPROVEN, CAN_SM_PREPARE_FAILED
+	CAN_SM_PREPARE_OLD_ISOLATED, CAN_SM_PREPARE_UNPROVEN, CAN_SM_PREPARE_FAILED,
+	CAN_SM_PREPARE_BENCH_ISOLATED
 } can_sm_prepare_result_t;
 
 typedef enum {
@@ -70,6 +71,7 @@ typedef struct {
 	bool board_owned; /**< @brief START handed over containment responsibility; cleared before commit or fault. */
 	bool quiesce_started, aborting, unsupported;
 	bool stop_timer, action_seen;
+	bool contain_attempted, standby_pad_high;
 } can_sm_port_t;
 
 typedef struct {
@@ -78,6 +80,9 @@ typedef struct {
 	uint32_t epoch;
 	bool epoch_valid;
 	canif_gate_t gate;
+	bool protocol_only; /**< @brief CanIf 仍限制业务发送。 */
+	bool contain_attempted; /**< CanSM issued CONTAIN after taking board ownership. */
+	bool standby_pad_high; /**< STB sampled high at containment, not proof of STOPPED. */
 } can_sm_view_t;
 
 /**
@@ -104,7 +109,7 @@ can_sm_enable_result_t can_sm_port_enable(const can_sm_cfg_t *cfg);
 /**
  * @brief Advance the named board transaction; the guard is only a preliminary snapshot.
  * @note The port must protect the producer and recheck real RX, hardware and wake facts
- *       at COMMIT. No actual irreversible action: never report COMMITTED_PENDING or STOP_CONFIRMED.
+ *       at COMMIT. Only return STOP_CONFIRMED after checked controller isolation and standby.
  *       CONTAIN is the one-shot exception after a successful START handed over ownership;
  *       called only after software CLOSED, guard may be NULL. STANDBY_PAD_HIGH confirms a
  *       checked control pad only, never controller isolation, cancellation or physical stop.

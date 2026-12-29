@@ -61,6 +61,8 @@ typedef struct {
 		uint32_t epoch, faults;
 		unsigned tx_discarded;
 		bool epoch_seen, epoch_valid;
+		bool protocol_only;
+		uint32_t protocol_id;
 		bool observable, status_known, generation_known, hardware_loss;
 	} managed;
 #endif

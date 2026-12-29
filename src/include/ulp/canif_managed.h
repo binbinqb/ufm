@@ -52,6 +52,7 @@ typedef struct {
 	unsigned tx_pending;
 	unsigned tx_discarded;            /**< @brief Accepted software entries discarded by gate or fault. */
 	bool epoch_valid;
+	bool protocol_only; /**< @brief FULL 下仅允许已配置的协议 ID 申请发送。 */
 	bool observable;
 	bool status_known;
 	bool rx_pending;
@@ -84,6 +85,8 @@ int canif_managed_open_epoch(unsigned channel, uint32_t token, uint32_t expected
  *                 or its abort restored the old producer. CanIf cannot verify board restoration.
  */
 int canif_managed_set_gate(unsigned channel, canif_gate_t gate);
+/** @brief Restrict FULL to one standard data ID. Entering this mode discards queued TX. */
+int canif_managed_limit_tx(unsigned channel, bool protocol_only, uint32_t id);
 /** @brief Read cached status and current software queue facts; out is unchanged on failure. */
 int canif_managed_observe(unsigned channel, canif_managed_obs_t *out);
 /** @brief Consume sticky controller faults without opening ingress; out is unchanged on failure. */

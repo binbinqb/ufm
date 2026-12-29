@@ -7,6 +7,7 @@
  * @date    2026-12-25
  */
 #include "ulp/com_m.h"
+#include "ulp/can_sm.h"
 #include "canif.h"
 
 static const com_m_cfg_t *config;
@@ -83,5 +84,37 @@ int com_m_get(unsigned channel, com_m_view_t *out)
 	out->requested_users = port->requested_users;
 	out->requested = port->requested_users != 0U;
 	out->allowed = port->allowed;
+	return 0;
+}
+
+int com_m_get_access(unsigned channel, com_m_access_t *out)
+{
+	const com_m_port_t *port = find_port(channel);
+	can_sm_view_t actual;
+
+	if (port == NULL || out == NULL)
+		return -1;
+	if (can_sm_get(channel, &actual) != 0)
+		return -1;
+
+	/* 许可撤销立即生效。重新申请后仍须等 CanSM 确认本期有效并开门。 */
+	*out = COM_M_BLOCKED;
+	if (actual.phase == CAN_SM_FAULT_UNKNOWN) {
+		*out = COM_M_FAULT;
+		return 0;
+	}
+	if (!actual.epoch_valid)
+		return 0;
+	if (actual.gate == CANIF_GATE_RX_ONLY) {
+		*out = COM_M_RX_ONLY;
+		return 0;
+	}
+	/* 用户重新申请后，等前台实际撤销仅协议限制再开放业务。 */
+	if (actual.protocol_only)
+		return 0;
+	if (!port->allowed || port->requested_users == 0U)
+		return 0;
+	if (actual.phase == CAN_SM_AVAILABLE && actual.gate == CANIF_GATE_FULL)
+		*out = COM_M_FULL;
 	return 0;
 }

@@ -169,6 +169,7 @@ static void init_control(canif_channel_t *port, bool mixed)
 	port->managed.epoch = 0U;
 	port->managed.faults = 0U;
 	port->managed.tx_discarded = 0U;
+	port->managed.protocol_only = false;
 	port->managed.epoch_seen = false;
 	port->managed.epoch_valid = false;
 	port->managed.observable = false;
@@ -351,6 +352,10 @@ static canif_tx_result_t queue_tx(unsigned channel, const can_msg_t *msg, bool l
 #if CONFIG_CAN_MANAGED == 1
 	if (read_gate(port) != CANIF_GATE_FULL)
 		return CANIF_TX_OFFLINE;
+	if (port->owner == CANIF_MANAGED && port->managed.protocol_only) {
+		if (msg->ide || msg->rtr || msg->id != port->managed.protocol_id)
+			return CANIF_TX_OFFLINE;
+	}
 #endif
 	if (port->bus_off || port->status_error) {
 		++port->tx_drop;
@@ -514,16 +519,39 @@ static canif_channel_t *managed_port(unsigned channel)
 	return port;
 }
 
-/* Foreground owns the TX queue; publish the gate before disposing of its contents. */
-static void restrict_gate(canif_channel_t *port, canif_gate_t gate)
+/* 只丢弃前台软件队列，已提交硬件的邮箱由停机事务复核。 */
+static void discard_managed_tx(canif_channel_t *port)
 {
-	publish_gate(port, gate);
-	if (gate == CANIF_GATE_CLOSED)
-		port->managed.epoch_valid = false;
 	observe_busy(port, false);
 	unsigned dropped = can_tx_clear(&port->tx_buf);
 	port->managed.tx_discarded += dropped;
 	port->tx_drop += dropped;
+}
+
+static void restrict_gate(canif_channel_t *port, canif_gate_t gate)
+{
+	/* 先发布接收边界，再清理本轮尚未提交的发送请求。 */
+	publish_gate(port, gate);
+	if (gate == CANIF_GATE_CLOSED)
+		port->managed.epoch_valid = false;
+	discard_managed_tx(port);
+}
+
+int canif_managed_limit_tx(unsigned channel, bool protocol_only, uint32_t id)
+{
+	canif_channel_t *port = managed_port(channel);
+	if (!port || id > CAN_MSK_SID)
+		return CANIF_CTRL_INVALID;
+	if (!port->managed.epoch_valid || read_gate(port) != CANIF_GATE_FULL)
+		return CANIF_CTRL_STATE;
+	if (protocol_only) {
+		/* 重复应用相同限制时，保留已经入队的协议帧。 */
+		if (!port->managed.protocol_only || port->managed.protocol_id != id)
+			discard_managed_tx(port);
+		port->managed.protocol_id = id;
+	}
+	port->managed.protocol_only = protocol_only;
+	return CANIF_CTRL_OK;
 }
 
 static int sample_managed(canif_channel_t *port, can_status_t *sample)
@@ -658,6 +686,7 @@ int canif_managed_open_epoch(unsigned channel, uint32_t token, uint32_t expected
 	 * remains visible; never acknowledge a shared controller latch here. */
 	atomic_store_explicit(&port->managed.queue_loss, 0U, memory_order_release);
 	port->managed.hardware_loss = (sample.events & CAN_ERR_OVERFLOW) != 0U;
+	port->managed.protocol_only = false;
 	port->managed.epoch = token;
 	port->managed.epoch_seen = true;
 	port->managed.epoch_valid = true;
@@ -712,6 +741,7 @@ int canif_managed_observe(unsigned channel, canif_managed_obs_t *out)
 	out->tx_pending = can_tx_count(&port->tx_buf);
 	out->tx_discarded = port->managed.tx_discarded;
 	out->epoch_valid = port->managed.epoch_valid;
+	out->protocol_only = port->managed.protocol_only;
 	out->observable = port->managed.observable;
 	out->status_known = port->managed.status_known;
 	out->rx_pending = can_rx_pending(&port->rx_buf);
