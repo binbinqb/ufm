@@ -70,6 +70,7 @@ typedef struct _DbcComm_TxMsgType_
     uint32_t phaseMs;     /* 本周期已经走过的毫秒数 */
     bool pending;           /* 是否还有一帧周期报文等着发 */
     uint8_t retryMs;     /* 再等多少毫秒才能重试 */
+    uint16_t periodOverrideMs; /**< Zero selects the descriptor period; valid until Init. */
 } DbcComm_TxMsgType;
 
 /* 刚使能时还没收到有效帧，也没超时，两个标志都为 false。 */

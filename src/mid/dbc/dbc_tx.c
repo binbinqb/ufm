@@ -51,6 +51,45 @@ static DbcComm_TxResult send_frame(DbcComm *obj, const DbcComm_TxMsgInfoType *in
     return obj->send(obj->node, &msg, latest_only);
 }
 
+/* Zero is reserved for "use the configured period", never "disable TX". */
+static uint32_t active_period(const DbcComm *obj, uint16_t index)
+{
+    const uint16_t override = obj->tx.messages[index].periodOverrideMs;
+    if (override != 0u)
+        return override;
+    return obj->tx.config[index].period_ms;
+}
+
+static bool periodic_slot(const DbcComm *obj, uint16_t index)
+{
+    if (!obj || !obj->initialized || index >= obj->tx.messageCount)
+        return false;
+    return obj->tx.config[index].period_ms != 0u;
+}
+
+bool DbcComm_RequestLatest(DbcComm *obj, uint16_t index)
+{
+    if (!periodic_slot(obj, index) || !obj->tx.enabled)
+        return false;
+
+    /* Multiple requests share the same pending bit as a periodic deadline. */
+    obj->tx.messages[index].pending = true;
+    return true;
+}
+
+bool DbcComm_SetPeriod(DbcComm *obj, uint16_t index, uint16_t periodMs)
+{
+    if (!periodic_slot(obj, index) || periodMs == 0u)
+        return false;
+    if (active_period(obj, index) == periodMs)
+        return true;
+
+    DbcComm_TxMsgType *slot = &obj->tx.messages[index];
+    slot->periodOverrideMs = periodMs;
+    slot->phaseMs = 0;
+    return true;
+}
+
 bool DbcComm_SendByIndex(DbcComm *obj, uint16_t index)
 {
     if (!obj || !obj->initialized || index >= obj->tx.messageCount)
@@ -105,7 +144,7 @@ void DbcComm_RunTx(DbcComm *obj, uint32_t elapsedMs)
     for (uint16_t i = 0; i < obj->tx.messageCount; ++i)
     {
         DbcComm_TxMsgType *slot = &obj->tx.messages[i];
-        const uint32_t periodMs = obj->tx.config[i].period_ms;
+        const uint32_t periodMs = active_period(obj, i);
         if (periodMs == 0)
         {
             continue;
@@ -151,7 +190,7 @@ void DbcComm_EnableTx(DbcComm *obj, bool enable)
     for (uint16_t i = 0; i < obj->tx.messageCount; ++i)
     {
         DbcComm_TxMsgType *slot = &obj->tx.messages[i];
-        const uint32_t periodMs = obj->tx.config[i].period_ms;
+        const uint32_t periodMs = active_period(obj, i);
         if (periodMs == 0)
         {
             continue;

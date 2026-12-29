@@ -196,7 +196,7 @@ function messageRow(f) {
     .join("");
   const selected = f.name === selectedName ? " selected" : "";
   return `<tr data-name="${esc(f.name)}" class="${selected}">
-    <td class="name-cell">${esc(f.name)}</td>
+    <td class="name-cell">${esc(f.name)}${f.requestLatest ? " · 最新状态加发" : ""}${f.alternatePeriod ? ` · 可切换 ${f.alternatePeriod} ms` : ""}</td>
     <td class="id-cell">${esc(f.id)}</td>
     <td>${f.extended ? "扩展" : "标准"}</td>
     <td class="num">${f.dlc}</td>

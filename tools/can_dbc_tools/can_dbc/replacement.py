@@ -52,6 +52,9 @@ def _facts(db, node, overrides):
                          "dbc_period_ms": msg.cycle_time or 0,
                          "period_ms": opt.get("period_ms", msg.cycle_time or 0)},
         }
+        for key in ("request_latest", "alternate_period_ms"):
+            if key in opt:
+                result[msg.name, None]["contract"][key] = opt[key]
         for sig in msg.signals:
             choices = {str(n): str(label) for n, label in sorted((sig.choices or {}).items())}
             result[msg.name, sig.name] = {

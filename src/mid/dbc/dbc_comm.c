@@ -87,6 +87,7 @@ bool DbcComm_Init(DbcComm *obj, DbcComm_TrySendCanMsgType send)
         {
             return false;
         }
+        slot->periodOverrideMs = 0;
         slot->phaseMs = 0;
         slot->pending = false;
         slot->retryMs = 0;

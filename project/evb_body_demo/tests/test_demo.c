@@ -1086,11 +1086,131 @@ static void test_zero_poll(void)
     printf("same-tick RX hardware polling unchanged, queued TX samples once\n");
 }
 
+/* A software send spy records attempts (including backpressure), not wire ACKs. */
+static struct {
+    unsigned attempts;
+    uint8_t sequence;
+    DbcComm_TxResult result;
+} latest_tx;
+
+static DbcComm_TxResult observe_latest(DbcComm_CanNodeType node, const DbcComm_CanMsgType *msg,
+                                        bool replaceable)
+{
+    if (msg->id == DBC_GENERATED_CAN0_BUTTON_STATE_FRAME_ID) {
+        assert(node == DBCCOMM_NODE_0 && replaceable && msg->dlc == 2u);
+        ++latest_tx.attempts;
+        latest_tx.sequence = msg->data[1];
+        return latest_tx.result;
+    }
+    return DBC_TX_ACCEPTED;
+}
+
+static void test_tx_schedule(void)
+{
+    app_button_state_t state = {0};
+    app_signal_init();
+    assert(!app_signal_set_button_state_period(50u));  /* uninitialized */
+    assert(dbc_can0_bind_init(observe_latest));
+    dbc_can0_bind_enable_tx(true);
+    assert(!app_signal_request_latest_button_state()); /* unpublished */
+    assert(app_signal_write_button_state(&state));
+    DbcComm_RunTx(&dbc_can0, 1u);
+    assert(latest_tx.attempts == 1u);
+
+    DbcComm_RunTx(&dbc_can0, 99u);
+    assert(app_signal_request_latest_button_state());
+    assert(app_signal_request_latest_button_state());
+    DbcComm_RunTx(&dbc_can0, 0u);
+    assert(latest_tx.attempts == 1u);
+    state.button_state_seq = 1u;
+    assert(app_signal_write_button_state(&state));
+    DbcComm_RunTx(&dbc_can0, 1u); /* requests plus deadline -> one latest frame */
+    assert(latest_tx.attempts == 2u && latest_tx.sequence == 1u);
+
+    latest_tx.result = DBC_TX_BUSY;
+    assert(app_signal_request_latest_button_state());
+    DbcComm_RunTx(&dbc_can0, 1u);
+    assert(latest_tx.attempts == 3u);
+    assert(app_signal_set_button_state_period(50u));
+    DbcComm_RunTx(&dbc_can0, 9u);
+    assert(app_signal_request_latest_button_state());
+    state.button_state_seq = 2u;
+    assert(app_signal_write_button_state(&state));
+    latest_tx.result = DBC_TX_OFFLINE;
+    DbcComm_RunTx(&dbc_can0, 1u);
+    assert(latest_tx.attempts == 4u && latest_tx.sequence == 2u);
+    DbcComm_RunTx(&dbc_can0, 49u);
+    assert(latest_tx.attempts == 4u);
+    state.button_state_seq = 3u;
+    assert(app_signal_write_button_state(&state));
+    latest_tx.result = DBC_TX_ACCEPTED;
+    DbcComm_RunTx(&dbc_can0, 1u);
+    assert(latest_tx.attempts == 5u && latest_tx.sequence == 3u);
+
+    assert(app_signal_set_button_state_period(100u));
+    DbcComm_RunTx(&dbc_can0, 99u);
+    assert(app_signal_set_button_state_period(100u)); /* no re-arming */
+    assert(!app_signal_set_button_state_period(0u));
+    assert(!app_signal_set_button_state_period(51u));
+    assert(!app_signal_set_button_state_period(65586u)); /* not truncated to 50 */
+    DbcComm_RunTx(&dbc_can0, 1u);
+    assert(latest_tx.attempts == 6u);
+
+    assert(app_signal_request_latest_button_state());
+    dbc_can0_bind_enable_tx(false);
+    assert(!app_signal_request_latest_button_state());
+    assert(app_signal_set_button_state_period(50u)); /* remembers selected disabled rate */
+    DbcComm_RunTx(&dbc_can0, UINT32_MAX);
+    assert(latest_tx.attempts == 6u);
+    dbc_can0_bind_enable_tx(true);
+    DbcComm_RunTx(&dbc_can0, 1u); /* standard enable behavior */
+    assert(latest_tx.attempts == 7u);
+    DbcComm_RunTx(&dbc_can0, UINT32_MAX); /* one deadline, phase = 45ms */
+    assert(latest_tx.attempts == 8u);
+    DbcComm_RunTx(&dbc_can0, 4u);
+    assert(latest_tx.attempts == 8u);
+    DbcComm_RunTx(&dbc_can0, 1u);
+    assert(latest_tx.attempts == 9u);
+
+    assert(dbc_can0_bind_init(observe_latest)); /* reset to base, not last mode */
+    dbc_can0_bind_enable_tx(true);
+    DbcComm_RunTx(&dbc_can0, 1u);
+    DbcComm_RunTx(&dbc_can0, 99u);
+    assert(latest_tx.attempts == 10u);
+    DbcComm_RunTx(&dbc_can0, 1u);
+    assert(latest_tx.attempts == 11u);
+    puts("latest TX: collision, newest-on-retry, bounded rate, disable, delay, reset");
+}
+
+static void test_tx_schedule_mode(void)
+{
+    init_at(UINT32_MAX - 25u);
+    arm_keys();
+    size_t states = count_frames(0x182u, 0);
+    const size_t events = count_frames(0x181u, 0);
+    key_press(KEY_S4); /* mode edge across tick wrap */
+    assert(count_frames(0x181u, 0) == events + 1u);
+    ++states;
+    assert(count_frames(0x182u, 0) == states);
+    const can_msg_t latest = last_frame(0x182u, 0);
+    assert(((latest.data[0] >> 6) & 3u) == RTE_SELECTED_MODE_REMOTE);
+    step(49u);
+    assert(count_frames(0x182u, 0) == states);
+    step(1u);
+    assert(count_frames(0x182u, 0) == states + 1u);
+    assert(count_frames(0x181u, 0) == events + 1u);
+    puts("S4: one edge and one latest state; REMOTE has a 50 ms period");
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
     const char *which = argv[1];
-    if (strcmp(which, "authority") == 0)
+    if (strcmp(which, "tx_schedule") == 0)
+        test_tx_schedule();
+    else if (strcmp(which, "tx_schedule_mode") == 0)
+        test_tx_schedule_mode();
+    else if (strcmp(which, "authority") == 0)
         test_authority();
     else if (strcmp(which, "timeouts") == 0)
         test_timeouts();

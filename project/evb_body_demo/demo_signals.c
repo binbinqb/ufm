@@ -11,6 +11,7 @@
 #include "demo_signals.h"
 #include "app_signals.h"
 #include "comm.h"
+#include <stddef.h>
 
 bool demo_event(rte_button_id_t id, rte_button_action_t action, uint8_t seq, uint32_t now_ms)
 {
@@ -22,6 +23,26 @@ bool demo_event(rte_button_id_t id, rte_button_action_t action, uint8_t seq, uin
     };
 
     return comm_event_send(&event);
+}
+
+/* Only a mode transition adds a latest-state frame; the key edge remains a
+ * separate one-shot event. A rejected request is not replayed on reconnect. */
+static void publish_button_state(const body_state_t *s)
+{
+    const app_button_state_t snapshot = {
+        .button_s2_state = s->button[0],
+        .button_s3_state = s->button[1],
+        .button_s4_state = s->button[2],
+        .button_selected_mode = s->mode,
+        .button_state_seq = s->seq
+    };
+    rte_selected_mode_t previous;
+    const bool published = app_signal_read_button_selected_mode(&previous, NULL);
+
+    if (!app_signal_write_button_state(&snapshot))
+        return;
+    if (published && previous != s->mode)
+        (void)app_signal_request_latest_button_state();
 }
 
 void demo_publish(const body_state_t *s, const body_io_t *io, uint32_t now_ms)
@@ -46,12 +67,7 @@ void demo_publish(const body_state_t *s, const body_io_t *io, uint32_t now_ms)
     (void)app_signal_write_lamp_state_tag(s->tag);
     (void)app_signal_write_lamp_state_generation(s->generation);
 
-    /* ButtonState */
-    (void)app_signal_write_button_s2_state(s->button[0]);
-    (void)app_signal_write_button_s3_state(s->button[1]);
-    (void)app_signal_write_button_s4_state(s->button[2]);
-    (void)app_signal_write_button_selected_mode(s->mode);
-    (void)app_signal_write_button_state_seq(s->seq);
+    publish_button_state(s);
 
     /* RgbState */
     (void)app_signal_write_rgb_state_red_requested(s->duty[0]);

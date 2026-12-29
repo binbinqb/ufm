@@ -118,6 +118,9 @@ def build_app_context(plan, rows):
 
     Returns None when the project has no ``app_bindings`` file.
     """
+    scheduled = [f for f in plan.frames if f.request_latest or f.alternate_period]
+    if scheduled and (not plan.app_bindings or "_model" not in plan.app_bindings):
+        raise ValueError("scheduled transmission requires a periodic RTE group")
     if not plan.app_bindings:
         return None
     if "tx_group_raw" in plan.app_bindings and "_model" not in plan.app_bindings:
@@ -209,7 +212,23 @@ def build_app_context(plan, rows):
 
     if "_model" in plan.app_bindings:
         from .rte import build_model
-        return build_model(plan.app_bindings, entries, rows)
+        app = build_model(plan.app_bindings, entries, rows)
+        groups = {g["symbol"]: g for g in app["tx_groups"]}
+        event_names = {g["name"] for g in app["event_groups"]}
+        enum_constants = {c["name"] for e in app["enums"] + app["aliases"] for c in e["constants"]}
+        for frame in scheduled:
+            group = groups.get(frame.symbol)
+            if group is None or len(group["members"]) != len(frame.msg.signals):
+                raise ValueError(f"{frame.msg.name}: scheduling requires a complete periodic RTE group")
+            if frame.request_latest and "latest_" + group["name"] in event_names:
+                raise ValueError(f"{frame.msg.name}: latest-state API collides with an event name")
+            if frame.alternate_period:
+                for suffix in ("BASE_PERIOD_MS", "ALT_PERIOD_MS"):
+                    macro = f"APP_{group['name'].upper()}_{suffix}"
+                    if macro in enum_constants:
+                        raise ValueError(f"{frame.msg.name}: period macro {macro} collides with an enum")
+            group["schedule"] = frame
+        return app
     if not entries:
         raise ValueError("app_bindings signals 为空，没有可生成的应用信号")
     return {"signals": entries, "enums": enum_types}
@@ -299,8 +318,11 @@ def render(plan):
     events = {}
     if rte:
         events = {g["symbol"]: g for g in app["event_groups"]}
+    schedules = {}
+    if rte:
+        schedules = {g["symbol"]: g for g in app["tx_groups"] if "schedule" in g}
     for group in groups:
-        context = dict(group, events=events, ch=group["channel"], signals=signals, tx_fields=tx_fields,
+        context = dict(group, schedules=schedules, events=events, ch=group["channel"], signals=signals, tx_fields=tx_fields,
                        rx_fields=rx_fields, compact_tx=compact_tx, compact_frames=compact_frames,
                        **overview_context)
         for ext in (".h", ".c"):

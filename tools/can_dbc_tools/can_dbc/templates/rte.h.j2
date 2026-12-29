@@ -36,6 +36,22 @@ bool app_signal_read_{{ group.name }}(app_{{ group.name }}_t *out, app_signal_st
  * @return True on commit. NULL or out-of-range values leave the previous snapshot intact.
  */
 bool app_signal_write_{{ group.name }}(const app_{{ group.name }}_t *value);
+{% if group.schedule is defined %}
+{% set f = group.schedule %}
+{% if f.request_latest %}
+/** @brief Request the latest published snapshot on the next eligible foreground TX pass.
+ * @return True if marked due, not a CAN ACK. Disabled TX or no published state returns false. */
+bool app_signal_request_latest_{{ group.name }}(void);
+{% endif %}
+{% if f.alternate_period %}
+#define APP_{{ group.name|upper }}_BASE_PERIOD_MS ({{ f.period }}u) /**< Default reporting period. */
+#define APP_{{ group.name|upper }}_ALT_PERIOD_MS ({{ f.alternate_period }}u) /**< Alternate reporting period. */
+/** @brief Select a configured period at the end of a foreground TX interval.
+ * @param[in] period_ms Base or alternate period; zero does not disable the frame.
+ * @return True if selected. A change restarts phase without clearing pending or retry. */
+bool app_signal_set_{{ group.name }}_period(uint32_t period_ms);
+{% endif %}
+{% endif %}
 {% endfor %}
 {% for group in events.values() %}
 

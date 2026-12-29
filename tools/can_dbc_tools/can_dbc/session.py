@@ -76,6 +76,8 @@ class Session:
                 "direction": f.direction,
                 "period": f.period,
                 "timeout": f.timeout,
+                "requestLatest": f.request_latest,
+                "alternatePeriod": f.alternate_period,
                 "signalCount": len(m.signals),
                 "signals": [{
                     "name": s.name, "start": s.start, "length": s.length,
@@ -332,7 +334,9 @@ class Session:
         if mapping is None and self.doc.get("app_bindings"):
             from .mapping import load_bindings
             mapping = load_bindings(self.path.parent / self.doc["app_bindings"])
-        if mapping and mapping.get("_groups"):
+        has_policy = any("request_latest" in m or "alternate_period_ms" in m
+                         for bus in self.doc["buses"] for m in bus.get("messages", {}).values())
+        if has_policy or (mapping and mapping.get("_groups")):
             project = self._plan()
             editor.validate_group_mapping(project)
 
@@ -416,7 +420,8 @@ class Session:
         candidate = editor.group_change(self._plan(), original, name, spec, raw)
         if preview:
             return {path: text for path, text in render(candidate).items()
-                    if (path.startswith("rte/") or path.startswith("rte_comm."))
+                    if (path.startswith("rte/") or path.startswith("rte_comm.")
+                            or path.startswith("dbc_binding_can"))
                     and path.endswith((".h", ".c"))}
         self.rte_draft = candidate.app_bindings
         self.changed()

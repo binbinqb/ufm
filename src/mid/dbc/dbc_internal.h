@@ -11,4 +11,10 @@ static inline void DbcComm_ResetRxState(DbcComm_RxMsgType *slot, bool timedOut)
     slot->hasValid = false;
 }
 
+/** @brief Mark a periodic state frame due for foreground TX; no CAN submission here. */
+bool DbcComm_RequestLatest(DbcComm *obj, uint16_t index);
+
+/** @brief Change the period at a foreground clock boundary; preserve pending/backoff. */
+bool DbcComm_SetPeriod(DbcComm *obj, uint16_t index, uint16_t periodMs);
+
 #endif

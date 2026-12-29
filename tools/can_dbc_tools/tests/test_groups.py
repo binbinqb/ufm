@@ -1,5 +1,6 @@
 """Exercise the desktop bridge using real product models and isolated project files."""
 import copy
+import json
 import shutil
 import tempfile
 import unittest
@@ -23,6 +24,81 @@ class TestGroupEditor(unittest.TestCase):
         shutil.copytree(source.parent, folder)
         session = Session(folder / source.name)
         return session, WebApi(session)
+
+    def test_latest_schedule_edit_recover_and_round_trip(self):
+        s, api = self.open_copy(BODY)
+        s.select_bus(0)
+        def frame():
+            return next(f for f in s.detail()["frames"] if f["name"] == "ButtonState")
+
+        self.assertTrue(frame()["requestLatest"])
+        self.assertEqual(frame()["alternatePeriod"], 50)
+        for key, invalid, original in (("period_ms", 50, 100), ("period_ms", 0, 100),
+                                       ("direction", "off", "tx")):
+            s.set_message(0, "ButtonState", key, invalid)
+            self.assertIsNone(s.validate())
+            self.assertFalse(s.save_current())
+            self.assertFalse(s.detail()["error"])  # the field can still be corrected
+            s.set_message(0, "ButtonState", key, original)
+            self.assertIsNotNone(s.validate())
+        self.assertIn("error", api.edit_group("button_state", "", None, [], False))
+        s.set_message(0, "ButtonState", "period_ms", 125)
+        dest = s.path.with_name("schedule_copy.json")
+        self.assertTrue(s.save_as_path(dest))
+        saved = Session(dest)
+        result = saved.preview()
+        self.assertIn("125u", result["rte/app_signals.h"])
+        self.assertEqual(saved.doc["buses"][0]["messages"]["ButtonState"], {
+            "direction": "tx", "period_ms": 125, "request_latest": True, "alternate_period_ms": 50})
+        self.assertEqual(result, s.preview())
+        self.assertIn("app_signal_set_button_state_period", result["dbc_binding_can0.c"])
+
+    def test_scheduling_validation_and_legacy_output(self):
+        s, _ = self.open_copy(BODY)
+        opts = s.doc["buses"][0]["messages"]["ButtonState"]
+        for key, invalid in (("request_latest", 1), ("alternate_period_ms", True),
+                             ("alternate_period_ms", -1), ("alternate_period_ms", 65536)):
+            with self.subTest(key=key, invalid=invalid):
+                original = opts[key]
+                opts[key] = invalid
+                self.assertIsNone(s.preview())
+                opts[key] = original
+        for latest, alternate in ((True, True), (True, False), (False, True), (False, False)):
+            with self.subTest(latest=latest, alternate=alternate):
+                opts.clear()
+                if latest:
+                    opts["request_latest"] = True
+                if alternate:
+                    opts["alternate_period_ms"] = 50
+                generated = s.preview()
+                header = generated["rte/app_signals.h"]
+                self.assertEqual("app_signal_request_latest_button_state" in header, latest)
+                self.assertEqual("app_signal_set_button_state_period" in header, alternate)
+                self.assertIn("app_signal_request_button_event", header)
+                self.assertEqual("can0_button_state_send" in generated["dbc_binding_can0.h"],
+                                 not (latest or alternate))
+
+    def test_schedule_macro_enum_collision(self):
+        s, _ = self.open_copy(BODY)
+        model = s.path.parent / "signals.json"
+        original = json.loads(model.read_text(encoding="utf-8"))
+        bus = s.doc["buses"][0]["messages"]["ButtonState"]
+        for shared in (False, True):
+            for suffix in ("BASE_PERIOD_MS", "ALT_PERIOD_MS"):
+                with self.subTest(shared=shared, suffix=suffix):
+                    # A valid local enum may share the group prefix. Its enum or
+                    # alias would occupy the otherwise new period macro name.
+                    doc = copy.deepcopy(original)
+                    spec = {"type": "enum", "values": ["STATE_" + suffix]}
+                    if shared:
+                        spec["enum_group"] = "test_enum"
+                    doc["signals"]["button"] = spec
+                    model.write_text(json.dumps(doc), encoding="utf-8")
+                    bus.pop("alternate_period_ms", None)
+                    self.assertIsNotNone(s.preview()) # Opt-in not enabled, no new macro.
+                    bus["alternate_period_ms"] = 50
+                    self.assertIsNone(s.preview())
+                    self.assertFalse(s.save_current())
 
     def test_catalog_and_preview_use_real_generator_without_writes(self):
         for path, name in [(EVB, "actuator_cmd"), (EVB, "actuator_state"),

@@ -1,5 +1,7 @@
 # CVM0146 EVB Body Demo
 
+[DBC-08 状态加发与周期切档](../../docs/03-框架设计/通信层/DBC-08-周期状态加发与切档.md)：CAN0 ButtonState 在 LOCAL 下 100 ms、REMOTE 下 50 ms，切换模式加发最新状态。ButtonEvent 仍仅代表一次真实边沿。
+
 [DBC-04 ButtonEvent 事件发送验收](../../docs/07-评审与验证/通信验收/DBC-04-ButtonEvent事件组与发送请求.md) 记录事件组配置、拒绝策略和台架验证。
 
 [CAN-13 六模块配置](../../docs/03-框架设计/通信层/CAN分阶段设计/CAN-13-六模块配置与生成.md)　普通生成已包含条件编译的 NM 矩阵，配置源为 config/evb_body_demo.json。默认构建不启用探针。
@@ -56,7 +58,7 @@ demo_signals → 生成绑定 → DbcComm → CanIf → CAN0/CAN1
 
 | 总线 | RX | TX（周期 ms） |
 |---|---|---|
-| CAN0，500 kbit/s | 0x120 LampCommand，200 ms 超时 | 0x180 LampState (50)、0x181 ButtonEvent (仅事件)、0x182 ButtonState (100) |
+| CAN0，500 kbit/s | 0x120 LampCommand，200 ms 超时 | 0x180 LampState (50)、0x181 ButtonEvent (仅事件)、0x182 ButtonState (LOCAL 100 / REMOTE 50，模式切换加发) |
 | CAN1，500 kbit/s | 0x220 RemoteAuthority、0x221 RgbCommand，均 300 ms 超时 | 0x280 RgbState (100)、0x281 AnalogState (100)、0x282 Heartbeat (500) |
 
 模拟量 raw 单位为 mV：例如 POT1=1234，POT2=4660，VBAT=12000，均有效时，0x281 为 `D2 04 12 34 E0 2E 15`。其中 POT2 为 Motorola 字节序。0x181 只在按键边沿请求一次。body_events_publish 按 S2、S3、S4 顺序为每个边沿递增发生序号。demo_event 构造完整局部载荷，comm_event_send 检查就绪状态后调用 app_signal_request_button_event。软件拒绝时累计饱和拒绝次数且不补发，下一事件的序号可能跳变。ButtonState 仍报告当前状态和发生序号。四个事件成员的读取接口只返回上次受理记录，首次受理前无效。

@@ -50,10 +50,8 @@ bool can0_lamp_state_send(void);
 extern struct dbc_generated_can0_button_event_t can0_button_event;
 /* ButtonState: id 0x182, standard frame, 2 bytes,
  * direction tx, period 100 ms (0 = manual send only). */
-/* Next ButtonState payload. Fill the signals, then call can0_button_state_send(). */
+/* Last packed raw state. Publish/schedule through app_signals.h, not this object. */
 extern struct dbc_generated_can0_button_state_t can0_button_state;
-/* Pack and send ButtonState once now. False if disabled, unbound or encoding failed. */
-bool can0_button_state_send(void);
 
 #ifdef __cplusplus
 }

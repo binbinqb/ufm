@@ -29,6 +29,10 @@
         2024
       ],
       "messages": {
+        "ButtonState": {
+          "request_latest": true,
+          "alternate_period_ms": 50
+        },
         "LampCommand": {
           "timeout_ms": 200
         }

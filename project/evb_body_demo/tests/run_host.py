@@ -40,7 +40,8 @@ def verify(root, group, requested_cases=None, managed=False, cold_probe=False, l
     cases = ["authority", "timeouts", "bus0", "bus1", "gen0", "gen1", "tx0", "tx1",
              "txg0", "txg1", "io", "analog", "unready", "pwm_failure", "event_queue", "blink",
              "event_partial", "adc0_unready", "adc1_unready", "remote_fence",
-             "pwm_pin0_fail", "pwm_pin1_fail", "pwm_pin2_fail", "txp0", "txp1", "zero_poll"]
+             "pwm_pin0_fail", "pwm_pin1_fail", "pwm_pin2_fail", "txp0", "txp1", "zero_poll",
+             "tx_schedule", "tx_schedule_mode"]
     if managed:
         cases = ["identity", "epoch-mismatch", "protocol-only", "owners", "cold", "enable", "open-race", "passive",
                  "late-release", "late-disallow", "late-policy", "local", "generation", "late-event", "zero-gap", "stop-overflow", "abort",

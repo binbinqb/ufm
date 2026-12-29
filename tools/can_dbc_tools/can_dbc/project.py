@@ -67,6 +67,8 @@ class Frame:
     direction: str
     period: int
     timeout: int
+    request_latest: bool = False
+    alternate_period: int = 0
 
     @property
     def symbol(self):
@@ -91,7 +93,9 @@ class Plan:
     def rows(self):
         return [dict(bus=f"CAN{f.channel}", name=f.msg.name, id=hex(f.msg.frame_id),
                      extended=f.msg.is_extended_frame, dlc=f.msg.length, direction=f.direction,
-                     period_ms=f.period, timeout_ms=f.timeout, signals=len(f.msg.signals))
+                     period_ms=f.period, timeout_ms=f.timeout, signals=len(f.msg.signals),
+                     **({"request_latest": True} if f.request_latest else {}),
+                     **({"alternate_period_ms": f.alternate_period} if f.alternate_period else {}))
                 for f in self.frames]
 
 
@@ -187,7 +191,7 @@ def plan(doc, base, editing=False):
                 raise ValueError(f"{label} C 标识符冲突")
             names.add(name)
             opt = overrides.get(m.name, {})
-            extra = set(opt) - {"direction", "period_ms", "timeout_ms"}
+            extra = set(opt) - {"direction", "period_ms", "timeout_ms", "request_latest", "alternate_period_ms"}
             if extra:
                 raise ValueError(f"{label} 未知参数 {extra}")
             auto = "tx" if node in m.senders else ("rx" if node in m.receivers else "off")
@@ -202,7 +206,17 @@ def plan(doc, base, editing=False):
                 ids.add(m.frame_id)
             period = number(opt.get("period_ms", m.cycle_time or 0), label + " period_ms")
             timeout = number(opt.get("timeout_ms", default), label + " timeout_ms")
-            result.frames.append(Frame(ch, prefix, m, direction, period, timeout))
+            latest = opt.get("request_latest", False)
+            if type(latest) is not bool:
+                raise ValueError(f"{label}: request_latest must be boolean")
+            alternate = number(opt.get("alternate_period_ms", 0), label + " alternate_period_ms")
+            if not editing and "alternate_period_ms" in opt and alternate in (0, period):
+                raise ValueError(f"{label}: alternate period must be nonzero and differ from base")
+            if not editing and (latest or alternate) and (direction != "tx" or not period):
+                raise ValueError(f"{label}: scheduling options need a periodic TX frame")
+            if not editing and (latest or alternate) and not doc.get("app_bindings"):
+                raise ValueError(f"{label}: scheduled transmission requires a periodic RTE group")
+            result.frames.append(Frame(ch, prefix, m, direction, period, timeout, latest, alternate))
     for direction in ("rx", "tx"):
         if sum(f.direction == direction for f in result.frames) > 65535:
             raise ValueError(f"DbcComm {direction} 表超过 uint16_t 范围")

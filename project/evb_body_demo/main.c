@@ -39,6 +39,7 @@ void body_demo_init(void)
 
 void body_demo_run(uint32_t now_ms)
 {
+    const body_state_t *state = NULL;
     uint32_t elapsed_ms = now_ms - last_ms;
 
     last_ms = now_ms;
@@ -49,7 +50,6 @@ void body_demo_run(uint32_t now_ms)
     /* RX -> decision -> physical write -> publish -> TX. Zero-tick passes
      * still drain both queues and preserve observed link/permission gaps. */
 #if CONFIG_CAN_MANAGED == 1
-    const body_state_t *state = NULL;
     if (elapsed_ms != 0U) {
         board_io_sample(now_ms);
         state = body_app_step(now_ms);
@@ -65,7 +65,6 @@ void body_demo_run(uint32_t now_ms)
     }
 #else
     if (elapsed_ms != 0U) {
-        const body_state_t *state;
         board_io_sample(now_ms);
         state = body_app_step(now_ms);
         board_io_apply(state->level, state->duty, now_ms);
@@ -73,8 +72,18 @@ void body_demo_run(uint32_t now_ms)
         demo_publish(state, board_io_state(), now_ms);
     }
 #endif
-    if (connected)
-        comm_tx_run(elapsed_ms);
+    if (!connected)
+        return;
+
+    comm_tx_run(elapsed_ms);
+    if (state != NULL) {
+        /* The old period owns the interval just consumed. Start the next
+         * interval at the new rate; this affects telemetry, not control. */
+        uint32_t period_ms = APP_BUTTON_STATE_BASE_PERIOD_MS;
+        if (state->mode == RTE_SELECTED_MODE_REMOTE)
+            period_ms = APP_BUTTON_STATE_ALT_PERIOD_MS;
+        (void)app_signal_set_button_state_period(period_ms);
+    }
 }
 
 int main(void)

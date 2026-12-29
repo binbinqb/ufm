@@ -280,6 +280,16 @@ typedef rte_selected_mode_t app_heartbeat_selected_mode_t;
 #define APP_HEARTBEAT_SELECTED_MODE_UNKNOWN RTE_SELECTED_MODE_UNKNOWN
 #define APP_HEARTBEAT_SELECTED_MODE_INVALID RTE_SELECTED_MODE_INVALID
 
+/** @brief Complete application-owned fields of one periodic TX frame. */
+typedef struct
+{
+    app_button_s2_state_t button_s2_state;
+    app_button_s3_state_t button_s3_state;
+    app_button_s4_state_t button_s4_state;
+    app_button_selected_mode_t button_selected_mode;
+    uint8_t button_state_seq;
+} app_button_state_t;
+
 /** @brief 一次业务事件的完整载荷，调用者持有。 */
 typedef struct
 {

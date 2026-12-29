@@ -117,15 +117,10 @@ bool app_signal_read_button_event_action(app_button_event_action_t *value, app_s
 bool app_signal_read_button_event_seq(uint8_t *value, app_signal_status_t *status);
 bool app_signal_read_button_event_at_ms(uint32_t *value, app_signal_status_t *status);
 bool app_signal_read_button_s2_state(app_button_s2_state_t *value, app_signal_status_t *status);
-bool app_signal_write_button_s2_state(app_button_s2_state_t value);
 bool app_signal_read_button_s3_state(app_button_s3_state_t *value, app_signal_status_t *status);
-bool app_signal_write_button_s3_state(app_button_s3_state_t value);
 bool app_signal_read_button_s4_state(app_button_s4_state_t *value, app_signal_status_t *status);
-bool app_signal_write_button_s4_state(app_button_s4_state_t value);
 bool app_signal_read_button_selected_mode(app_button_selected_mode_t *value, app_signal_status_t *status);
-bool app_signal_write_button_selected_mode(app_button_selected_mode_t value);
 bool app_signal_read_button_state_seq(uint8_t *value, app_signal_status_t *status);
-bool app_signal_write_button_state_seq(uint8_t value);
 bool app_signal_read_authority_permit(app_authority_permit_t *value, app_signal_status_t *status);
 bool app_signal_read_authority_tag(uint32_t *value, app_signal_status_t *status);
 bool app_signal_read_rgb_cmd_mode(app_rgb_cmd_mode_t *value, app_signal_status_t *status);
@@ -186,6 +181,22 @@ bool app_signal_read_heartbeat_event_reject_count(uint16_t *value, app_signal_st
 bool app_signal_write_heartbeat_event_reject_count(uint16_t value);
 bool app_signal_read_heartbeat_event_seq(uint8_t *value, app_signal_status_t *status);
 bool app_signal_write_heartbeat_event_seq(uint8_t value);
+
+/**
+ * @brief Publish one complete foreground snapshot; this does not transmit a frame.
+ * @param[in] value Business fields supplied by demo_publish.
+ * @return True on commit. NULL or out-of-range values leave the previous snapshot intact.
+ */
+bool app_signal_write_button_state(const app_button_state_t *value);
+/** @brief Request the latest published snapshot on the next eligible foreground TX pass.
+ * @return True if marked due, not a CAN ACK. Disabled TX or no published state returns false. */
+bool app_signal_request_latest_button_state(void);
+#define APP_BUTTON_STATE_BASE_PERIOD_MS (100u) /**< Default reporting period. */
+#define APP_BUTTON_STATE_ALT_PERIOD_MS (50u) /**< Alternate reporting period. */
+/** @brief Select a configured period at the end of a foreground TX interval.
+ * @param[in] period_ms Base or alternate period; zero does not disable the frame.
+ * @return True if selected. A change restarts phase without clearing pending or retry. */
+bool app_signal_set_button_state_period(uint32_t period_ms);
 
 /**
  * @brief demo_event 在前台为每次事件请求一次发送，不可重入。

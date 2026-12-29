@@ -52,10 +52,15 @@ bool {{ f.symbol }}_timeout(void);
 /* Last accepted raw event. Only app_signal_request_{{ events[f.symbol].name }} submits it. */
 extern struct {{ f.codec }}_t {{ f.symbol }};
 {% else %}
+{% if f.symbol in schedules %}
+/* Last packed raw state. Publish/schedule through app_signals.h, not this object. */
+extern struct {{ f.codec }}_t {{ f.symbol }};
+{% else %}
 /* Next {{ f.msg.name }} payload. Fill the signals, then call {{ f.symbol }}_send(). */
 extern struct {{ f.codec }}_t {{ f.symbol }};
 /* Pack and send {{ f.msg.name }} once now. False if disabled, unbound or encoding failed. */
 bool {{ f.symbol }}_send(void);
+{% endif %}
 {% endif %}
 {% endfor %}
 {% else %}

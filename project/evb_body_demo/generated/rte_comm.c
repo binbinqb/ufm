@@ -269,6 +269,9 @@ bool app_signal_request_button_event(const app_button_event_t *value)
 /* CAN0 ButtonState: only the caller can publish this snapshot. */
 bool rte_prepare_can0_button_state(struct dbc_generated_can0_button_state_t *snapshot)
 {
+    /* All members commit together. An initialized default is not a published group. */
+    if (!rte_store.status_button_s2_state)
+        return false;
     /* button_s2_state -> S2State */
     {
         static const uint32_t codes[] = { 0, 1, 2, 3 };

@@ -1,6 +1,15 @@
 {
   "version": 1,
   "groups": {
+    "button_state": {
+      "direction": "out",
+      "producer": "demo_publish",
+      "on_reject": "keep_last",
+      "members": [
+        "button_s2_state", "button_s3_state", "button_s4_state",
+        "button_selected_mode", "button_state_seq"
+      ]
+    },
     "button_event": {
       "direction": "out",
       "producer": "demo_event",

@@ -5,6 +5,33 @@
 rte_store_t rte_store;
 static uint32_t now;
 
+bool app_signal_write_button_state(const app_button_state_t *value)
+{
+    if (value == NULL)
+        return false;
+    if ((unsigned)value->button_s2_state > 3u)
+        return false;
+    if ((unsigned)value->button_s3_state > 3u)
+        return false;
+    if ((unsigned)value->button_s4_state > 3u)
+        return false;
+    if ((unsigned)value->button_selected_mode > 3u)
+        return false;
+
+    /* No reader or packer interleaves with this foreground-only commit. */
+    rte_store.button_s2_state_value = value->button_s2_state;
+    rte_store.button_s3_state_value = value->button_s3_state;
+    rte_store.button_s4_state_value = value->button_s4_state;
+    rte_store.button_selected_mode_value = value->button_selected_mode;
+    rte_store.button_state_seq_value = value->button_state_seq;
+    rte_store.status_button_s2_state = true;
+    rte_store.status_button_s3_state = true;
+    rte_store.status_button_s4_state = true;
+    rte_store.status_button_selected_mode = true;
+    rte_store.status_button_state_seq = true;
+    return true;
+}
+
 void rte_record_button_event(const app_button_event_t *value)
 {
     /* 只记录已受理的事件。拒绝不会改变上一次可读的值或时间。 */
@@ -561,15 +588,6 @@ bool app_signal_read_button_s2_state(app_button_s2_state_t *value, app_signal_st
     return valid;
 }
 
-bool app_signal_write_button_s2_state(app_button_s2_state_t value)
-{
-    if ((unsigned)value > 3u)
-        return false;
-    rte_store.button_s2_state_value = value;
-    rte_store.status_button_s2_state = true;
-    return true;
-}
-
 bool app_signal_read_button_s3_state(app_button_s3_state_t *value, app_signal_status_t *status)
 {
     if (value)
@@ -582,15 +600,6 @@ bool app_signal_read_button_s3_state(app_button_s3_state_t *value, app_signal_st
         *status = (app_signal_status_t){.valid = valid};
     }
     return valid;
-}
-
-bool app_signal_write_button_s3_state(app_button_s3_state_t value)
-{
-    if ((unsigned)value > 3u)
-        return false;
-    rte_store.button_s3_state_value = value;
-    rte_store.status_button_s3_state = true;
-    return true;
 }
 
 bool app_signal_read_button_s4_state(app_button_s4_state_t *value, app_signal_status_t *status)
@@ -607,15 +616,6 @@ bool app_signal_read_button_s4_state(app_button_s4_state_t *value, app_signal_st
     return valid;
 }
 
-bool app_signal_write_button_s4_state(app_button_s4_state_t value)
-{
-    if ((unsigned)value > 3u)
-        return false;
-    rte_store.button_s4_state_value = value;
-    rte_store.status_button_s4_state = true;
-    return true;
-}
-
 bool app_signal_read_button_selected_mode(app_button_selected_mode_t *value, app_signal_status_t *status)
 {
     if (value)
@@ -630,15 +630,6 @@ bool app_signal_read_button_selected_mode(app_button_selected_mode_t *value, app
     return valid;
 }
 
-bool app_signal_write_button_selected_mode(app_button_selected_mode_t value)
-{
-    if ((unsigned)value > 3u)
-        return false;
-    rte_store.button_selected_mode_value = value;
-    rte_store.status_button_selected_mode = true;
-    return true;
-}
-
 bool app_signal_read_button_state_seq(uint8_t *value, app_signal_status_t *status)
 {
     if (value)
@@ -651,13 +642,6 @@ bool app_signal_read_button_state_seq(uint8_t *value, app_signal_status_t *statu
         *status = (app_signal_status_t){.valid = valid};
     }
     return valid;
-}
-
-bool app_signal_write_button_state_seq(uint8_t value)
-{
-    rte_store.button_state_seq_value = value;
-    rte_store.status_button_state_seq = true;
-    return true;
 }
 
 bool app_signal_read_authority_permit(app_authority_permit_t *value, app_signal_status_t *status)
