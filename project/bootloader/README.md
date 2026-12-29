@@ -43,7 +43,7 @@ APP 的初始 MSP 必须等于本产品链接约定 `0x2000F000`，Reset 向量�
 - `boot_protocol.c` / `boot_image.c`：协议、地址边界与最终提交顺序独立于 CAN 和目标芯片；见[单槽协议与提交格式](BOOT-V1.md)。F189 区分 Boot/APP；F1A0 的写门是“本构建、本硬件状态、本次复位都允许”，不是单指按键。S2 强制恢复时不访问旧镜像，valid=0 表示**没有已验证的旧 APP**，不等于已经证明旧镜像损坏。
 - `boot_target.c`：所有底层访问仍受 APP 或元数据边界约束，其他区域即便上层参数错误也拒绝。擦除后走原厂扇区判空；写入时使用硬件 ECC 的 8 字节 phrase 并通过 FTFC 对比。工程模式下，CPU 所取的数据再与同地址的 FTFC 校验比较；不把缓存命中值当作独立介质证明。遇失败不自动重做。
 - `evb_slot.sct`：复用现有启动所需的区域名，约束 load image 总长度。工程目标把原厂 Flash 驱动的有效代码以及忙时不可屏蔽异常停机函数放入 SRAM。命令期间仅修改 SRAM 向量表中的 NMI/HardFault，屏蔽普通中断，返回后恢复。若忙时发生上述异常则留在 SRAM 停机，不假定可以安全继续。原厂 CCIF 等待不被擅自改成软件超时。
-- `check_targets.py`：解析 HEX 校验和、绝对地址、向量及链接 MAP，逐条检查忙时 SRAM 指令中的分支目标；检查默认 Boot 不含破坏性 API，并输出可用于 C# 工具的 `app.bin`（0xFF 补空洞并对齐 phrase）。
+- `check_targets.py`：解析 HEX 校验和、绝对地址、向量及链接 MAP，逐条检查忙时 SRAM 指令中的分支目标；检查默认 Boot 不含破坏性 API，并输出可用于 Python 工具的 `app.bin`（0xFF 补空洞并对齐 phrase）。
 
 ## 验证与放行边界
 

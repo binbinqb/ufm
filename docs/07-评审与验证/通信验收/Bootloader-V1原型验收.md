@@ -7,7 +7,7 @@
 - [BOOT-V1：固定单 APP 槽、协议与介质提交](../../../project/bootloader/BOOT-V1.md)
 - [Boot/APP 工程、启动移交和链接约束](../../../project/bootloader/README.md)
 - [APP 工程](../../../project/app/README.md)
-- [C# 上位机：构建、离线模拟、Kvaser 模式](../../../tools/can_bootloader/README.md)
+- [当前 Python 上位机：依赖、启动、离线模拟、Kvaser 模式](../../../tools/can_bootloader/README.md)
 
 不引入 A/B、Boot 自更新、全片擦除或自动回滚。原厂 SDK/reg 无修改。物理维护许可仅用于独立试验条件；CRC 检测损坏而非认证来源。默认 Boot 仅可读，工程写入目标不作为交付固件。
 
@@ -32,3 +32,28 @@
 ## 待验与准入
 
 真实供电/缓存/ECC、原厂命令最坏等待和故障状态、WDG、真实 CAN ACK、Boot/APP 冷启动移交与掉电恢复尚无硬件验收结论。无维护键时若遭物理 ECC 异常可能不能自动返回 CAN 等待态。不能将工程写入目标视为生产可用，更不能在非独立台架上试写。产品后续还需固件来源认证及相应的授权、功耗与异常恢复策略。
+
+## 2026-12-29 上位机替换：Python
+
+当前交付入口为 [PySide6 上位机](../../../tools/can_bootloader/README.md)，此前 C# 仅为历史原型证据，源码已从工作树退出，Git 保留历史。依赖为 Python 3.12 x64、PySide6 6.12.1、python-can 4.6.1、can-isotp 2.0.7、udsoncan 1.26.1。协议和 Boot 固件不变。
+
+- 软件验收：18/18，Qt offscreen 界面权限/关闭线程测试 PASS，实际 APP HEX/BIN 虚拟传输通过。
+- 独立实际 C 对端：最终 Python 客户端和实际 UFM C ISO-TP/C Boot 核心，6/6，包括 36760 B APP、144 块、5171 CF/FC、CRC32 5D101CEB，模拟冷启资格通过；禁止门、错误镜像、失终态及两类取消不自动重复擦除。
+- 两个独立审查通过；冻结候选 22 项，其中旧 C# 删除14、新增6、替换2；合入仅去掉文件末尾多余空行。真实 Python Kvaser 刷写尚未验收。
+
+## 2026-12-29 默认禁写 Boot 独立 EVB 专项
+
+授权为临时烧录并恢复的独立无负载 EVB；只使用默认禁写 Boot。首20个2KiB扇区的镜像及恢复资料先经过独立核验；本轮前后分别读取完整 1 MiB PFlash。当前 APP metadata 有历史非空内容，未修改该区，因此正向 APP 移交没有执行。
+
+| 检查项 | 实际结果 |
+|---|---|
+| 台架供电及双读备份 | J-Link VTref 4.822V，两个备份逐字节一致 |
+| 默认 Boot 临时镜像 | J-Link 校验、1MiB 读回与预期一致 |
+| 身份读取 | F189 B0 1.0.0 |
+| 状态读取 | F1A0：gate=0、valid=0、state=0 |
+| 未知 DID / 间隔重复读取 | NRC 31、重复 F189 正常 |
+| 只读诊断后整片 PFlash | 与临时镜像一致 |
+| 恢复原 Body Demo | 同一20扇区，完整1MiB逐字节等于本轮前备份 |
+| 恢复后被动抓包 | 5秒260帧，0错误帧；0x182稳态中位 100.10ms |
+
+本轮实际交换仅四次只读 DID 请求，没有在线擦写和编程请求。APP、历史 metadata 和其他 PFlash 在逐字节比较范围内未写；DFlash、EEPROM、信息区没有读取或写入。独立二审核对已冻结镜像、真实 J-Link 日志、前后读回和 CAN 记录，通过默认 Boot 身份/状态及恢复验收。仍待独立产品/分区准入后验证 APP 正向交接、Python 真实 CAN 及在线擦写、掉电/ECC。不会因本轮只读验证而放行工程写入目标。

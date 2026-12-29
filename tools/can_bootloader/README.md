@@ -12,6 +12,8 @@ python -m venv .venv
 .\.venv\Scripts\python.exe main.py
 ```
 
+Windows 已构建 .venv 时，也可以双击 start.cmd（默认离线模拟）。
+
 真实台架还需要合法安装的 Kvaser CANlib 驱动，不随工具分发。默认模拟使用 python-can virtual，不加载真实设备。依赖文档：[Qt for Python](https://doc.qt.io/qtforpython-6/)、[python-can Kvaser](https://python-can.readthedocs.io/en/stable/interfaces/kvaser.html)、[can-isotp](https://can-isotp.readthedocs.io/)、[udsoncan](https://udsoncan.readthedocs.io/)。
 
 ## 操作
