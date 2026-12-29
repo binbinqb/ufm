@@ -56,3 +56,4 @@
 | EVB Body Demo 示例 | [产品设计](05-产品与示例/EVB-Body-Demo设计.md) → [软件与实板验收](07-评审与验证/通信验收/EVB-Body-Demo验收.md)。 |
 | 规划通信与网络管理 | [通信与网络管理系统设计](02-系统设计/UFM通信与网络管理系统设计.md) → [CanSM / CanNm / ComM 模块设计目标（B 等后续阶段未实现）](03-框架设计/通信层/CanSM-CanNm-ComM设计.md)：先系统行为，再模块和详细设计；[A0 CanIf 受管通道验收](07-评审与验证/通信验收/A0-CanIf受管通道验收.md)；[A1 CanSM/ComM 受管直通验收](07-评审与验证/通信验收/A1-CanSM-ComM受管直通验收.md)；[A2 通道启动与恢复验收（软件通过，异常拒绝已观察，正向实板待验）](07-评审与验证/通信验收/A2-CAN通道启动与恢复验收.md)。 |
 | CAN Bootloader（独立 EVB 原型，真实刷写待验） | [协议与提交](../project/bootloader/BOOT-V1.md) → [Boot/APP 工程](../project/bootloader/README.md) → [Python 上位机](../tools/can_bootloader/README.md) → [原型验收](07-评审与验证/通信验收/Bootloader-V1原型验收.md)。 |
+| APP/Boot 共用 UDS 第一阶段 | [共用核心及角色配置](03-框架设计/通信层/UDS共用核心与角色配置设计.md) → [软件与目标验收](07-评审与验证/通信验收/UDS共用核心第一阶段验收.md)。 |
