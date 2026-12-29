@@ -1,0 +1,20 @@
+{
+  "cpu": "CVM0146",
+  "source": "src/cpu/cvm0146",
+  "includes": [
+    ".",
+    "sdk",
+    "sdk/reg"
+  ],
+  "startup": [
+    "sdk/drivers/cpu/startup/startup_M014x.S",
+    "sdk/drivers/cpu/startup/startup.c"
+  ],
+  "system": [
+    "system_cvm0146.c"
+  ],
+  "defines": [
+    "MCU_CVM0146FMLQ",
+    "START_FROM_FLASH"
+  ]
+}

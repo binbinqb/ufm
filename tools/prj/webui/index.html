@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:*">
+<title>UFM 工程工作台</title>
+<link rel="stylesheet" href="app.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<aside>
+  <div class="brand"><svg viewBox="0 0 38 35"><path d="M3 3v21l9 7 9-7V3M30 3v21l-9 7" fill="none" stroke="currentColor" stroke-width="5"/></svg>UFM</div>
+  <div class="label">工程工作台</div>
+  <button id="new" class="nav active"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>新建工程</button>
+  <button id="refresh" class="nav"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v10H3zM3 12h18"/></svg>已有工程</button>
+  <div class="sidefoot"><span class="dot"></span>本地工作区<div id="root"></div></div>
+</aside>
+<main>
+  <header><div><span class="eyebrow">PROJECT BUILDER</span><h1 id="title">新建工程</h1></div><span class="tag">KEIL 5　/　AC6</span></header>
+  <div class="panels">
+    <section>
+      <h2>工程设置</h2>
+      <label for="name" id="nameLabel">工程名称</label>
+      <input id="name" placeholder="例如 rear_light" autocomplete="off" maxlength="48" spellcheck="false" value="demo_a">
+      <select id="projects" hidden aria-label="选择标准工程"></select>
+      <p id="hint">字母开头，支持数字和下划线，最多 48 位。</p>
+      <div class="caption">启动模板</div>
+      <div class="chip">
+        <svg viewBox="0 0 48 48"><path d="M12 12h24v24H12zM18 18h12v12H18zM16 5v7m8-7v7m8-7v7M16 36v7m8-7v7m8-7v7M5 16h7m-7 8h7m-7 8h7m24-16h7m-7 8h7m-7 8h7"/></svg>
+        <div><strong>CVM0146</strong><div>独立工程 · 从 Flash 启动</div></div><b>✓</b>
+      </div>
+      <dl>
+        <dt>目标板</dt><dd>CVM0146 EVB</dd>
+        <dt>内核</dt><dd>Cortex-M4F · 120 MHz</dd>
+        <dt>Flash</dt><dd>1 MiB · 0x00000000</dd>
+        <dt>栈 / 堆</dt><dd id="sizes">—</dd>
+      </dl>
+      <div class="path"><div class="caption">工程位置</div><code id="path">—</code></div>
+    </section>
+    <section class="preview">
+      <div class="row"><h2>生成预览</h2><button class="link" id="review">重新检查</button></div>
+      <div class="tabs"><button id="files" class="selected">工程文件</button><button id="sources">编译分组</button></div>
+      <div id="tree"></div>
+      <p id="notice">创建后，业务代码和板级文件由你维护。</p>
+    </section>
+  </div>
+  <footer><div id="status" role="status">正在连接本地工具…</div>
+    <div class="actions"><button id="folder" hidden>打开目录</button><button id="keil" hidden>打开 Keil</button><button id="generate" disabled>生成工程</button></div>
+  </footer>
+</main>
+</body></html>

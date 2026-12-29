@@ -1,0 +1,14 @@
+{
+  "id": "cvm0146",
+  "version": 1,
+  "board": "cvm0146_evb",
+  "layout": "standalone_v1",
+  "sources": [
+    "src/main.c",
+    "board/board.c"
+  ],
+  "include_dirs": [
+    "src",
+    "board"
+  ]
+}
