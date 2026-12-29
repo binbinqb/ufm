@@ -15,11 +15,12 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QProgressBar, QFileDialog, QTabWidget,
 )
 
-from boot_protocol import Status, Progress, Cancelled, session, real_bus
+from boot_protocol import Status, BuildIdentity, IdentityReport, Progress, Cancelled, session, real_bus
 from firmware_image import FirmwareImage
 from product_profiles import ProductProfile, load_profiles
 from simulation import SimulatedEcu, virtual_peer
 from srecord_image import SRecordImage
+from release_manifest import verify_app_manifest
 
 
 class TraceBuffer:
@@ -47,7 +48,7 @@ class TraceBuffer:
             return result
 
 
-def preflight(driver_path: str, app_path: str) -> tuple[SRecordImage, FirmwareImage]:
+def preflight(driver_path: str, app_path: str, manifest_path: str = "") -> tuple[SRecordImage, FirmwareImage]:
     """Both artifacts are parsed; only APP obtains V1 image qualification."""
     if Path(driver_path).resolve() == Path(app_path).resolve():
         raise ValueError("FlashDriver 与 APP 必须独立选择")
@@ -56,8 +57,12 @@ def preflight(driver_path: str, app_path: str) -> tuple[SRecordImage, FirmwareIm
     except (OSError, UnicodeError, ValueError) as error:
         raise ValueError(f"FlashDriver SREC：{error}") from error
     try:
-        app = SRecordImage.open(app_path)
-        image = FirmwareImage.from_srecord(app)
+        if manifest_path:
+            checked = verify_app_manifest(manifest_path, app_path)
+            app, image = checked.record, checked.image
+        else:
+            app = SRecordImage.open(app_path)
+            image = FirmwareImage.from_srecord(app)
     except (OSError, UnicodeError, ValueError) as error:
         raise ValueError(f"APP SREC：{error}") from error
     if driver == app:
@@ -93,7 +98,7 @@ class Operation(QThread):
                 if self.image is not None:
                     client.download(self.image, self.progress.emit)
                 else:
-                    result = client.query()
+                    result = client.query_identity()
             if self.image is not None:
                 self.success.emit()
             else:
@@ -151,10 +156,20 @@ class BootWindow(QMainWindow):
         form = QFormLayout(download)
         self.driver, self.driver_pick = self.file_row(form, "FlashDriver SREC")
         self.app_path, self.app_pick = self.file_row(form, "APP SREC")
+        self.manifest = QLineEdit()
+        self.manifest.setReadOnly(True)
+        self.manifest_pick = QPushButton("选择…")
+        self.manifest_clear = QPushButton("移除")
+        row = QHBoxLayout()
+        for widget in (self.manifest, self.manifest_pick, self.manifest_clear):
+            row.addWidget(widget)
+        form.addRow("APP 清单（可选）", row)
         self.driver_result = QLabel("未检查；独立 Driver 资格待实施")
         self.app_result = QLabel("未检查")
         form.addRow("FlashDriver 检查", self.driver_result)
         form.addRow("APP 检查", self.app_result)
+        self.manifest_result = QLabel("未选择；不授予真实升级许可")
+        form.addRow("清单检查", self.manifest_result)
         self.write = QPushButton("预检并模拟 APP 下载")
         self.stop = QPushButton("停止")
         self.reset = QPushButton("重置模拟 ECU")
@@ -170,13 +185,17 @@ class BootWindow(QMainWindow):
 
         testing = QWidget()
         test_layout = QVBoxLayout(testing)
-        self.query = QPushButton("读取当前 V1 ECU 身份 / 升级许可")
+        self.query = QPushButton("读取 ECU 身份 / 升级许可 / 软件版本")
         test_layout.addWidget(self.query)
         self.identity = QLabel("未查询。F189 是 V1 协议版本，不是 APP/Boot 构建版本。")
         self.identity.setWordWrap(True)
         test_layout.addWidget(self.identity)
-        for title in ("会话切换（待协议）", "EOL 服务（待产品定义）",
-                      "读取 APP 软件版本（待 DID）", "读取 Boot 构建版本（待 DID）"):
+        self.boot_version = QLabel("Boot 软件版本：未查询；构建短标识：未查询")
+        self.app_version = QLabel("APP 软件版本：未查询；构建短标识：未查询")
+        test_layout.addWidget(self.boot_version)
+        test_layout.addWidget(self.app_version)
+        test_layout.addWidget(QLabel("F1B0–F1B3 为只读版本记录；构建短标识非认证，目标尚待集成验收。"))
+        for title in ("会话切换（待协议）", "EOL 服务（待产品定义）"):
             button = QPushButton(title)
             button.setEnabled(False)
             test_layout.addWidget(button)
@@ -204,6 +223,9 @@ class BootWindow(QMainWindow):
         self.confirmed.toggled.connect(self.revoke)
         self.driver.textChanged.connect(self.files_changed)
         self.app_path.textChanged.connect(self.files_changed)
+        self.manifest.textChanged.connect(self.files_changed)
+        self.manifest_pick.clicked.connect(self.pick_manifest)
+        self.manifest_clear.clicked.connect(self.manifest.clear)
         self.driver_pick.clicked.connect(lambda: self.pick(self.driver))
         self.app_pick.clicked.connect(lambda: self.pick(self.app_path))
         self.write.clicked.connect(lambda: self.start(True))
@@ -240,6 +262,8 @@ class BootWindow(QMainWindow):
     def revoke(self) -> None:
         self.last_real_status = None
         self.identity.setText("配置/授权已变更，须重新查询。")
+        self.boot_version.setText("Boot 软件版本：未查询；构建短标识：未查询")
+        self.app_version.setText("APP 软件版本：未查询；构建短标识：未查询")
         self.refresh()
 
     def config_changed(self) -> None:
@@ -256,6 +280,7 @@ class BootWindow(QMainWindow):
     def files_changed(self) -> None:
         self.driver_result.setText("未检查；独立 Driver 资格待实施")
         self.app_result.setText("未检查")
+        self.manifest_result.setText("未检查；不授予真实升级许可")
         self.bar.setValue(0)
         self.revoke()
 
@@ -263,7 +288,7 @@ class BootWindow(QMainWindow):
         idle = self.worker is None
         p = self.profile
         self.ids.setText(f"TX 0x{p.tx_id:03X} / RX 0x{p.rx_id:03X} / {p.bitrate // 1000} kbps")
-        for widget in (self.product, self.mode, self.driver_pick, self.app_pick):
+        for widget in (self.product, self.mode, self.driver_pick, self.app_pick, self.manifest_pick, self.manifest_clear):
             widget.setEnabled(idle)
         self.channel.setEnabled(idle and self.real and p.real_query_allowed)
         self.confirmed.setEnabled(idle and self.real and p.real_query_allowed)
@@ -290,6 +315,11 @@ class BootWindow(QMainWindow):
         if path:
             field.setText(path)
 
+    def pick_manifest(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "选择 BL01 APP 发布清单", "", "JSON (*.json)")
+        if path:
+            self.manifest.setText(path)
+
     def start(self, programming: bool) -> None:
         if self.worker is not None or (programming and (self.real or not self.write.isEnabled())):
             return
@@ -299,28 +329,49 @@ class BootWindow(QMainWindow):
         self.bar.setValue(0)
         if programming:
             try:
-                driver, image = preflight(self.driver.text(), self.app_path.text())
+                driver, image = preflight(self.driver.text(), self.app_path.text(), self.manifest.text())
                 self.driver_result.setText(f"格式合格：{driver.size} B，0x{driver.start:X}–0x{driver.end - 1:X}；独立资格待实施")
                 self.app_result.setText(f"APP 预检合格：{len(image.data)} B，CRC32={image.crc:08X}")
+                if self.manifest.text():
+                    self.manifest_result.setText("SREC/BIN 和归一 SHA256/CRC 匹配；完整性非认证，源/输入摘要仅声明")
+                else:
+                    self.manifest_result.setText("未选择；保持原有 APP-only 模拟，不授予真实升级许可")
                 self.bar.setValue(10)
                 self.add_log("双文件预检通过；不装载/执行 Driver，仅开始 APP-only 虚拟下载。")
             except Exception as error:
                 self.driver_result.setText("预检未完成/失败；未执行 Driver")
                 self.app_result.setText("预检未完成/失败")
+                self.manifest_result.setText("预检未完成；不授予真实升级许可")
                 self.add_log(f"文件预检失败，未发送 CAN：{error}")
                 return
+        if not programming:
+            self.revoke()
+            self.identity.setText("正在查询；上一结果已清除。")
         self.last_real_status = None
         self.worker = Operation(self.profile, self.real, self.confirmed.isChecked(), self.channel.value(),
                                 self.ecu, image, self.trace)
         self.worker.status.connect(self.show_status)
         self.worker.progress.connect(self.show_progress)
-        self.worker.error.connect(self.add_log)
+        self.worker.error.connect(self.show_error)
         self.worker.success.connect(self.show_success)
         self.worker.finished.connect(self.finished)
         self.refresh()
         self.worker.start()
 
-    def show_status(self, status: Status) -> None:
+    @staticmethod
+    def describe_build(role: str, identity: BuildIdentity) -> str:
+        version = "不可用（记录缺失或未提供）"
+        if identity.version is not None:
+            version = ".".join(map(str, identity.version))
+        digest = "不可用"
+        if identity.build_id is not None:
+            digest = identity.build_id.hex().upper()
+        return f"{role} 软件版本：{version}；构建短标识：{digest}"
+
+    def show_status(self, report: IdentityReport) -> None:
+        status = report.status
+        self.boot_version.setText(self.describe_build("Boot", report.boot))
+        self.app_version.setText(self.describe_build("APP", report.app))
         if self.real:
             self.last_real_status = status
         role = "APP" if status.role == 0xA0 else "BOOT"
@@ -331,6 +382,11 @@ class BootWindow(QMainWindow):
             message += f"，许可={status.gate}，APP {valid}，状态={status.state}"
         self.identity.setText(message)
         self.add_log(message)
+
+    def show_error(self, text: str) -> None:
+        if self.worker is not None and self.worker.image is None:
+            self.identity.setText("身份查询未完成；不要使用旧结果。")
+        self.add_log(text)
 
     def show_progress(self, progress: Progress) -> None:
         self.bar.setValue(10 + progress.accepted * 89 // progress.total)

@@ -30,6 +30,8 @@ class SimulatedEcu:
             return [bytes([0x62, 0xf1, 0x89, role, 1, 0, 0])]
         if pdu == b"\x22\xf1\xa0" and not self.running_app:
             return [bytes([0x62, 0xf1, 0xa0, self.gate, self.valid, self.state])]
+        if sid == 0x22:
+            return [b"\x7f\x22\x31"]
         if self.running_app or not self.gate:
             return [bytes([0x7f, sid, 0x22])]
         if pdu == b"\x10\x02" and self.state in (0, 1, 5, 6):

@@ -50,7 +50,22 @@ flowchart TD
 
 下载 Tab 选择两个不同的 SREC，预检后才会启动虚拟通讯。Driver 只检查 Motorola S-record 记录语法、长度/校验和、数据地址宽度和溢出、重叠、可选 S5/S6 计数及终止 S7/S8/S9；**未知 Driver 目标地址、独立资格和执行条件均未验**。APP 还需满足 CVM0146 演示镜像契约：地址区间 [0x10000,0xEF800)，完整向量、MSP=0x2000F000、Thumb Reset_Handler 位于实际提供的 APP 数据，首半字不是填充。终止记录声明的非零入口须处于实际 APP 数据区；MCU 使用向量入口，声明值不用于启动。空洞填 FF，补齐到 8 字节后计算 CRC32 IEEE。后端仍可读取已有 HEX/BIN，GUI 采用双 SREC。
 
-测试 Tab 仅现有只读身份和许可；F189 是 V1 协议版本，不是 APP 软件/Boot 构建版本。扩展会话、EOL、软件版本读取分别待产品定义或 DID 契约，因此明确禁用。
+测试 Tab 保留 F189 角色及协议版本、F1A0 升级许可，新增冻结的只读版本字段：
+
+| DID | 内容 |
+| --- | --- |
+| F1B0 | Boot 软件版本：格式=1、major、minor、patch（4 字节） |
+| F1B1 | APP 软件版本：同上 |
+| F1B2 | Boot 构建输入 SHA256 前 4 字节（8 位十六进制文本） |
+| F1B3 | APP 构建输入 SHA256 前 4 字节（8 位十六进制文本） |
+
+F189 不是软件构建版本。NRC31 表示目标未提供对应字段，界面显示不可用，绝不借用 F189、填充版本或声称真实安装状态。其他 NRC、错误长度/格式、超时均按查询失败处理，不沿用旧结果。构建短标识用于辨认记录，非镜像哈希、签名或认证。APP/Boot 的实际记录产生、读回和发布还需目标独立验收；上位机离线合约测试不等同实板。扩展会话、EOL 等仍禁用。
+
+### 可选 APP 发布清单（BL03）
+
+下载页可选择 BL01 生成的单 APP 清单（ufm-image-artifact-v1）。清单必须属于 CVM0146-evb、cvm0146-single-slot-v1、role=app、target=app，execution_authorized=false。关联文件只能是清单同目录 app.srec 与 app.bin，且选择的 APP 路径必须对应该 app.srec。工具验证原始文件 SHA256、SREC 实际归一载荷与 BIN 各字节相同、长度、归一 SHA256 和 CRC32，S7 声明与 APP Reset 向量一致。文件/清单不合格时不进入模拟下载。
+
+source 与 inputs 的提交、源快照、版本头、HEX/MAP/AXF 摘要只是清单声明；本工具没有读这些构建输入，不声称验证来源或签发者。没有清单时保留原有 APP-only 仿真路径；有无清单均不授予真实写权限。FlashDriver 的资格及实际执行协议独立待实施，不发、不装载、不执行；不接受 Boot 制造产物清单作为 APP。
 
 升级进度只表示本次两文件预检和 **APP-only 仿真**；100% 仅在模拟端最终提交成功。取消/超时不自动重发、续传、切电或远程复位。
 
@@ -62,6 +77,7 @@ flowchart TD
 - srecord_image.py：独立 SREC 格式解析，不执行数据，不进行 Driver 合格判定。
 - firmware_image.py：CVM0146 APP 预检及 CRC32。
 - boot_protocol.py：python-can CAN I/O 适配、可配置 host IDs、can-isotp 与 udsoncan V1 客户端；真实会话的下载方法也拒绝。
+- release_manifest.py：单 APP 清单只读完整性验证，无授权。
 - simulation.py：虚拟 ECU APP-only 模型。
 - main.py：Qt 下载/测试页、有限日志及 worker 生命周期。
 - selftest.py / upgrade_selftest.py：V1 及本页离线回归。
@@ -74,6 +90,7 @@ V1 仅为当前 APP 模拟使用，物理 CAN 标准帧 8 字节零填充，库�
 .\.venv\Scripts\python.exe selftest.py
 $env:QT_QPA_PLATFORM='offscreen'
 .\.venv\Scripts\python.exe upgrade_selftest.py
+.\.venv\Scripts\python.exe release_selftest.py
 .\.venv\Scripts\python.exe main.py --smoke
 ```
 

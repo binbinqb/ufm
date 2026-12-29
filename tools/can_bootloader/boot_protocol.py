@@ -13,12 +13,16 @@ import isotp
 from udsoncan import MemoryLocation, DidCodec, configs
 from udsoncan.client import Client
 from udsoncan.connections import PythonIsoTpV2Connection
-from udsoncan.exceptions import TimeoutException
+from udsoncan.exceptions import TimeoutException, NegativeResponseException
 
 from firmware_image import APP_START, FirmwareImage
 
 REQUEST_ID = 0x7E0
 RESPONSE_ID = 0x7E8
+BOOT_VERSION_DID = 0xF1B0
+APP_VERSION_DID = 0xF1B1
+BOOT_BUILD_DID = 0xF1B2
+APP_BUILD_DID = 0xF1B3
 
 
 class Cancelled(Exception):
@@ -45,6 +49,19 @@ class Status:
     @property
     def can_program(self) -> bool:
         return self.role == 0xB0 and self.version[0] == 1 and self.gate is True and self.state in (0, 1, 5, 6)
+
+
+@dataclass(frozen=True, slots=True)
+class BuildIdentity:
+    version: tuple[int, int, int] | None
+    build_id: bytes | None
+
+
+@dataclass(frozen=True, slots=True)
+class IdentityReport:
+    status: Status
+    boot: BuildIdentity
+    app: BuildIdentity
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +220,43 @@ class BootClient:
             self.failed = True
             raise
 
+    def _read_optional_identity(self, did: int) -> bytes | None:
+        self._check()
+        try:
+            response = self.client.read_data_by_identifier(did)
+        except NegativeResponseException as error:
+            # The target omits unavailable records. Only NRC31 means unavailable;
+            # timeout, malformed response or any other negative response is a failure.
+            if error.response.code == 0x31:
+                return None
+            raise
+        data = response.data
+        self._require(len(data) == 6 and data[:2] == did.to_bytes(2, "big"), "构建身份 DID 应答非法")
+        return data[2:]
+
+    def _read_build_identity(self, version_did: int, build_did: int) -> BuildIdentity:
+        raw = self._read_optional_identity(version_did)
+        version = None
+        if raw is not None:
+            self._require(raw[0] == 1, "软件版本记录格式不支持")
+            version = tuple(raw[1:4])
+        build = self._read_optional_identity(build_did)
+        return BuildIdentity(version, build)
+
+    def query_identity(self) -> IdentityReport:
+        status = self.query()
+        # F189 is protocol compatibility only. Never substitute it for firmware version.
+        if status.version[0] != 1:
+            unavailable = BuildIdentity(None, None)
+            return IdentityReport(status, unavailable, unavailable)
+        try:
+            boot = self._read_build_identity(BOOT_VERSION_DID, BOOT_BUILD_DID)
+            app = self._read_build_identity(APP_VERSION_DID, APP_BUILD_DID)
+            return IdentityReport(status, boot, app)
+        except Exception:
+            self.failed = True
+            raise
+
     def download(self, image: FirmwareImage, progress: Callable[[Progress], None] = lambda _: None) -> None:
         self._check()
         if not self.allow_programming:
@@ -243,7 +297,9 @@ def session(bus: can.BusABC, cancel: Event, timing: Timing = Timing(), *,
     guard.check()
     stack = make_stack(bus, guard, timing, tx_id=tx_id, rx_id=rx_id, trace=trace)
     conn = CheckedConnection(stack, guard, timing)
-    config = dict(configs.default_client_config, data_identifiers={0xF189: DidCodec(">4s"), 0xF1A0: DidCodec(">3s")},
+    config = dict(configs.default_client_config, data_identifiers={0xF189: DidCodec(">4s"), 0xF1A0: DidCodec(">3s"),
+                                   BOOT_VERSION_DID: DidCodec(">4s"), APP_VERSION_DID: DidCodec(">4s"),
+                                   BOOT_BUILD_DID: DidCodec(">4s"), APP_BUILD_DID: DidCodec(">4s")},
                   request_timeout=timing.overall, p2_timeout=timing.first, p2_star_timeout=timing.pending,
                   use_server_timing=False, tolerate_zero_padding=False)
     prior_error = None
