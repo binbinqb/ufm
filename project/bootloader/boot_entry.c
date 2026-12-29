@@ -7,14 +7,21 @@
  * @author binbina <qingbinjia@qq.com>
  */
 #include "boot_target.h"
+#if UFM_EVB_FLASH_BENCH == 1
 #include "boot_timing.h"
 #include "boot_protocol.h"
+#else
+#include "boot_diag.h"
+#include "uds_elapsed.h"
+#endif
 #include "evb_link.h"
 #include "ulp/sys.h"
 #include "ulp/wdg.h"
 
 
 
+#if UFM_EVB_FLASH_BENCH == 1
+static IsoTpType engineering_link;
 static boot_protocol_t protocol;
 static boot_reply_t reply;
 static uint8_t pdu[EVB_RX_PDU_LIMIT];
@@ -53,7 +60,14 @@ static void step_requests(void)
         }
         return;
     }
-    uint16_t length = evb_link_receive(pdu);
+    bool functional = false;
+    uint16_t length = 0U;
+    if (IsoTp_Receive(&engineering_link, &functional, pdu, EVB_RX_PDU_LIMIT, &length) != ISOTP_RET_OK) {
+        return;
+    }
+    if (functional) {
+        return;
+    }
     if (length == 0U) {
         return;
     }
@@ -64,6 +78,8 @@ static void step_requests(void)
     }
     boot_protocol_request(&protocol, pdu, length, &reply);
 }
+
+#endif /* Engineering-only legacy writer. */
 
 int main(void)
 {
@@ -81,17 +97,23 @@ int main(void)
             valid = false; /* Returning means the last vector check refused the jump. */
         }
     }
-    boot_protocol_init(&protocol, &boot_target_flash, media_ready && boot_target_write_enabled(), valid);
+    IsoTp_Params params;
     time_init();
-    if (!wdg_init() || !evb_link_start()) {
+    if (!wdg_init() || !evb_link_open(&params)) {
+        for (;;) { __WFI(); }
+    }
+#if UFM_EVB_FLASH_BENCH == 1
+    boot_protocol_init(&protocol, &boot_target_flash, media_ready && boot_target_write_enabled(), valid);
+    if (IsoTp_Init(&engineering_link, &params) != ISOTP_RET_OK) {
         for (;;) { __WFI(); }
     }
     for (;;) {
-        evb_link_poll();
+        evb_link_poll_rx(&engineering_link);
+        IsoTp_Poll(&engineering_link);
         if (reply.len == 0U) {
             step_requests();
         }
-        if (reply.len != 0U && evb_link_send(reply.bytes, reply.len)) {
+        if (reply.len != 0U && IsoTp_Send(&engineering_link, reply.bytes, reply.len) == ISOTP_RET_OK) {
             if (reply.len == 3U && reply.bytes[0] == 0x7FU && reply.bytes[2] == 0x78U) {
                 last_pending_ms = time_now_ms();
                 completed_steps = 0U;
@@ -100,4 +122,23 @@ int main(void)
         }
         wdg_service();
     }
+#else
+    static UdsType server;
+    if (!boot_diag_init(&server, &params, valid)) {
+        for (;;) { __WFI(); }
+    }
+    uint32_t last = time_now_ms();
+    for (;;) {
+        uint32_t now = time_now_ms();
+        uds_advance_ms(&server, now - last);
+        last = now;
+        if (evb_link_readonly_ready()) {
+            evb_link_poll_rx(&server.isotp);
+            Uds_Run(&server);
+        } else {
+            Uds_Abort(&server);
+        }
+        wdg_service();
+    }
+#endif
 }

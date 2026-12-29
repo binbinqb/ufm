@@ -334,9 +334,9 @@
             <v6Rtti>0</v6Rtti>
             <VariousControls>
               <MiscControls />
-              <Define>STACK_SIZE=0x800,HEAP_SIZE=0x100,HSE_VALUE=16000000,LSE_VALUE=32768,CORE_MHZ=120,MCU_CVM0146FMLQ,START_FROM_FLASH</Define>
+              <Define>STACK_SIZE=0x800,HEAP_SIZE=0x100,HSE_VALUE=16000000,LSE_VALUE=32768,CORE_MHZ=120,MCU_CVM0146FMLQ,START_FROM_FLASH,UDS_MAX_PAYLOAD_SIZE=258,UDS_RSP_LEN_MAX=8</Define>
               <Undefine />
-              <IncludePath>config;.;..\..;..\..\src\include;..\..\src\include\pt-1.4;..\..\src\boards\cvm0146_evb;..\..\src\cpu\cvm0146;..\..\src\cpu\cvm0146\sdk;..\..\src\cpu\cvm0146\sdk\reg;..\..\src\lib\uv5;..\..\src\lib\common;..\..\src\lib\sys;..\..\src\mid\isotp</IncludePath>
+              <IncludePath>config;.;..\..;..\..\src\include;..\..\src\include\pt-1.4;..\..\src\boards\cvm0146_evb;..\..\src\cpu\cvm0146;..\..\src\cpu\cvm0146\sdk;..\..\src\cpu\cvm0146\sdk\reg;..\..\src\lib\uv5;..\..\src\lib\common;..\..\src\lib\sys;..\..\src\mid\isotp;..\..\src\mid\uds\stack;..\..\src\mid\uds\user</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -352,9 +352,9 @@
             <ClangAsOpt>1</ClangAsOpt>
             <VariousControls>
               <MiscControls />
-              <Define>STACK_SIZE=0x800,HEAP_SIZE=0x100,HSE_VALUE=16000000,LSE_VALUE=32768,CORE_MHZ=120,MCU_CVM0146FMLQ,START_FROM_FLASH</Define>
+              <Define>STACK_SIZE=0x800,HEAP_SIZE=0x100,HSE_VALUE=16000000,LSE_VALUE=32768,CORE_MHZ=120,MCU_CVM0146FMLQ,START_FROM_FLASH,UDS_MAX_PAYLOAD_SIZE=258,UDS_RSP_LEN_MAX=8</Define>
               <Undefine />
-              <IncludePath>config;.;..\..;..\..\src\include;..\..\src\include\pt-1.4;..\..\src\boards\cvm0146_evb;..\..\src\cpu\cvm0146;..\..\src\cpu\cvm0146\sdk;..\..\src\cpu\cvm0146\sdk\reg;..\..\src\lib\uv5;..\..\src\lib\common;..\..\src\lib\sys;..\..\src\mid\isotp</IncludePath>
+              <IncludePath>config;.;..\..;..\..\src\include;..\..\src\include\pt-1.4;..\..\src\boards\cvm0146_evb;..\..\src\cpu\cvm0146;..\..\src\cpu\cvm0146\sdk;..\..\src\cpu\cvm0146\sdk\reg;..\..\src\lib\uv5;..\..\src\lib\common;..\..\src\lib\sys;..\..\src\mid\isotp;..\..\src\mid\uds\stack;..\..\src\mid\uds\user</IncludePath>
             </VariousControls>
           </Aads>
           <LDads>
@@ -396,14 +396,19 @@
               <FilePath>boot_image.c</FilePath>
             </File>
             <File>
-              <FileName>boot_protocol.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>boot_protocol.c</FilePath>
-            </File>
-            <File>
               <FileName>evb_link.c</FileName>
               <FileType>1</FileType>
               <FilePath>evb_link.c</FilePath>
+            </File>
+            <File>
+              <FileName>boot_diag.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>boot_diag.c</FilePath>
+            </File>
+            <File>
+              <FileName>evb_diag.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>evb_diag.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -469,6 +474,16 @@
               <FileName>isotp.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\src\mid\isotp\isotp.c</FilePath>
+            </File>
+            <File>
+              <FileName>uds.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\src\mid\uds\stack\uds.c</FilePath>
+            </File>
+            <File>
+              <FileName>uds_service22.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\..\src\mid\uds\user\uds_service22.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -1027,7 +1042,7 @@
               <MiscControls />
               <Define>STACK_SIZE=0x800,HEAP_SIZE=0x100,HSE_VALUE=16000000,LSE_VALUE=32768,CORE_MHZ=120,MCU_CVM0146FMLQ,START_FROM_FLASH,UFM_EVB_FLASH_BENCH=1</Define>
               <Undefine />
-              <IncludePath>config;.;..\..;..\..\src\include;..\..\src\include\pt-1.4;..\..\src\boards\cvm0146_evb;..\..\src\cpu\cvm0146;..\..\src\cpu\cvm0146\sdk;..\..\src\cpu\cvm0146\sdk\reg;..\..\src\lib\uv5;..\..\src\lib\common;..\..\src\lib\sys;..\..\src\mid\isotp</IncludePath>
+              <IncludePath>config;.;..\..;..\..\src\include;..\..\src\include\pt-1.4;..\..\src\boards\cvm0146_evb;..\..\src\cpu\cvm0146;..\..\src\cpu\cvm0146\sdk;..\..\src\cpu\cvm0146\sdk\reg;..\..\src\lib\uv5;..\..\src\lib\common;..\..\src\lib\sys;..\..\src\mid\isotp;..\..\src\mid\uds\stack;..\..\src\mid\uds\user</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -1045,7 +1060,7 @@
               <MiscControls />
               <Define>STACK_SIZE=0x800,HEAP_SIZE=0x100,HSE_VALUE=16000000,LSE_VALUE=32768,CORE_MHZ=120,MCU_CVM0146FMLQ,START_FROM_FLASH,UFM_EVB_FLASH_BENCH=1</Define>
               <Undefine />
-              <IncludePath>config;.;..\..;..\..\src\include;..\..\src\include\pt-1.4;..\..\src\boards\cvm0146_evb;..\..\src\cpu\cvm0146;..\..\src\cpu\cvm0146\sdk;..\..\src\cpu\cvm0146\sdk\reg;..\..\src\lib\uv5;..\..\src\lib\common;..\..\src\lib\sys;..\..\src\mid\isotp</IncludePath>
+              <IncludePath>config;.;..\..;..\..\src\include;..\..\src\include\pt-1.4;..\..\src\boards\cvm0146_evb;..\..\src\cpu\cvm0146;..\..\src\cpu\cvm0146\sdk;..\..\src\cpu\cvm0146\sdk\reg;..\..\src\lib\uv5;..\..\src\lib\common;..\..\src\lib\sys;..\..\src\mid\isotp;..\..\src\mid\uds\stack;..\..\src\mid\uds\user</IncludePath>
             </VariousControls>
           </Aads>
           <LDads>
@@ -1087,14 +1102,14 @@
               <FilePath>boot_image.c</FilePath>
             </File>
             <File>
-              <FileName>boot_protocol.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>boot_protocol.c</FilePath>
-            </File>
-            <File>
               <FileName>evb_link.c</FileName>
               <FileType>1</FileType>
               <FilePath>evb_link.c</FilePath>
+            </File>
+            <File>
+              <FileName>boot_protocol.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>boot_protocol.c</FilePath>
             </File>
           </Files>
         </Group>

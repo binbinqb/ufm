@@ -105,10 +105,18 @@ def verify(fromelf, outdir):
         require(re.search(r"\.uvprojx|Execution Region VECTOR_ROM", map_text), "missing vectors")
         if name == "app":
             (outdir/"app.bin").write_bytes(image)
-        if name == "bootloader":
-            for sym in ("FlashDrv_ProgramPhrase", "FlashDrv_EraseSector", "ram_command"):
-                require(not re.search(r"^\s+"+sym+r"\s+0x\w+\s+Thumb Code", map_text, re.M), "write path in safe target")
+        if name != "boot_bench":
+            for sym in ("FlashDrv_ProgramPhrase", "FlashDrv_EraseSector", "ram_command",
+                        "boot_protocol_request", "boot_protocol_poll",
+                        "UdsService34_RequestDownload", "UdsService36_TransferData"):
+                require(not re.search(r"^\s+"+sym+r"\s+0x\w+\s+Thumb Code", map_text, re.M),
+                        f"unexpected programming path in read-only {name}: {sym}")
+            for sym in ("Uds_Run", "Uds_Init", "UdsService22_ReadDataByIdentifier"):
+                require(re.search(r"^\s+"+sym+r"\s+0x\w+\s+Thumb Code", map_text, re.M),
+                        f"shared UDS path missing from {name}: {sym}")
         if name == "boot_bench":
+            require(not re.search(r"^\s+Uds_Run\s+0x\w+\s+Thumb Code", map_text, re.M),
+                    "engineering image must not contain a second dispatcher")
             dis = subprocess.check_output([str(fromelf), "--text", "-c", str(prefix.with_suffix(".axf"))])
             print(check_ram(map_text, dis.decode(errors="replace")))
         print(f"{name}: {count} addressed bytes, packed={len(image)}, PC={pc:#x}, sha256={hashlib.sha256(image).hexdigest()}")

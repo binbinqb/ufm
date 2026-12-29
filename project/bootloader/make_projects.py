@@ -15,7 +15,7 @@ def relative(path, directory):
     return os.path.relpath(path, directory).replace("/", "\\")
 
 
-def sources(app):
+def sources(app, bench):
     # Mcu_Init binds every public SDK handle. List SDK driver units through the
     # existing EVB manifest; armlink removes all unreferenced functions.
     evb = ET.parse(ROOT / "project/turn_lamp/turn_lamp.uvprojx")
@@ -33,10 +33,16 @@ def sources(app):
         "src/drivers/led.c", "src/mid/isotp/isotp.c"
     ]
     if app:
-        product = [ROOT / "project/app/app_entry.c", BOOT / "evb_link.c"]
+        product = [ROOT / "project/app/app_entry.c", ROOT / "project/app/app_diag.c",
+                   BOOT / "evb_link.c", BOOT / "evb_diag.c"]
     else:
-        product = [BOOT / f for f in ("boot_entry.c", "boot_target.c", "boot_image.c",
-                                       "boot_protocol.c", "evb_link.c")]
+        product = [BOOT / f for f in ("boot_entry.c", "boot_target.c", "boot_image.c", "evb_link.c")]
+        if bench:
+            product.append(BOOT / "boot_protocol.c")
+        else:
+            product.extend([BOOT / "boot_diag.c", BOOT / "evb_diag.c"])
+    if not bench:
+        drivers += ["src/mid/uds/stack/uds.c", "src/mid/uds/user/uds_service22.c"]
     return {"Product": product, "UFM": [ROOT / s for s in drivers], "CVM0146 SDK and startup": cpu}
 
 
@@ -65,9 +71,14 @@ def target(base, directory, name, output, bench=False, app=False):
     defines = "STACK_SIZE=0x800,HEAP_SIZE=0x100,HSE_VALUE=16000000,LSE_VALUE=32768,CORE_MHZ=120,MCU_CVM0146FMLQ,START_FROM_FLASH"
     if bench:
         defines += ",UFM_EVB_FLASH_BENCH=1"
+    else:
+        # Match the original EVB receive/reply capacity in every UDS translation
+        # unit. Production products outside these projects keep their defaults.
+        defines += ",UDS_MAX_PAYLOAD_SIZE=258,UDS_RSP_LEN_MAX=8"
     includes = [BOOT / "config", BOOT, ROOT, ROOT / "src/include", ROOT / "src/include/pt-1.4",
                 ROOT / "src/boards/cvm0146_evb", CPU, SDK, SDK / "reg", ROOT / "src/lib/uv5",
-                ROOT / "src/lib/common", ROOT / "src/lib/sys", ROOT / "src/mid/isotp"]
+                ROOT / "src/lib/common", ROOT / "src/lib/sys", ROOT / "src/mid/isotp",
+                ROOT / "src/mid/uds/stack", ROOT / "src/mid/uds/user"]
     for compiler in ("Cads", "Aads"):
         set_(compiler + "/VariousControls/Define", defines)
         set_(compiler + "/VariousControls/IncludePath", ";".join(relative(p, directory) for p in includes))
@@ -76,7 +87,7 @@ def target(base, directory, name, output, bench=False, app=False):
             n.text = "0" if n.tag.startswith("RunUserProg") else None
     groups = t.find("Groups")
     groups.clear()
-    for group_name, files in sources(app).items():
+    for group_name, files in sources(app, bench).items():
         group = ET.SubElement(groups, "Group")
         ET.SubElement(group, "GroupName").text = group_name
         elements = ET.SubElement(group, "Files")

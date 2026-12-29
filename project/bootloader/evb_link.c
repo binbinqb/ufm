@@ -1,7 +1,8 @@
 /**
  * @file evb_link.c
  * @brief Bind one foreground ISO-TP endpoint to the independent CVM0146 EVB.
- * @details CAN0 polling -> physical frame filter -> ISO-TP -> caller's PDU.
+ * @details CAN0 polling -> physical frame filter -> caller-owned ISO-TP.
+ *          The UDS core owns Poll/Receive for normal read-only diagnostics.
  *          No CanIf ISR competes for these mailboxes. No application bus or loads.
  * @author binbina <qingbinjia@qq.com>
  */
@@ -15,7 +16,6 @@
 #define DIAG_REQUEST  (0x7E0U) /**< Physical tester to target. */
 #define DIAG_RESPONSE (0x7E8U) /**< Physical target to tester. */
 
-static IsoTpType link;
 static uint8_t rx[EVB_RX_PDU_LIMIT];
 static uint8_t tx[8];
 static uint32_t previous_tick;
@@ -38,7 +38,14 @@ static int8_t send_frame(uint32_t id, const uint8_t *data, uint8_t size)
     frame.id = id;
     frame.dlc = size;
     memcpy(frame.data, data, size);
-    if (can0.ioctl(CAN_IOCTL_TX0, &frame) != CAN_SEND_OK) {
+    const int result = can0.ioctl(CAN_IOCTL_TX0, &frame);
+#if UFM_EVB_FLASH_BENCH != 1
+    /* Only a known unaccepted busy mailbox permits retrying a read-only reply. */
+    if (result == CAN_SEND_BUSY) {
+        return ISOTP_RET_INPROGRESS;
+    }
+#endif
+    if (result != CAN_SEND_OK) {
         return ISOTP_RET_ERROR;
     }
     return ISOTP_RET_OK;
@@ -57,8 +64,11 @@ bool evb_media_ready(void)
     return FtfcReg_GetFstatCcif(cvm_mcu.flashDrv.reg) != 0U;
 }
 
-bool evb_link_start(void)
+bool evb_link_open(IsoTp_Params *params)
 {
+    if (params == NULL) {
+        return false;
+    }
     const can_filter_t filter = { DIAG_REQUEST, CAN_MSK_IDE | CAN_MSK_RTR | 0x7FFU };
     const IsoTp_Params cfg = {
         .framePadding = true, .blockSize = 1U, .recvPhysId = DIAG_REQUEST,
@@ -72,10 +82,35 @@ bool evb_link_start(void)
         return false;
     }
     previous_tick = time_now_ms();
-    return IsoTp_Init(&link, &cfg) == ISOTP_RET_OK;
+    *params = cfg;
+    return true;
 }
 
-void evb_link_poll(void)
+bool evb_link_readonly_ready(void)
+{
+    static uint32_t last_generation;
+    static bool was_offline;
+    can_status_t status;
+    bool discontinuous = false;
+    if (can0.status(&status) != 0) {
+        was_offline = true;
+        return false;
+    }
+    if (status.state == CAN_NODE_BUS_OFF) {
+        was_offline = true;
+        return false;
+    }
+    if (status.bus_off_generation != last_generation || was_offline) {
+        discontinuous = true;
+        last_generation = status.bus_off_generation;
+        /* A complete frame or pending response from the old epoch is stale.
+         * Do not imply cancellation of a frame already submitted to TX0. */
+        was_offline = can0.ioctl(CAN_IOCTL_FLUSH_RX0) != 0;
+    }
+    return !discontinuous;
+}
+
+void evb_link_poll_rx(IsoTpType *link)
 {
     can_msg_t frame;
     for (unsigned i = 0; i < 8U; ++i) {
@@ -85,25 +120,6 @@ void evb_link_poll(void)
         if (frame.id != DIAG_REQUEST || frame.ide != 0U || frame.rtr != 0U) {
             continue;
         }
-        IsoTp_HandleIncomingCanMsg(&link, frame.id, frame.data, frame.dlc);
+        IsoTp_HandleIncomingCanMsg(link, frame.id, frame.data, frame.dlc);
     }
-    IsoTp_Poll(&link);
-}
-
-uint16_t evb_link_receive(uint8_t out[EVB_RX_PDU_LIMIT])
-{
-    bool functional = false;
-    uint16_t length = 0U;
-    if (IsoTp_Receive(&link, &functional, out, EVB_RX_PDU_LIMIT, &length) != ISOTP_RET_OK) {
-        return 0U;
-    }
-    if (functional) {
-        return 0U;
-    }
-    return length;
-}
-
-bool evb_link_send(const uint8_t *data, uint8_t size)
-{
-    return IsoTp_Send(&link, data, size) == ISOTP_RET_OK;
 }

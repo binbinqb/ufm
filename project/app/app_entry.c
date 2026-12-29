@@ -9,53 +9,34 @@
 #include "evb_link.h"
 #include "ulp/sys.h"
 #include "ulp/wdg.h"
-#include <string.h>
+#include "app_diag.h"
+#include "uds_elapsed.h"
 
 /** @brief Deliberately inherit the clock/FPU configuration from this Boot image. */
 void SystemInit(void) { }
 
-static uint8_t app_reply(const uint8_t *pdu, uint16_t count, uint8_t out[8])
-{
-    const uint8_t version[] = {0x62, 0xF1, 0x89, 0xA0, 1, 0, 0};
-    if (count == 3U && pdu[0] == 0x22U && pdu[1] == 0xF1U && pdu[2] == 0x89U) {
-        memcpy(out, version, sizeof(version));
-        return sizeof(version);
-    }
-    out[0] = 0x7FU;
-    out[1] = pdu[0];
-    out[2] = 0x11U;
-    if (pdu[0] == 0x22U) {
-        out[2] = 0x31U;
-        if (count != 3U) {
-            out[2] = 0x13U;
-        }
-    }
-    return 3U;
-}
-
 int main(void)
 {
-    static uint8_t pdu[EVB_RX_PDU_LIMIT];
-    uint8_t reply[8];
-    uint8_t pending = 0U;
+    static UdsType server;
+    IsoTp_Params params;
     Mcu_Init(&cvm_mcu);
     if (!evb_media_ready()) {
         for (;;) { __WFI(); }
     }
     time_init();
-    if (!wdg_init() || !evb_link_start()) {
+    if (!wdg_init() || !evb_link_open(&params) || !app_diag_init(&server, &params)) {
         for (;;) { __WFI(); }
     }
+    uint32_t last = time_now_ms();
     for (;;) {
-        evb_link_poll();
-        if (pending == 0U) {
-            uint16_t length = evb_link_receive(pdu);
-            if (length != 0U) {
-                pending = app_reply(pdu, length, reply);
-            }
-        }
-        if (pending != 0U && evb_link_send(reply, pending)) {
-            pending = 0U;
+        uint32_t now = time_now_ms();
+        uds_advance_ms(&server, now - last);
+        last = now;
+        if (evb_link_readonly_ready()) {
+            evb_link_poll_rx(&server.isotp);
+            Uds_Run(&server);
+        } else {
+            Uds_Abort(&server);
         }
         wdg_service();
     }
