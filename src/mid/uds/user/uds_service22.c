@@ -17,6 +17,11 @@
 /*******************************************************************************
  * the includes
  ******************************************************************************/
+/**
+ * @file uds_service22.c
+ * @brief Read configured identifiers within the actual transmit capacity.
+ * @author binbina <qingbinjia@qq.com> (UFM adaptation)
+ */
 #include <string.h>
 #include "uds_service22.h"
 
@@ -46,6 +51,7 @@ void UdsService22_ReadDataByIdentifier(UdsType *obj, const uint8_t msgBuf[], uin
     uint16_t didNum = 0;
     uint16_t didValue = 0;
     uint16_t rspLen = 0;
+    uint16_t rspLimit = Uds_ResponseCapacity(obj);
     uint16_t msgPos = 0, didIdx = 0;
     bool findDid = false;
     uint8_t rspBuffer[UDS_RSP_LEN_MAX] = {0};
@@ -62,6 +68,13 @@ void UdsService22_ReadDataByIdentifier(UdsType *obj, const uint8_t msgBuf[], uin
         return;
     }
 
+    if (rspLimit > sizeof(rspBuffer)) {
+        rspLimit = sizeof(rspBuffer);
+    }
+    if (obj->didNum != 0U && obj->didTable == NULL) {
+        Uds_NegativeResponse(obj, 0x22, NRC_GENERAL_REJECT);
+        return;
+    }
     didNum = msgLen / sizeof(uint16_t);
     if(0 == didNum)
     {
@@ -86,18 +99,22 @@ void UdsService22_ReadDataByIdentifier(UdsType *obj, const uint8_t msgBuf[], uin
                     Uds_NegativeResponse(obj, 0x22, NRC_SECURITY_ACCESS_DENIED);
                     return;
                 }
-                else if((rspLen + 2 + obj->didTable[didIdx].length) > UDS_RSP_LEN_MAX)
+                else if(((uint32_t)rspLen + 2U + obj->didTable[didIdx].length) > rspLimit)
                 {
                     Uds_NegativeResponse(obj, 0x22, NRC_RESPONSE_TOO_LONG);
                     return;
                 }
 
-                if((UDS_DID_TYPE_NVM_WO == obj->didTable[didIdx].type) || (obj->session < obj->didTable[didIdx].sessionLevel))
+                if(((obj->didTable[didIdx].type & UDS_VAR_TYPE_MAY_READ) == 0U) || (obj->session < obj->didTable[didIdx].sessionLevel))
                 {
                     Uds_NegativeResponse(obj, 0x22, NRC_CONDITIONS_NOT_CORRECT);
                     return;
                 }
                     
+                if (obj->didTable[didIdx].pBytes == NULL) {
+                    Uds_NegativeResponse(obj, 0x22, NRC_GENERAL_REJECT);
+                    return;
+                }
                 findDid = true;
                 rspBuffer[rspLen++] = msgBuf[msgPos];
                 rspBuffer[rspLen++] = msgBuf[msgPos + 1];

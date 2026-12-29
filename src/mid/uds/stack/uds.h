@@ -14,6 +14,11 @@
  * OR CONSEQUENTIAL DAMAGES, FOR ANY REASON WHATSOEVER.
  */
 
+/**
+ * @file uds.h
+ * @brief UFM UDS server contract and per-target buffer capacities.
+ * @author binbina <qingbinjia@qq.com> (UFM adaptation)
+ */
 #ifndef _UDS_H_
 #define _UDS_H_
 
@@ -64,7 +69,13 @@ extern "C" {
 #define NEGATIVE_RSP                                (0x7F)
 #define UDS_GET_POSITIVE_RSP(sid)                   (POSITIVE_RSP + sid)
 
+/* Override only for a separately built target, consistently across every TU. */
+#ifndef UDS_MAX_PAYLOAD_SIZE
 #define UDS_MAX_PAYLOAD_SIZE                        (4096)
+#endif
+#if UDS_MAX_PAYLOAD_SIZE < 1 || UDS_MAX_PAYLOAD_SIZE > 4096
+#error "UDS_MAX_PAYLOAD_SIZE must be in 1..4096"
+#endif
 
 #define UDS_SA_NONE                                 (0)
 #define UDS_SA_LEVEL_1                              (0x01)
@@ -85,12 +96,18 @@ extern "C" {
 
 #define BYTES_OF(x)                                 (sizeof(x) / sizeof(uint8_t))
 
+#ifndef UDS_RSP_LEN_MAX
 #define UDS_RSP_LEN_MAX                             (512)
+#endif
+#if UDS_RSP_LEN_MAX < 3 || UDS_RSP_LEN_MAX > 512
+#error "UDS_RSP_LEN_MAX must be in 3..512"
+#endif
 
 /* DID type */
 #define UDS_VAR_TYPE_NONVOL_STORAGE                 (1 << 0) /* set if non-volatile data */
 #define UDS_VAR_TYPE_MAY_READ                       (1 << 1) /* set if readable */
 #define UDS_VAR_TYPE_MAY_WRITE                      (1 << 2) /* set if writable */
+#define UDS_DID_TYPE_RAM_RO                          (UDS_VAR_TYPE_MAY_READ)
 #define UDS_DID_TYPE_RAM_RW                         (UDS_VAR_TYPE_MAY_READ | UDS_VAR_TYPE_MAY_WRITE)
 #define UDS_DID_TYPE_NVM_RW                         (UDS_VAR_TYPE_NONVOL_STORAGE | UDS_VAR_TYPE_MAY_READ | UDS_VAR_TYPE_MAY_WRITE)
 #define UDS_DID_TYPE_NVM_WO                         (UDS_VAR_TYPE_NONVOL_STORAGE | UDS_VAR_TYPE_MAY_WRITE)
@@ -148,6 +165,9 @@ typedef struct _Uds_ParamsType_
     uint16_t     p2Server_ms;
     uint16_t     p2xServer_10ms;
     uint16_t     s3Server_ms;
+    uint8_t      unsupportedSidNrc; /**< 0 or 0x11; 0x22 for a read-only maintenance role. */
+    uint8_t     *pendingResponse; /**< Optional distinct storage for single-frame read-only replies. */
+    uint16_t     pendingResponseCapacity; /**< 3..8 bytes; zero disables retention. */
 } Uds_ParamsType;
 
 /*! \brief The UDS prototype definition
@@ -178,6 +198,13 @@ struct _UdsType_
     StimerType p2ServerTimer;
     StimerType p2xServerTimer;
     StimerType s3ServerTimer;
+    uint8_t   unsupportedSidNrc;
+    int8_t    lastResponseResult; /**< Submission result, not physical TX confirmation. */
+    uint8_t  *pendingResponse;
+    uint16_t  pendingResponseCapacity;
+    uint16_t  pendingResponseLength;
+    int64_t   pendingSince_ms;
+    int64_t   pendingLastTry_ms;
 };
 
 /*******************************************************************************
@@ -194,48 +221,33 @@ struct _UdsType_
  * @param[in]  pParams Server and transport configuration.
  * @return ISOTP_RET_OK or transport initialization failure.
  * @note A failed initialization disables Uds_Run until a successful retry.
+ * Any configured pending storage must be distinct from transport RX/TX,
+ * UDS payload and application storage. All calls have one foreground owner.
+ * Build the entire target with the same UDS capacity macros.
  */
 extern int8_t Uds_Init(UdsType *obj, const Uds_ParamsType *pParams);
 
-/*! \brief The main service of UDS object.
- * \note Suggest run every 1ms
+/**
+ * @brief Run the server in a single foreground context.
+ * @param[in,out] obj Initialized server; not reentrant.
+ * @note Transport polling, dispatch and optional read-only reply retry are serialized.
  */
 extern void Uds_Run(UdsType *obj);
 
-/*! \brief This function gives a positive response
+/** @brief Discard retained replies and abort transport after link loss. */
+extern void Uds_Abort(UdsType *obj);
+
+/** @brief Largest response the configured transport and optional retention can hold. */
+extern uint16_t Uds_ResponseCapacity(const UdsType *obj);
+
+/**
+ * @brief Submit a positive response or honor the current suppression flag.
+ * @return ISO-TP submission result; OK does not prove physical CAN transmission.
  */
-static inline void Uds_PositiveResponse(UdsType *obj, const uint8_t data[], uint16_t len)
-{
-    Stimer_Start(&obj->s3ServerTimer, obj->s3Server_ms);
-    if(obj->suppressPosRsp == true)
-    {
-        return;
-    }
-    IsoTp_Send(&obj->isotp, data, len);
-    return;
-}
+extern int8_t Uds_PositiveResponse(UdsType *obj, const uint8_t data[], uint16_t len);
 
-/*! \brief This function gives a nagative response
- */
-static inline void Uds_NegativeResponse(UdsType *obj, uint8_t sid, uint8_t rsp_nrc)
-{
-    uint8_t temp_buf[8] = {0};
-
-    if(rsp_nrc != NRC_SERVICE_BUSY)
-    {
-        Stimer_Start(&obj->s3ServerTimer, obj->s3Server_ms);
-    }
-
-    if(obj->isFuncAddr && (rsp_nrc == NRC_SERVICE_NOT_SUPPORTED || rsp_nrc == NRC_SUBFUNCTION_NOT_SUPPORTED || rsp_nrc == NRC_REQUEST_OUT_OF_RANGE || rsp_nrc == NRC_SUBFUNC_NOT_SUPPORTED_IN_ACTIVE_SESSION || rsp_nrc == NRC_SERVICE_NOT_SUPPORTED_IN_ACTIVE_SESSION))
-    {
-        return;
-    }
-
-    temp_buf[0] = NEGATIVE_RSP;
-    temp_buf[1] = sid;
-    temp_buf[2] = rsp_nrc;
-    IsoTp_Send(&obj->isotp, temp_buf, 3);
-}
+/** @brief Submit a negative response, respecting functional address suppression. */
+extern int8_t Uds_NegativeResponse(UdsType *obj, uint8_t sid, uint8_t rsp_nrc);
 
 /*! \brief This function provide the time base for the UDS process
  */
