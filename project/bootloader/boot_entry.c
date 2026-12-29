@@ -12,6 +12,7 @@
 #include "boot_protocol.h"
 #else
 #include "boot_diag.h"
+#include "boot_version_target.h"
 #include "uds_elapsed.h"
 #endif
 #include "evb_link.h"
@@ -124,7 +125,8 @@ int main(void)
     }
 #else
     static UdsType server;
-    if (!boot_diag_init(&server, &params, valid)) {
+    /* The maintenance path does not read an unqualified APP version record. */
+    if (!boot_diag_init(&server, &params, valid, ufm_version_record, NULL)) {
         for (;;) { __WFI(); }
     }
     uint32_t last = time_now_ms();

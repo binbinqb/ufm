@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 
 from check_targets import APP_BASE, META_BASE, require, verify_target
+from version_artifact import verify_record
 
 SCHEMA = "ufm-image-artifact-v1"
 PLATFORM = "CVM0146-evb"
@@ -168,7 +169,7 @@ def prove_axf(prefix, fromelf):
         require(m and a and int(m[1],16) == int(a[1],16), "MAP/AXF symbol mismatch: " + name)
 
 
-def package(prefix, out, target, source, fromelf):
+def package(prefix, out, target, source, fromelf, expected_version=None):
     """Generate one deterministic candidate; publish manifest only after checks pass."""
     roles = {v[0]: k for k, v in ROLES.items()}
     require(target in roles, "only APP and read-only Boot produce build images here")
@@ -182,6 +183,8 @@ def package(prefix, out, target, source, fromelf):
     inputs = {ext: file_digest(prefix.with_suffix("." + ext)) for ext in ("hex", "map", "axf")}
     image, _, pc = verify_target(target, prefix)
     prove_axf(prefix, fromelf)
+    if expected_version is not None:
+        verify_record(prefix, target, expected_version)
     srec = encode_srec(image, base, pc, role)
     require(decode_srec(srec, base, ROLES[role][2], role) == image, "SREC round-trip mismatch")
     doc = {

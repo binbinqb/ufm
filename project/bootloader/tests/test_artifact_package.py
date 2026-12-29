@@ -139,6 +139,12 @@ class Artifacts(unittest.TestCase):
                 package(self.prefix, self.out, "app", SOURCE, Path("mock-fromelf"))
             self.assertFalse((self.out / "manifest.json").exists())
 
+    def test_version_proof_required_if_expected(self):
+        with self.assertRaisesRegex(ValueError, "bad linked version header"):
+            package(self.prefix, self.out, "app", SOURCE, Path("mock-fromelf"),
+                    expected_version=bytes(48))
+        self.assertFalse((self.out / "manifest.json").exists())
+
     def test_reject_programming_path(self):
         fixture(self.root, bad_symbol=True)
         with self.assertRaises(ValueError):

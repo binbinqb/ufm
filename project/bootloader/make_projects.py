@@ -34,14 +34,16 @@ def sources(app, bench):
     ]
     if app:
         product = [ROOT / "project/app/app_entry.c", ROOT / "project/app/app_diag.c",
-                   BOOT / "evb_link.c", BOOT / "evb_diag.c"]
+                   ROOT / "project/app/boot_version_target.c", BOOT / "evb_link.c", BOOT / "evb_diag.c"]
     else:
         product = [BOOT / f for f in ("boot_entry.c", "boot_target.c", "boot_image.c", "evb_link.c")]
         if bench:
             product.append(BOOT / "boot_protocol.c")
         else:
             product.extend([BOOT / "boot_diag.c", BOOT / "evb_diag.c"])
+    product.append(BOOT / "build_version_record.c")
     if not bench:
+        product.append(BOOT / "boot_version.c")
         drivers += ["src/mid/uds/stack/uds.c", "src/mid/uds/user/uds_service22.c"]
     return {"Product": product, "UFM": [ROOT / s for s in drivers], "CVM0146 SDK and startup": cpu}
 
@@ -59,7 +61,8 @@ def target(base, directory, name, output, bench=False, app=False):
     set_("Cads/Optim", "6")  # MDK AC6 Optimize for minimum size (-Oz).
     set_("ScatterFile", relative(BOOT / "evb_slot.sct", directory))
     set_("LDads/useFile", "0")
-    set_("LDads/Misc", "--strict" + (" --predefine=-DUFM_APP_SLOT" if app else "") +
+    set_("LDads/Misc", "--strict --keep=build_version_record.o(.ufm_version)" +
+         (" --predefine=-DUFM_APP_SLOT" if app else "") +
          (" --predefine=-DUFM_EVB_FLASH_BENCH=1" if bench else ""))
     start, size = ("0x10000", "0xDF800") if app else ("0x0", "0x10000")
     set_("LDads/TextAddressRange", start)
@@ -75,7 +78,7 @@ def target(base, directory, name, output, bench=False, app=False):
         # Match the original EVB receive/reply capacity in every UDS translation
         # unit. Production products outside these projects keep their defaults.
         defines += ",UDS_MAX_PAYLOAD_SIZE=258,UDS_RSP_LEN_MAX=8"
-    includes = [BOOT / "config", BOOT, ROOT, ROOT / "src/include", ROOT / "src/include/pt-1.4",
+    includes = [directory / "obj" / output, BOOT / "config", BOOT, ROOT, ROOT / "src/include", ROOT / "src/include/pt-1.4",
                 ROOT / "src/boards/cvm0146_evb", CPU, SDK, SDK / "reg", ROOT / "src/lib/uv5",
                 ROOT / "src/lib/common", ROOT / "src/lib/sys", ROOT / "src/mid/isotp",
                 ROOT / "src/mid/uds/stack", ROOT / "src/mid/uds/user"]
@@ -87,7 +90,7 @@ def target(base, directory, name, output, bench=False, app=False):
             n.text = "0" if n.tag.startswith("RunUserProg") else None
     hook = relative(BOOT / "build_hooks.py", directory)
     set_("BeforeMake/RunUserProg1", "1")
-    set_("BeforeMake/UserProg1Name", f'py -3 "{hook}" before {output}')
+    set_("BeforeMake/UserProg1Name", f'py -3 "{hook}" before {output} --compiler-include "$J"')
     if not bench:
         set_("AfterMake/RunUserProg1", "1")
         set_("AfterMake/UserProg1Name", f'py -3 "{hook}" after {output} --compiler-include "$J"')

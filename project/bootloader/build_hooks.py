@@ -14,6 +14,7 @@ import time
 
 from artifact_package import file_digest, package
 from check_targets import require
+from version_artifact import generate
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGETS = {"app": "app", "bootloader": "bootloader", "boot_bench": "bootloader"}
@@ -70,7 +71,7 @@ def paths(root, target):
     return directory, directory / target, directory / "artifact"
 
 
-def before(root, target):
+def before(root, target, fromelf=None):
     directory, _, out = paths(root, target)
     directory.mkdir(parents=True, exist_ok=True)
     marker = directory / ".build_attempt.json"
@@ -81,8 +82,12 @@ def before(root, target):
                    cwd=root, check=True)
     identity = source_identity(root)
     identity["version_header_sha256"] = file_digest(root / "version.h")
+    require(fromelf is not None, "missing selected compiler for version generation")
+    record = generate(directory, target, identity, fromelf)
     marker.write_text(json.dumps({"target": target, "started_ns": started,
-                                  "source": identity}), encoding="utf8")
+                                  "source": identity, "version_record": record.hex(),
+                                  "generated_record_sha256": file_digest(directory / "ufm_version_bytes.h")}),
+                      encoding="utf8")
     print(f"UFM BeforeMake {target}: version generated; candidate invalidated")
 
 
@@ -101,7 +106,11 @@ def after(root, target, fromelf):
     stamp = source_identity(root)
     stamp["version_header_sha256"] = file_digest(root / "version.h")
     require(stamp == attempt["source"], "source or build version changed")
-    doc = package(prefix, out, target, stamp, fromelf)
+    require(file_digest(directory / "ufm_version_bytes.h") == attempt["generated_record_sha256"],
+            "generated version bytes changed")
+    record = bytes.fromhex(attempt["version_record"])
+    doc = package(prefix, out, target, stamp, fromelf, expected_version=record)
+    print(f"UFM version record {target}: fixed region verified, build ID {record[12:16].hex().upper()}")
     print(f"UFM AfterMake {target}: verified offline {doc['payload']['byte_length']} bytes")
 
 
@@ -111,12 +120,18 @@ if __name__ == "__main__":
     parser.add_argument("target", choices=tuple(TARGETS))
     parser.add_argument("--compiler-include", type=Path)
     args = parser.parse_args()
+    # Invalidate before checking even the toolchain path. Missing/unusable
+    # compiler information must not leave a previous candidate current.
+    directory, _, out = paths(ROOT, args.target)
+    (out / "manifest.json").unlink(missing_ok=True)
     if args.stage == "before":
-        before(ROOT, args.target)
+        (directory / ".build_attempt.json").unlink(missing_ok=True)
+    require(args.compiler_include is not None, "missing selected compiler include directory")
+    include = args.compiler_include.resolve()
+    fromelf = next((p / "bin" / "fromelf.exe" for p in (include, *include.parents)
+                    if (p / "bin" / "fromelf.exe").is_file()), None)
+    require(fromelf is not None, "selected compiler fromelf.exe not found")
+    if args.stage == "before":
+        before(ROOT, args.target, fromelf)
     else:
-        require(args.compiler_include is not None, "missing selected compiler include directory")
-        include = args.compiler_include.resolve()
-        fromelf = next((p / "bin" / "fromelf.exe" for p in (include, *include.parents)
-                        if (p / "bin" / "fromelf.exe").is_file()), None)
-        require(fromelf is not None, "selected compiler fromelf.exe not found")
         after(ROOT, args.target, fromelf)

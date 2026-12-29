@@ -50,3 +50,36 @@ bool evb_diag_init(UdsType *server, const IsoTp_Params *link,
     server->didNum = count;
     return true;
 }
+
+uint16_t evb_diag_add_version(Uds_DidType *dids, uint16_t count, uint16_t capacity,
+                              const uint8_t *record, uint8_t expected_role,
+                              boot_version_info_t *info)
+{
+    uint16_t software_did;
+    uint16_t build_did;
+    if (dids == NULL || count > capacity || capacity - count < 2) {
+        return count;
+    }
+    if (!boot_version_decode(record, BOOT_VERSION_RECORD_SIZE, expected_role, info)) {
+        return count;
+    }
+    if (expected_role == BOOT_VERSION_ROLE_BOOT) {
+        software_did = BOOT_DID_SW_VERSION;
+        build_did = BOOT_DID_BUILD_ID;
+    } else {
+        software_did = APP_DID_SW_VERSION;
+        build_did = APP_DID_BUILD_ID;
+    }
+
+    dids[count++] = (Uds_DidType){
+        .did = software_did, .type = UDS_DID_TYPE_RAM_RO,
+        .sessionLevel = UDS_SESSION_DEFAULT, .securityLevel = UDS_SA_NONE,
+        .pBytes = info->software, .length = sizeof(info->software)
+    };
+    dids[count++] = (Uds_DidType){
+        .did = build_did, .type = UDS_DID_TYPE_RAM_RO,
+        .sessionLevel = UDS_SESSION_DEFAULT, .securityLevel = UDS_SA_NONE,
+        .pBytes = info->build_id, .length = sizeof(info->build_id)
+    };
+    return count;
+}

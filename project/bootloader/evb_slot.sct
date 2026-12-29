@@ -1,4 +1,5 @@
 #! armclang --target=arm-arm-none-eabi -mcpu=cortex-m4 -xc -E
+#include "boot_version_layout.h"
 /* CVM0146 single-slot EVB. All upper bounds are exclusive; SDK startup
  * consumes these execution region names and rebuilds the SRAM vector table. */
 #ifdef UFM_APP_SLOT
@@ -13,7 +14,10 @@ LR_SLOT VECTOR_BASE LOAD_SIZE {
         startup_M014*.o (RESET, +First)
     }
     VECTOR_RAM 0x1FFF0400 EMPTY 0x400 { }
-    ER_m_text (VECTOR_BASE + 0x400) {
+    VERSION_ROM (VECTOR_BASE + UFM_VERSION_OFFSET) FIXED UFM_VERSION_RESERVED_SIZE {
+        build_version_record.o (.ufm_version, +First)
+    }
+    ER_m_text (VECTOR_BASE + UFM_VERSION_OFFSET + UFM_VERSION_RESERVED_SIZE) FIXED {
         * (InRoot$$Sections)
         .ANY (+RO)
     }

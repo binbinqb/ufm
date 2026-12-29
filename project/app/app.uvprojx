@@ -68,7 +68,7 @@
           <BeforeMake>
             <RunUserProg1>1</RunUserProg1>
             <RunUserProg2>0</RunUserProg2>
-            <UserProg1Name>py -3 "..\bootloader\build_hooks.py" before app</UserProg1Name>
+            <UserProg1Name>py -3 "..\bootloader\build_hooks.py" before app --compiler-include "$J"</UserProg1Name>
             <UserProg2Name />
             <UserProg1Dos16Mode />
             <UserProg2Dos16Mode />
@@ -336,7 +336,7 @@
               <MiscControls />
               <Define>STACK_SIZE=0x800,HEAP_SIZE=0x100,HSE_VALUE=16000000,LSE_VALUE=32768,CORE_MHZ=120,MCU_CVM0146FMLQ,START_FROM_FLASH,UDS_MAX_PAYLOAD_SIZE=258,UDS_RSP_LEN_MAX=8</Define>
               <Undefine />
-              <IncludePath>..\bootloader\config;..\bootloader;..\..;..\..\src\include;..\..\src\include\pt-1.4;..\..\src\boards\cvm0146_evb;..\..\src\cpu\cvm0146;..\..\src\cpu\cvm0146\sdk;..\..\src\cpu\cvm0146\sdk\reg;..\..\src\lib\uv5;..\..\src\lib\common;..\..\src\lib\sys;..\..\src\mid\isotp;..\..\src\mid\uds\stack;..\..\src\mid\uds\user</IncludePath>
+              <IncludePath>obj\app;..\bootloader\config;..\bootloader;..\..;..\..\src\include;..\..\src\include\pt-1.4;..\..\src\boards\cvm0146_evb;..\..\src\cpu\cvm0146;..\..\src\cpu\cvm0146\sdk;..\..\src\cpu\cvm0146\sdk\reg;..\..\src\lib\uv5;..\..\src\lib\common;..\..\src\lib\sys;..\..\src\mid\isotp;..\..\src\mid\uds\stack;..\..\src\mid\uds\user</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -354,7 +354,7 @@
               <MiscControls />
               <Define>STACK_SIZE=0x800,HEAP_SIZE=0x100,HSE_VALUE=16000000,LSE_VALUE=32768,CORE_MHZ=120,MCU_CVM0146FMLQ,START_FROM_FLASH,UDS_MAX_PAYLOAD_SIZE=258,UDS_RSP_LEN_MAX=8</Define>
               <Undefine />
-              <IncludePath>..\bootloader\config;..\bootloader;..\..;..\..\src\include;..\..\src\include\pt-1.4;..\..\src\boards\cvm0146_evb;..\..\src\cpu\cvm0146;..\..\src\cpu\cvm0146\sdk;..\..\src\cpu\cvm0146\sdk\reg;..\..\src\lib\uv5;..\..\src\lib\common;..\..\src\lib\sys;..\..\src\mid\isotp;..\..\src\mid\uds\stack;..\..\src\mid\uds\user</IncludePath>
+              <IncludePath>obj\app;..\bootloader\config;..\bootloader;..\..;..\..\src\include;..\..\src\include\pt-1.4;..\..\src\boards\cvm0146_evb;..\..\src\cpu\cvm0146;..\..\src\cpu\cvm0146\sdk;..\..\src\cpu\cvm0146\sdk\reg;..\..\src\lib\uv5;..\..\src\lib\common;..\..\src\lib\sys;..\..\src\mid\isotp;..\..\src\mid\uds\stack;..\..\src\mid\uds\user</IncludePath>
             </VariousControls>
           </Aads>
           <LDads>
@@ -370,7 +370,7 @@
             <ScatterFile>..\bootloader\evb_slot.sct</ScatterFile>
             <IncludeLibs />
             <IncludeLibsPath />
-            <Misc>--strict --predefine=-DUFM_APP_SLOT</Misc>
+            <Misc>--strict --keep=build_version_record.o(.ufm_version) --predefine=-DUFM_APP_SLOT</Misc>
             <LinkerInputFile />
             <DisabledWarnings />
           </LDads>
@@ -391,6 +391,11 @@
               <FilePath>app_diag.c</FilePath>
             </File>
             <File>
+              <FileName>boot_version_target.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>boot_version_target.c</FilePath>
+            </File>
+            <File>
               <FileName>evb_link.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\bootloader\evb_link.c</FilePath>
@@ -399,6 +404,16 @@
               <FileName>evb_diag.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\bootloader\evb_diag.c</FilePath>
+            </File>
+            <File>
+              <FileName>build_version_record.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\bootloader\build_version_record.c</FilePath>
+            </File>
+            <File>
+              <FileName>boot_version.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\bootloader\boot_version.c</FilePath>
             </File>
           </Files>
         </Group>

@@ -10,6 +10,7 @@
 #include "ulp/sys.h"
 #include "ulp/wdg.h"
 #include "app_diag.h"
+#include "boot_version_target.h"
 #include "uds_elapsed.h"
 
 /** @brief Deliberately inherit the clock/FPU configuration from this Boot image. */
@@ -24,7 +25,11 @@ int main(void)
         for (;;) { __WFI(); }
     }
     time_init();
-    if (!wdg_init() || !evb_link_open(&params) || !app_diag_init(&server, &params)) {
+    if (!wdg_init() || !evb_link_open(&params)) {
+        for (;;) { __WFI(); }
+    }
+    const uint8_t *installed_boot = boot_version_read_installed();
+    if (!app_diag_init(&server, &params, ufm_version_record, installed_boot)) {
         for (;;) { __WFI(); }
     }
     uint32_t last = time_now_ms();
