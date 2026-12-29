@@ -1,3 +1,6 @@
+/** @file evb_load_requests.c
+ *  @brief 合并远程负载请求和本地按键，输出控制请求。
+ */
 #include "evb_load_requests.h"
 #include "app_signals.h"
 #include <stddef.h>
@@ -12,27 +15,20 @@ static bool tester_has_authority(void)
     return authority == APP_TESTER_AUTHORITY_TESTER;
 }
 
-static bool remote_loads_enabled(void)
+static bool remote_loads_enabled(app_actuator_cmd_t *cmd)
 {
-    app_outputs_enabled_t master;
-
-    if (!app_signal_read_outputs_enabled(&master, NULL))
+    if (!app_signal_read_actuator_cmd(cmd, NULL))
         return false;
-    if (master != APP_OUTPUTS_ENABLED_ON)
+    if (cmd->outputs_enabled != APP_OUTPUTS_ENABLED_ON)
         return false;
 
+    /* 授权来自另一条总线，有独立的超时。 */
     return tester_has_authority();
 }
 
-static bool blink_is_on(uint32_t now_ms)
+static bool blink_is_on(uint32_t now_ms, uint32_t period, uint32_t on_ms)
 {
-    uint32_t period, on_ms;
-
-    if (!app_signal_read_blink_period_ms(&period, NULL))
-        return false;
     if (period < 2u)
-        return false;
-    if (!app_signal_read_blink_on_ms(&on_ms, NULL))
         return false;
     if (on_ms >= period)
         return false;
@@ -58,17 +54,15 @@ evb_load_outputs_t load_requests_run(bcm_lamp_t *lamp, uint32_t now_ms, bool s2_
 {
     evb_load_outputs_t outputs = {0};
 
-    if (remote_loads_enabled())
-    {
-        const bool blink = blink_is_on(now_ms);
-        rte_load_request_t request;
+    app_actuator_cmd_t cmd;
 
-        if (app_signal_read_load0_request(&request, NULL))
-            outputs.load0 = request_is_on(request, blink);
-        if (app_signal_read_load1_request(&request, NULL))
-            outputs.load1 = request_is_on(request, blink);
-        if (app_signal_read_load2_request(&request, NULL))
-            outputs.load2 = request_is_on(request, blink);
+    if (remote_loads_enabled(&cmd))
+    {
+        const bool blink = blink_is_on(now_ms, cmd.blink_period_ms, cmd.blink_on_ms);
+
+        outputs.load0 = request_is_on(cmd.load0_request, blink);
+        outputs.load1 = request_is_on(cmd.load1_request, blink);
+        outputs.load2 = request_is_on(cmd.load2_request, blink);
     }
 
     outputs.load0 = bcm_lamp_step(lamp, now_ms, s2_pressed, outputs.load0);

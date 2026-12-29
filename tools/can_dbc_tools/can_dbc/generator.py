@@ -314,6 +314,7 @@ def render(plan):
             "app_signals": app["signals"],
             "enums": app["enums"],
             "aliases": app.get("aliases", []),
+            "rx_groups": app.get("rx_groups", []),
             "bindings_file": plan.app_bindings.get("_file", "app_bindings.json"),
         }
         context.update(overview_context)

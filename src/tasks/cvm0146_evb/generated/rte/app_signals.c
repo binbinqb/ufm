@@ -5,6 +5,29 @@
 rte_store_t rte_store;
 static uint32_t now;
 
+bool app_signal_read_actuator_cmd(app_actuator_cmd_t *out, app_signal_status_t *status)
+{
+    const app_signal_status_t *source = &rte_store.rx_can0_evb_actuator_cmd;
+
+    if (out == NULL)
+        return false;
+
+    if (status != NULL)
+        *status = *source;
+    if (!source->valid)
+        return false;
+
+    /* 发布和读取都在同一前台执行，复制期间不会切换到下一帧。 */
+    out->load0_request = rte_store.load0_request_value;
+    out->load1_request = rte_store.load1_request_value;
+    out->load2_request = rte_store.load2_request_value;
+    out->outputs_enabled = rte_store.outputs_enabled_value;
+    out->cmd_counter = rte_store.cmd_counter_value;
+    out->blink_period_ms = rte_store.blink_period_ms_value;
+    out->blink_on_ms = rte_store.blink_on_ms_value;
+    return true;
+}
+
 void app_signal_init(void)
 {
     now = 0;

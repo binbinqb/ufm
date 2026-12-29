@@ -158,4 +158,16 @@ typedef rte_load_state_t app_load2_state_t;
 #define APP_LOAD2_STATE_ON RTE_LOAD_STATE_ON
 #define APP_LOAD2_STATE_FAULT RTE_LOAD_STATE_FAULT
 #define APP_LOAD2_STATE_INVALID RTE_LOAD_STATE_INVALID
+
+/** @brief 同一接收报文的应用快照，存储由调用者提供。 */
+typedef struct
+{
+    app_load0_request_t load0_request;
+    app_load1_request_t load1_request;
+    app_load2_request_t load2_request;
+    app_outputs_enabled_t outputs_enabled;
+    uint32_t cmd_counter;
+    uint32_t blink_period_ms;
+    uint32_t blink_on_ms;
+} app_actuator_cmd_t;
 #endif

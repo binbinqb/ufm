@@ -24,4 +24,14 @@ typedef {{ e.shared_type }} {{ e.name }};
 #define {{ c.name }} {{ c.target }}
 {% endfor %}
 {% endfor %}
+{% for group in rx_groups %}
+
+/** @brief 同一接收报文的应用快照，存储由调用者提供。 */
+typedef struct
+{
+{% for member in group.members %}
+    {{ member.type }} {{ member.name }};
+{% endfor %}
+} app_{{ group.name }}_t;
+{% endfor %}
 #endif

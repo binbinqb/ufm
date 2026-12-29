@@ -72,9 +72,12 @@ def persist(dest, doc, draft, separate=False):
     for path, new in ((binding, new_binding), (model, new_model)):
         if new and path.exists():
             raise ValueError(f"文件已存在，请更换工程名以避免覆盖 {path}")
+    model_doc = dict(version=1, signals=draft["_model"])
+    if "_groups" in draft:
+        model_doc["groups"] = draft["_groups"]
     previous = {}
     try:
-        for path, data in [(model, dict(version=1, signals=draft["_model"])),
+        for path, data in [(model, model_doc),
                            (binding, mapping), (dest, dict(doc, app_bindings=ref))]:
             previous[path] = path.read_text(encoding="utf-8") if path.exists() else None
             save(path, data)

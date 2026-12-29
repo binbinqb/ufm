@@ -1,5 +1,14 @@
 {
   "version": 1,
+  "groups": {
+    "actuator_cmd": {
+      "direction": "in",
+      "members": [
+        "load0_request", "load1_request", "load2_request",
+        "outputs_enabled", "cmd_counter", "blink_period_ms", "blink_on_ms"
+      ]
+    }
+  },
   "signals": {
     "load0_request": {
       "type": "enum",

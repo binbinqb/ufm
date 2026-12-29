@@ -169,4 +169,12 @@ bool app_signal_read_reset_reason(uint32_t *value, app_signal_status_t *status);
 bool app_signal_write_reset_reason(uint32_t value);
 bool app_signal_read_build_number(uint32_t *value, app_signal_status_t *status);
 bool app_signal_write_build_number(uint32_t value);
+
+/**
+ * @brief 前台顺序读取一组已发布的信号，不可与发布或失效处理并发。
+ * @param[out] out 成功时写入快照。传 NULL 时直接失败，两个输出均不写。
+ * @param[out] status 可选报文状态。数据无效时仍返回最近一次发布信息。
+ * @return 仅在报文有效且已复制时返回 true，失败保持快照不变。
+ */
+bool app_signal_read_actuator_cmd(app_actuator_cmd_t *out, app_signal_status_t *status);
 #endif

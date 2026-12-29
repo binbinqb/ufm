@@ -35,4 +35,6 @@ def load_bindings(path):
         if not isinstance(model, dict) or model.get("version") != 1 or not isinstance(model.get("signals"), dict):
             raise ValueError("model requires version 1 and a signals object")
         doc["_model"] = model["signals"]
+        if "groups" in model:
+            doc["_groups"] = model["groups"]
     return doc

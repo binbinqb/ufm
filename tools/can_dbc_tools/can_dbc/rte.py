@@ -2,6 +2,39 @@
 import re
 
 
+def build_rx_groups(groups, signals):
+    """Resolve groups after binding, so channel and message are both known."""
+    if not isinstance(groups, dict):
+        raise ValueError("groups must be an object")
+    index = {s["name"]: s for s in signals}
+    reserved = set("auto break case char const continue default do double else enum extern float for "
+                   "goto if inline int long register restrict return short signed sizeof static struct "
+                   "switch typedef union unsigned void volatile while bool true false NULL".split())
+    result = []
+    for name, spec in groups.items():
+        if (not re.fullmatch("[a-z][a-z0-9_]*", name) or name in index
+                or name in ("count", "signal_status", "signal_id")):
+            raise ValueError(f"{name}: invalid or conflicting group name")
+        direction = spec.get("direction") if isinstance(spec, dict) else None
+        if direction != "in" or set(spec) != {"direction", "members"}:
+            raise ValueError(f"{name}: invalid RX group")
+        names = spec["members"]
+        if (not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names)
+                or len(set(names)) != len(names)):
+            raise ValueError(f"{name}: expected distinct group members")
+        members = []
+        for field in names:
+            item = index.get(field)
+            if field in reserved or item is None or item["direction"] != direction:
+                raise ValueError(f"{name}: invalid {direction} member {field}")
+            if members and item["desc"]["symbol"] != members[0]["desc"]["symbol"]:
+                raise ValueError(f"{name}: {field} is in a different frame")
+            members.append(item)
+        entry = dict(name=name, members=members, status_member=members[0]["status_member"])
+        result.append(entry)
+    return result
+
+
 def build_model(bindings, entries):
     mapped = {s["name"]: s for s in entries}
     rules = {s["name"]: s for s in bindings["signals"]}
@@ -92,4 +125,5 @@ def build_model(bindings, entries):
         signals.append(item)
     if mapped or not signals:
         raise ValueError(f"Missing application definitions: {list(mapped)}")
-    return dict(signals=signals, enums=enums, aliases=aliases)
+    return dict(signals=signals, enums=enums, aliases=aliases,
+                rx_groups=build_rx_groups(bindings.get("_groups", {}), signals))

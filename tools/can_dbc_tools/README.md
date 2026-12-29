@@ -1,5 +1,11 @@
 # can_dbc_tools
 
+## 接收信号组
+
+在应用模型 JSON 中与 signals 同级配置 groups。可参考 src/tasks/cvm0146_evb/config/cvm0146_evb_signals.json 中的 actuator_cmd。接收组的 direction 为 in，members 按结构体字段顺序列出应用信号名。组名应避开信号名、signal_id、signal_status 和 count。所有成员须来自同一通道的同一接收报文。配置工具保留已有组，当前通过 JSON 编辑组。
+
+运行 python -B tools/can_dbc_tools generate src/tasks/cvm0146_evb/config/cvm0146_evb.json 后，用相同参数将 generate 换为 check 核对产物。APP 包含 app_signals.h，在前台调用 app_signal_read_actuator_cmd(&cmd, NULL)，只在返回 true 时使用 cmd。无组的工程保持原有接口。
+
 [CAN-13 六模块统一配置](../../docs/03-框架设计/通信层/CAN分阶段设计/CAN-13-六模块配置与生成.md)　Body Demo 打开「CAN 硬件配置 → 配置通信栈」，设置停机预算、探针请求用户和 CAN0 NM 参数。保存并生成后由构建开关选择矩阵。
 
 [UFM CAN / RTE 设计与验收](../../src/mid/dbc/DESIGN.md) · [工具实施计划与生成 C 规范](ROADMAP.md)

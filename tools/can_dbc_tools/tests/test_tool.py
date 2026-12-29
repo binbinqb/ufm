@@ -276,6 +276,33 @@ int main(void)
         doc["app_bindings"] = str((CONFIG / doc["app_bindings"]).resolve())
         return doc
 
+    def test_signal_groups_save_as(self):
+        from can_dbc import editor
+        doc = self._board_project()
+        project = plan(doc, self.base)
+        dest = self.base / "copy.json"
+        editor.persist(dest, doc, project.app_bindings, separate=True)
+        copy = plan(load(dest), dest.parent)
+        self.assertEqual(copy.app_bindings["_groups"], project.app_bindings["_groups"])
+        header = render(copy)["rte/app_signals.h"]
+        self.assertIn("app_signal_read_actuator_cmd(", header)
+
+    def test_rx_group_sources_and_names(self):
+        project = plan(self._board_project(), self.base)
+        binding = project.app_bindings
+        groups = binding.pop("_groups")
+        self.assertNotIn("read_actuator_cmd", render(project)["rte/app_signals.h"])
+        spec = groups["actuator_cmd"]
+        invalid = [None, {"cmd": dict(spec, direction="out")},
+                   {"signal_status": spec}, {"load0_request": spec}, {"bad-name": spec}]
+        for fields in ([], ["unknown"], ["load0_state"], ["load0_request"] * 2,
+                       ["load0_request", "tester_authority"], ["cmd_counter", "rgb_request_mode"]):
+            invalid.append({"cmd": dict(spec, members=fields)})
+        for entry in invalid:
+            binding["_groups"] = entry
+            with self.subTest(groups=entry), self.assertRaises(ValueError):
+                render(project)
+
     def test_board_generates_comm_and_app_signals(self):
         doc = self._board_project()
         p = plan(doc, self.base)
@@ -436,6 +463,13 @@ int main(void)
     dbc_bind_enable_tx(DBCCOMM_NODE_0, true);
     dbc_bind_enable_tx(DBCCOMM_NODE_1, true);
     app_signal_init();
+    app_actuator_cmd_t snapshot = {.cmd_counter = 99u};
+    st.generation = 42u;
+    assert(!app_signal_read_actuator_cmd(NULL, &st));
+    assert(st.generation == 42u);
+    assert(!app_signal_read_actuator_cmd(&snapshot, &st));
+    assert(!st.valid && st.generation == 0u && st.updated_ms == 0u);
+    assert(snapshot.cmd_counter == 99u);
     assert(!app_signal_read_load0_request(&req, &st) && req == APP_LOAD0_REQUEST_INVALID);
     evb_load_outputs_t loads;
     app_signal_tick(5);
@@ -457,6 +491,14 @@ int main(void)
     hb.dlc = 1;
     hb.data[0] = 0x10;
     assert(dbc_bind_receive_timed(DBCCOMM_NODE_1, &hb, 0, 10));
+    assert(app_signal_read_actuator_cmd(&snapshot, &st));
+    assert(st.valid && st.generation == 1u && st.updated_ms == 10u);
+    assert(snapshot.load0_request == RTE_LOAD_REQUEST_BLINK);
+    assert(snapshot.load1_request == RTE_LOAD_REQUEST_ON);
+    assert(snapshot.load2_request == RTE_LOAD_REQUEST_INVALID);
+    assert(snapshot.outputs_enabled == APP_OUTPUTS_ENABLED_ON);
+    assert(snapshot.blink_period_ms == 500u && snapshot.blink_on_ms == 250u);
+    assert(snapshot.cmd_counter == 7u);
     app_signal_tick(10);
     loads = load_requests_run(&lamp, 10, false);
     assert(loads.load0);
@@ -558,6 +600,11 @@ int main(void)
     assert(!app_signal_read_cmd_counter(&u32, &st));
     assert(u32 == 7 && st.generation == 1 && st.updated_ms == 10 && !st.valid);
 
+    snapshot.cmd_counter = 99u;
+    assert(!app_signal_read_actuator_cmd(&snapshot, &st));
+    assert(snapshot.cmd_counter == 99u && !st.valid);
+    assert(st.updated_ms == 10u && st.generation == 1u);
+
     /* Local press can operate red even with expired remote input and authority.
      * Green and blue still follow only their existing CAN inputs. */
     loads = load_requests_run(&lamp, 1001, true);
@@ -590,6 +637,16 @@ int main(void)
     dbc_bind_enable_rx(DBCCOMM_NODE_0, true);
     assert(!app_signal_read_cmd_counter(&u32, &st));
 
+    assert(dbc_bind_receive_timed(DBCCOMM_NODE_0, &saved, 199, UINT32_MAX - 50u));
+    assert(app_signal_read_actuator_cmd(&snapshot, &st));
+    assert(st.updated_ms == UINT32_MAX - 50u);
+    dbc_bind_rx_elapsed(1);
+    assert(!app_signal_read_actuator_cmd(&snapshot, NULL));
+    assert(dbc_bind_receive_timed(DBCCOMM_NODE_0, &saved, 0, 200));
+    dbc_bind_enable_rx(DBCCOMM_NODE_0, false);
+    dbc_bind_enable_rx(DBCCOMM_NODE_0, true);
+    assert(!app_signal_read_actuator_cmd(&snapshot, NULL));
+
     tx_result = DBC_TX_BUSY;
     explicit_attempts = periodic_attempts = 0;
     assert(!can1_evb_analog_inputs_send());
@@ -610,6 +667,42 @@ int main(void)
     dbc_bind_tx_elapsed(1);
     assert(analog_sent == 4 && periodic_attempts == 3);
     assert(can1_evb_analog_inputs.pot1_permille == 777);
+
+    /* 三路独立，INVALID 只关闭本路，BLINK 共用同一相位。 */
+    assert(dbc_bind_receive_timed(DBCCOMM_NODE_1, &hb, 0, 2000));
+    for (unsigned code = 0; code < 64u; ++code)
+    {
+        saved.data[0] = (uint8_t)(0x40u | code);
+        saved.data[1] = (uint8_t)code;
+        assert(dbc_bind_receive_timed(DBCCOMM_NODE_0, &saved, 0, 2000));
+        assert(app_signal_read_actuator_cmd(&snapshot, NULL));
+        assert(snapshot.cmd_counter == code);
+        for (unsigned phase = 0; phase < 2u; ++phase)
+        {
+            loads = load_requests_run(&lamp, 2000u + phase * 250u, false);
+            const bool actual[] = {loads.load0, loads.load1, loads.load2};
+            for (unsigned channel = 0; channel < 3u; ++channel)
+            {
+                unsigned request = (code >> (channel * 2u)) & 3u;
+                bool expected = request == 1u;
+                if (request == 2u)
+                    expected = phase == 0u;
+                assert(actual[channel] == expected);
+            }
+        }
+    }
+    assert(app_signal_read_actuator_cmd(&snapshot, &st));
+    const uint32_t generation = st.generation;
+    saved.id = 0x101u;
+    assert(!dbc_bind_receive_timed(DBCCOMM_NODE_0, &saved, 0, 2001));
+    assert(app_signal_read_actuator_cmd(&snapshot, &st));
+    assert(st.generation == generation && st.updated_ms == 2000u);
+    assert(dbc_bind_init(send_shim, NULL));
+    assert(!app_signal_read_actuator_cmd(&snapshot, &st));
+    assert(!st.valid && st.generation == generation);
+    app_signal_init();
+    assert(!app_signal_read_actuator_cmd(&snapshot, &st));
+    assert(st.generation == 0u && st.updated_ms == 0u);
     return 0;
 }
 ''')
