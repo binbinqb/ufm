@@ -806,6 +806,13 @@ int main(int argc, char **argv)
         run_board_io(1, false, loads);
         assert(app_signal_read_load0_state(&state, NULL) && state == APP_LOAD0_STATE_FAULT);
         assert(pins[LED_R]);
+        uint32_t duty;
+        assert(app_signal_read_load0_duty_pct(&duty, NULL) && duty == 100u);
+        failed_read = LED_R;
+        run_board_io(2, false, loads);
+        assert(app_signal_read_load0_state(&state, NULL) && state == APP_LOAD0_STATE_INVALID);
+        assert(app_signal_read_load0_duty_pct(&duty, NULL) && duty == 100u);
+        failed_read = -1;
         failed_write = -1;
         run_board_io(2, false, loads);
         assert(app_signal_read_load0_state(&state, NULL) && state == APP_LOAD0_STATE_OFF);

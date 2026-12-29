@@ -23,6 +23,8 @@ def load_bindings(path):
     compact_tx = doc.get("compact_tx", False)
     if type(compact_tx) is not bool:
         raise ValueError("compact_tx must be a boolean")
+    if "tx_group_raw" in doc and "model" not in doc:
+        raise ValueError("tx_group_raw requires a signal model")
     if compact_tx and "model" not in doc:
         raise ValueError("compact_tx requires a signal model")
     if "model" in doc:

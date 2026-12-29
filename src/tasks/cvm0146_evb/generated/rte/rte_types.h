@@ -170,4 +170,16 @@ typedef struct
     uint32_t blink_period_ms;
     uint32_t blink_on_ms;
 } app_actuator_cmd_t;
+
+/** @brief Complete application-owned fields of one periodic TX frame. */
+typedef struct
+{
+    app_load0_state_t load0_state;
+    app_load1_state_t load1_state;
+    app_load2_state_t load2_state;
+    uint32_t state_counter;
+    uint32_t load0_duty_pct;
+    uint32_t load1_duty_pct;
+    uint32_t load2_duty_pct;
+} app_actuator_state_t;
 #endif

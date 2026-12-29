@@ -14,7 +14,7 @@ void app_signal_init(void);
 void app_signal_tick(uint32_t now_ms);
 {% for s in app_signals %}
 bool app_signal_read_{{ s.name }}({{ s.type }} *value, app_signal_status_t *status);
-{% if s.direction != "in" %}
+{% if s.direction != "in" and s.tx_group is not defined %}
 bool app_signal_write_{{ s.name }}({{ s.type }} value);
 {% endif %}
 {% endfor %}
@@ -27,5 +27,14 @@ bool app_signal_write_{{ s.name }}({{ s.type }} value);
  * @return 仅在报文有效且已复制时返回 true，失败保持快照不变。
  */
 bool app_signal_read_{{ group.name }}(app_{{ group.name }}_t *out, app_signal_status_t *status);
+{% endfor %}
+{% for group in tx_groups %}
+
+/**
+ * @brief Publish one complete foreground snapshot; this does not transmit a frame.
+ * @param[in] value Business fields supplied by {{ group.producer }}.
+ * @return True on commit. NULL or out-of-range values leave the previous snapshot intact.
+ */
+bool app_signal_write_{{ group.name }}(const app_{{ group.name }}_t *value);
 {% endfor %}
 #endif

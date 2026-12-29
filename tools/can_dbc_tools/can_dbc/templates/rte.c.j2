@@ -26,6 +26,33 @@ bool app_signal_read_{{ group.name }}(app_{{ group.name }}_t *out, app_signal_st
 }
 
 {% endfor %}
+{% for group in tx_groups %}
+bool app_signal_write_{{ group.name }}(const app_{{ group.name }}_t *value)
+{
+    if (value == NULL)
+        return false;
+{% for check in group.checks %}
+    if ({{ check }})
+        return false;
+{% endfor %}
+
+    /* No reader or packer interleaves with this foreground-only commit. */
+{% for s in group.members %}
+    rte_store.{{ s.name }}_value = value->{{ s.name }};
+{% endfor %}
+{% for s in group.members %}
+{% if s.status_full %}
+    rte_store.{{ s.status_member }}.valid = true;
+    rte_store.{{ s.status_member }}.generation++;
+    rte_store.{{ s.status_member }}.updated_ms = now;
+{% else %}
+    rte_store.{{ s.status_member }} = true;
+{% endif %}
+{% endfor %}
+    return true;
+}
+
+{% endfor %}
 void app_signal_init(void)
 {
     now = 0;
@@ -65,7 +92,7 @@ bool app_signal_read_{{ s.name }}({{ s.type }} *value, app_signal_status_t *stat
     return valid;
 {% endif %}
 }
-{% if s.direction != "in" %}
+{% if s.direction != "in" and s.tx_group is not defined %}
 
 bool app_signal_write_{{ s.name }}({{ s.type }} value)
 {

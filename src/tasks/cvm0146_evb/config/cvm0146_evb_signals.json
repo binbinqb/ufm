@@ -1,6 +1,15 @@
 {
   "version": 1,
   "groups": {
+    "actuator_state": {
+      "direction": "out",
+      "producer": "rte_io_run",
+      "on_reject": "keep_last",
+      "members": [
+        "load0_state", "load1_state", "load2_state", "state_counter",
+        "load0_duty_pct", "load1_duty_pct", "load2_duty_pct"
+      ]
+    },
     "actuator_cmd": {
       "direction": "in",
       "members": [

@@ -28,6 +28,51 @@ bool app_signal_read_actuator_cmd(app_actuator_cmd_t *out, app_signal_status_t *
     return true;
 }
 
+bool app_signal_write_actuator_state(const app_actuator_state_t *value)
+{
+    if (value == NULL)
+        return false;
+    if ((unsigned)value->load0_state > 3u)
+        return false;
+    if ((unsigned)value->load1_state > 3u)
+        return false;
+    if ((unsigned)value->load2_state > 3u)
+        return false;
+    if (value->state_counter > 255u)
+        return false;
+    if (value->load0_duty_pct > 100u)
+        return false;
+    if (value->load1_duty_pct > 100u)
+        return false;
+    if (value->load2_duty_pct > 100u)
+        return false;
+
+    /* No reader or packer interleaves with this foreground-only commit. */
+    rte_store.load0_state_value = value->load0_state;
+    rte_store.load1_state_value = value->load1_state;
+    rte_store.load2_state_value = value->load2_state;
+    rte_store.state_counter_value = value->state_counter;
+    rte_store.load0_duty_pct_value = value->load0_duty_pct;
+    rte_store.load1_duty_pct_value = value->load1_duty_pct;
+    rte_store.load2_duty_pct_value = value->load2_duty_pct;
+    rte_store.status_load0_state = true;
+    rte_store.status_load1_state = true;
+    rte_store.status_load2_state = true;
+    rte_store.status_state_counter.valid = true;
+    rte_store.status_state_counter.generation++;
+    rte_store.status_state_counter.updated_ms = now;
+    rte_store.status_load0_duty_pct.valid = true;
+    rte_store.status_load0_duty_pct.generation++;
+    rte_store.status_load0_duty_pct.updated_ms = now;
+    rte_store.status_load1_duty_pct.valid = true;
+    rte_store.status_load1_duty_pct.generation++;
+    rte_store.status_load1_duty_pct.updated_ms = now;
+    rte_store.status_load2_duty_pct.valid = true;
+    rte_store.status_load2_duty_pct.generation++;
+    rte_store.status_load2_duty_pct.updated_ms = now;
+    return true;
+}
+
 void app_signal_init(void)
 {
     now = 0;
@@ -660,15 +705,6 @@ bool app_signal_read_load0_state(app_load0_state_t *value, app_signal_status_t *
     return valid;
 }
 
-bool app_signal_write_load0_state(app_load0_state_t value)
-{
-    if ((unsigned)value > 3u)
-        return false;
-    rte_store.load0_state_value = value;
-    rte_store.status_load0_state = true;
-    return true;
-}
-
 bool app_signal_read_load1_state(app_load1_state_t *value, app_signal_status_t *status)
 {
     if (value)
@@ -681,15 +717,6 @@ bool app_signal_read_load1_state(app_load1_state_t *value, app_signal_status_t *
         *status = (app_signal_status_t){.valid = valid};
     }
     return valid;
-}
-
-bool app_signal_write_load1_state(app_load1_state_t value)
-{
-    if ((unsigned)value > 3u)
-        return false;
-    rte_store.load1_state_value = value;
-    rte_store.status_load1_state = true;
-    return true;
 }
 
 bool app_signal_read_load2_state(app_load2_state_t *value, app_signal_status_t *status)
@@ -706,15 +733,6 @@ bool app_signal_read_load2_state(app_load2_state_t *value, app_signal_status_t *
     return valid;
 }
 
-bool app_signal_write_load2_state(app_load2_state_t value)
-{
-    if ((unsigned)value > 3u)
-        return false;
-    rte_store.load2_state_value = value;
-    rte_store.status_load2_state = true;
-    return true;
-}
-
 bool app_signal_read_state_counter(uint32_t *value, app_signal_status_t *status)
 {
     if (value)
@@ -727,16 +745,6 @@ bool app_signal_read_state_counter(uint32_t *value, app_signal_status_t *status)
         *status = *st;
     }
     return st->valid;
-}
-
-bool app_signal_write_state_counter(uint32_t value)
-{
-    rte_store.state_counter_value = value;
-    app_signal_status_t *st = &rte_store.status_state_counter;
-    st->valid = true;
-    st->generation++;
-    st->updated_ms = now;
-    return true;
 }
 
 bool app_signal_read_load0_duty_pct(uint32_t *value, app_signal_status_t *status)
@@ -753,16 +761,6 @@ bool app_signal_read_load0_duty_pct(uint32_t *value, app_signal_status_t *status
     return st->valid;
 }
 
-bool app_signal_write_load0_duty_pct(uint32_t value)
-{
-    rte_store.load0_duty_pct_value = value;
-    app_signal_status_t *st = &rte_store.status_load0_duty_pct;
-    st->valid = true;
-    st->generation++;
-    st->updated_ms = now;
-    return true;
-}
-
 bool app_signal_read_load1_duty_pct(uint32_t *value, app_signal_status_t *status)
 {
     if (value)
@@ -777,16 +775,6 @@ bool app_signal_read_load1_duty_pct(uint32_t *value, app_signal_status_t *status
     return st->valid;
 }
 
-bool app_signal_write_load1_duty_pct(uint32_t value)
-{
-    rte_store.load1_duty_pct_value = value;
-    app_signal_status_t *st = &rte_store.status_load1_duty_pct;
-    st->valid = true;
-    st->generation++;
-    st->updated_ms = now;
-    return true;
-}
-
 bool app_signal_read_load2_duty_pct(uint32_t *value, app_signal_status_t *status)
 {
     if (value)
@@ -799,16 +787,6 @@ bool app_signal_read_load2_duty_pct(uint32_t *value, app_signal_status_t *status
         *status = *st;
     }
     return st->valid;
-}
-
-bool app_signal_write_load2_duty_pct(uint32_t value)
-{
-    rte_store.load2_duty_pct_value = value;
-    app_signal_status_t *st = &rte_store.status_load2_duty_pct;
-    st->valid = true;
-    st->generation++;
-    st->updated_ms = now;
-    return true;
 }
 
 bool app_signal_read_load0_current_ma(uint32_t *value, app_signal_status_t *status)

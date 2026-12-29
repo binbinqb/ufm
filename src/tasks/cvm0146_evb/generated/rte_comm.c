@@ -111,6 +111,9 @@ void rte_invalidate_can1_tester_heartbeat(void)
 /* CAN0 EvbActuatorState: only the caller can publish this snapshot. */
 bool rte_prepare_can0_evb_actuator_state(struct dbc_generated_can0_evb_actuator_state_t *snapshot)
 {
+    /* All members commit together. An initialized default is not a published group. */
+    if (!rte_store.status_load0_state)
+        return false;
     /* load0_state -> Load0State */
     {
         static const uint32_t codes[] = { 0, 1, 2, 3 };

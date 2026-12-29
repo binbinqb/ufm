@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "tx_group_raw": {"actuator_state": ["StateChecksum"]},
   "model": "cvm0146_evb_signals.json",
   "signals": [
     {

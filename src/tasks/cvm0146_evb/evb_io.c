@@ -186,21 +186,33 @@ void rte_io_run(uint32_t now_ms, bool s2_pressed, evb_load_outputs_t outputs)
 	int write1 = gpio_set_fast(LED_G, outputs.load1);
 	int write2 = gpio_set_fast(LED_B, outputs.load2);
 
-	/* Keep the previous duty if readback fails; the state field marks it invalid. */
 	int level0 = gpio_read_fast(LED_R);
-	app_signal_write_load0_state(load_state(write0, level0));
-	if (level0 >= 0)
-		app_signal_write_load0_duty_pct(100u * (unsigned)level0);
 	int level1 = gpio_read_fast(LED_G);
-	app_signal_write_load1_state(load_state(write1, level1));
-	if (level1 >= 0)
-		app_signal_write_load1_duty_pct(100u * (unsigned)level1);
 	int level2 = gpio_read_fast(LED_B);
-	app_signal_write_load2_state(load_state(write2, level2));
-	if (level2 >= 0)
-		app_signal_write_load2_duty_pct(100u * (unsigned)level2);
+	app_actuator_state_t state = {
+		.load0_state = load_state(write0, level0),
+		.load1_state = load_state(write1, level1),
+		.load2_state = load_state(write2, level2),
+		.state_counter = (now_ms / 20u) & 255u,
+	};
+
+	/* INVALID means no pad sample. Preserve that channel's last duty (initially zero). */
+	if (level0 < 0)
+		(void)app_signal_read_load0_duty_pct(&state.load0_duty_pct, NULL);
+	else
+		state.load0_duty_pct = 100u * (unsigned)level0;
+	if (level1 < 0)
+		(void)app_signal_read_load1_duty_pct(&state.load1_duty_pct, NULL);
+	else
+		state.load1_duty_pct = 100u * (unsigned)level1;
+	if (level2 < 0)
+		(void)app_signal_read_load2_duty_pct(&state.load2_duty_pct, NULL);
+	else
+		state.load2_duty_pct = 100u * (unsigned)level2;
+
+	/* On rejection the previous counter and snapshot remain eligible; no retry or fabricated OFF. */
+	(void)app_signal_write_actuator_state(&state);
 	app_signal_write_current_validity(APP_CURRENT_VALIDITY_NOSENSOR);
-	app_signal_write_state_counter(now_ms / 20u & 255u);
 	if (now_ms - last_sample < 10u)
 		return;
 	last_sample = now_ms;

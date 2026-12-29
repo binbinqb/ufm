@@ -116,19 +116,12 @@ bool app_signal_read_fault_debounce_ms(uint32_t *value, app_signal_status_t *sta
 bool app_signal_read_inrush_time_ms(uint32_t *value, app_signal_status_t *status);
 bool app_signal_read_config_valid(app_config_valid_t *value, app_signal_status_t *status);
 bool app_signal_read_load0_state(app_load0_state_t *value, app_signal_status_t *status);
-bool app_signal_write_load0_state(app_load0_state_t value);
 bool app_signal_read_load1_state(app_load1_state_t *value, app_signal_status_t *status);
-bool app_signal_write_load1_state(app_load1_state_t value);
 bool app_signal_read_load2_state(app_load2_state_t *value, app_signal_status_t *status);
-bool app_signal_write_load2_state(app_load2_state_t value);
 bool app_signal_read_state_counter(uint32_t *value, app_signal_status_t *status);
-bool app_signal_write_state_counter(uint32_t value);
 bool app_signal_read_load0_duty_pct(uint32_t *value, app_signal_status_t *status);
-bool app_signal_write_load0_duty_pct(uint32_t value);
 bool app_signal_read_load1_duty_pct(uint32_t *value, app_signal_status_t *status);
-bool app_signal_write_load1_duty_pct(uint32_t value);
 bool app_signal_read_load2_duty_pct(uint32_t *value, app_signal_status_t *status);
-bool app_signal_write_load2_duty_pct(uint32_t value);
 bool app_signal_read_load0_current_ma(uint32_t *value, app_signal_status_t *status);
 bool app_signal_write_load0_current_ma(uint32_t value);
 bool app_signal_read_load1_current_ma(uint32_t *value, app_signal_status_t *status);
@@ -177,4 +170,11 @@ bool app_signal_write_build_number(uint32_t value);
  * @return 仅在报文有效且已复制时返回 true，失败保持快照不变。
  */
 bool app_signal_read_actuator_cmd(app_actuator_cmd_t *out, app_signal_status_t *status);
+
+/**
+ * @brief Publish one complete foreground snapshot; this does not transmit a frame.
+ * @param[in] value Business fields supplied by rte_io_run.
+ * @return True on commit. NULL or out-of-range values leave the previous snapshot intact.
+ */
+bool app_signal_write_actuator_state(const app_actuator_state_t *value);
 #endif

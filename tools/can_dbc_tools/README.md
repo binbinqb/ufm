@@ -1,5 +1,14 @@
 # can_dbc_tools
 
+## 周期发送信号组（DBC-03）
+
+EVB 的 `actuator_state` 是可选的整组发布接口；模型声明 `direction: out`、唯一前台提交者 `producer`、失败策略 `on_reject: keep_last` 和有序成员。绑定文件中的 `tx_group_raw.actuator_state` 只登记未绑定的线字段，例如保留原始来源的 `StateChecksum`。二者分别回答“应用发布什么”和“剩余哪一位由旧线格式负责”。当前从 JSON 编辑，图形界面保存或另存会保留上述配置。
+
+- APP 提供本轮局部结构体并调用 `app_signal_write_actuator_state(&state)`。成功只表示进入 RTE，不代表已打包、已入 CanIf 或对端收到。
+- 仅同一启用周期 TX 帧、完整覆盖该帧已映射字段且互不重叠。首版支持不带缩放/偏移的整数和枚举，线宽不超过 32 位；浮点、缩放量、事件和跨帧组拒绝生成，不静默退化为散写。
+- 声明独占组后，七个成员仍可分别读取，但不再生成各自的写接口。未配置发送组的产品不变。首次发布前不发送初始值；发布失败不改上一份快照、有效性、代次或时间戳。
+- 在同一前台顺序中校验后直接写现有 RTE；没有常驻组镜像，也不保证 ISR 或多线程并发安全。
+
 ## 接收信号组
 
 在应用模型 JSON 中与 signals 同级配置 groups。可参考 src/tasks/cvm0146_evb/config/cvm0146_evb_signals.json 中的 actuator_cmd。接收组的 direction 为 in，members 按结构体字段顺序列出应用信号名。组名应避开信号名、signal_id、signal_status 和 count。所有成员须来自同一通道的同一接收报文。配置工具保留已有组，当前通过 JSON 编辑组。

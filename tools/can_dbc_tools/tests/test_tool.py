@@ -284,13 +284,17 @@ int main(void)
         editor.persist(dest, doc, project.app_bindings, separate=True)
         copy = plan(load(dest), dest.parent)
         self.assertEqual(copy.app_bindings["_groups"], project.app_bindings["_groups"])
+        self.assertEqual(copy.app_bindings["tx_group_raw"], project.app_bindings["tx_group_raw"])
         header = render(copy)["rte/app_signals.h"]
         self.assertIn("app_signal_read_actuator_cmd(", header)
+        self.assertIn("app_signal_write_actuator_state(", header)
+        self.assertNotIn("app_signal_write_load0_state(", header)
 
     def test_rx_group_sources_and_names(self):
         project = plan(self._board_project(), self.base)
         binding = project.app_bindings
         groups = binding.pop("_groups")
+        binding.pop("tx_group_raw")
         self.assertNotIn("read_actuator_cmd", render(project)["rte/app_signals.h"])
         spec = groups["actuator_cmd"]
         invalid = [None, {"cmd": dict(spec, direction="out")},
@@ -302,6 +306,52 @@ int main(void)
             binding["_groups"] = entry
             with self.subTest(groups=entry), self.assertRaises(ValueError):
                 render(project)
+
+    def test_tx_raw_binding_requires_model(self):
+        from can_dbc.mapping import load_bindings
+
+        raw = {"version": 1, "signals": [], "tx_group_raw": {"actuator_state": ["StateChecksum"]}}
+        path = self.base / "no_model.json"
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "requires a signal model"):
+            load_bindings(path)
+        project = plan(self._board_project(), self.base)
+        del project.app_bindings["_model"]
+        with self.assertRaisesRegex(ValueError, "requires a signal model"):
+            render(project)
+
+    def test_tx_group_contract(self):
+        project = plan(self._board_project(), self.base)
+        bindings = project.app_bindings
+        groups = bindings["_groups"]
+        spec = groups["actuator_state"]
+        header = render(project)["rte/app_signals.h"]
+        for member in spec["members"]:
+            self.assertNotIn(f"app_signal_write_{member}(", header)
+            self.assertIn(f"app_signal_read_{member}(", header)
+        self.assertIn("app_signal_write_analog_valid(", header)
+        for fields in ([], spec["members"][:-1], spec["members"] + ["state_counter"],
+                       spec["members"] + ["battery_voltage"], ["load0_request"]):
+            groups["actuator_state"] = dict(spec, members=fields)
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                render(project)
+        groups["actuator_state"] = spec
+        for changes in ({"direction": "in"}, {"producer": ""}, {"on_reject": "clear"}):
+            groups["actuator_state"] = dict(spec, **changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                render(project)
+        groups["actuator_state"] = spec
+        for raw in ([], ["StateChecksum", "StateChecksum"], ["Load0State"]):
+            bindings["tx_group_raw"] = {"actuator_state": raw}
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                render(project)
+        bindings["tx_group_raw"] = {n: ["StateChecksum"] for n in ("actuator_state", "another")}
+        groups["another"] = spec
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            render(project)
+        del groups["another"]
+        with self.assertRaisesRegex(ValueError, "unknown TX group"):
+            render(project)
 
     def test_board_generates_comm_and_app_signals(self):
         doc = self._board_project()
@@ -325,7 +375,7 @@ int main(void)
         self.assertIn("bool status_battery_voltage;", files["rte/rte_internal.h"])
         for channel in range(3):
             self.assertNotIn(f"load{channel}_enable", files["rte/rte_internal.h"])
-        self.assertIn("app_signal_write_load0_state", files["rte/app_signals.h"])
+        self.assertNotIn("app_signal_write_load0_state(", files["rte/app_signals.h"])
         self.assertIn("app_signal_write_accel_x_mg(int32_t value)", files["rte/app_signals.h"])
         self.assertIn("app_signal_write_battery_voltage(float value)", files["rte/app_signals.h"])
         self.assertIn("app_signal_write_uptime_ms(uint32_t value)", files["rte/app_signals.h"])
@@ -421,11 +471,20 @@ int main(void)
 #include <string.h>
 
 static unsigned analog_sent;
+static DbcComm_TxResult state_result = DBC_TX_ACCEPTED;
+static unsigned state_attempts;
+static uint8_t state_wire[8];
 static DbcComm_TxResult tx_result = DBC_TX_ACCEPTED;
 static unsigned periodic_attempts, explicit_attempts;
 static DbcComm_TxResult send_shim(DbcComm_CanNodeType node, const DbcComm_CanMsgType *m,
                                 bool latest_only)
 {
+    if (node == DBCCOMM_NODE_0 && m->id == 0x180) {
+        assert(m->dlc == sizeof(state_wire));
+        memcpy(state_wire, m->data, sizeof(state_wire));
+        ++state_attempts;
+        return state_result;
+    }
     if (node == DBCCOMM_NODE_1 && m->id == 0x210) {
         if (latest_only)
             ++periodic_attempts;
@@ -473,7 +532,12 @@ int main(void)
     assert(!app_signal_read_load0_request(&req, &st) && req == APP_LOAD0_REQUEST_INVALID);
     evb_load_outputs_t loads;
     app_signal_tick(5);
-    assert(!app_signal_write_load0_state((app_load0_state_t)99));
+    app_actuator_state_t tx = {.load0_state = (app_load0_state_t)99};
+    assert(!app_signal_write_actuator_state(NULL));
+    assert(!app_signal_write_actuator_state(&tx));
+    assert(!can0_evb_actuator_state_send());
+    assert(!app_signal_read_state_counter(&u32, &st) && st.generation == 0);
+    assert(state_attempts == 0);
 
     struct dbc_generated_can0_evb_actuator_cmd_t cmd = {0};
     uint8_t data[8];
@@ -583,9 +647,50 @@ int main(void)
     assert(app_signal_write_uptime_ms(0xFFFFFFFFu));
     assert(can1_evb_uptime_send());
     assert(can1_evb_uptime.uptime_ms == 0xFFFFFFFFu);
-    assert(app_signal_write_load0_state(APP_LOAD0_STATE_FAULT));
-    assert(can0_evb_actuator_state_send());
-    assert(can0_evb_actuator_state.load0_state == 2);
+    app_signal_tick(99);
+    tx = (app_actuator_state_t){APP_LOAD0_STATE_FAULT, APP_LOAD1_STATE_ON,
+                               APP_LOAD2_STATE_INVALID, 255, 100, 50, 0};
+    const uint8_t expected[8] = {0x36, 0xff, 0x64, 0x32, 0, 0, 0, 0x6a};
+    can0_evb_actuator_state.state_checksum = 0x6a; /* Existing unbound raw owner. */
+    unsigned before = state_attempts;
+    assert(app_signal_write_actuator_state(&tx));
+    assert(state_attempts == before); /* Published is not queued or sent. */
+    for (unsigned site = 0; site < 8; ++site) {
+        app_actuator_state_t bad = tx;
+        bad.state_counter = 27;
+        switch (site) {
+        case 0: bad.load0_state = (app_load0_state_t)-1; break;
+        case 1: bad.load1_state = (app_load1_state_t)4; break;
+        case 2: bad.load2_state = (app_load2_state_t)4; break;
+        case 3: bad.state_counter = 256; break;
+        case 4: bad.load0_duty_pct = 101; break;
+        case 5: bad.load1_duty_pct = 256; break;
+        case 6: bad.load2_duty_pct = UINT32_MAX; break;
+        default: break;
+        }
+        app_signal_tick(100 + site);
+        if (site == 7)
+            assert(!app_signal_write_actuator_state(NULL));
+        else
+            assert(!app_signal_write_actuator_state(&bad));
+        assert(can0_evb_actuator_state_send());
+        assert(memcmp(expected, state_wire, sizeof(expected)) == 0);
+        assert(app_signal_read_state_counter(&u32,&st) && u32 == 255 &&
+               st.updated_ms == 99 && st.generation == 1);
+        assert(app_signal_read_load2_duty_pct(&u32,&st) && u32 == 0 &&
+               st.updated_ms == 99 && st.generation == 1);
+    }
+    state_result = DBC_TX_BUSY;
+    tx.state_counter = 0;
+    app_signal_tick(118);
+    assert(app_signal_write_actuator_state(&tx));
+    assert(!can0_evb_actuator_state_send());
+    state_result = DBC_TX_OFFLINE;
+    assert(!can0_evb_actuator_state_send());
+    assert(app_signal_read_state_counter(&u32,&st) && u32 == 0 &&
+           st.updated_ms == 118 && st.generation == 2);
+    state_result = DBC_TX_ACCEPTED;
+    assert(can0_evb_actuator_state_send() && state_wire[1] == 0);
 
     for (i = 0; i < 200; i++)
         dbc_bind_run();

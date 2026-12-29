@@ -125,7 +125,7 @@ DBC 的 `GenMsgCycleTime` 只给周期；超时是策略，在 [cvm0146_evb.json
   反映当前实际占空比；`LoadXState` 仍是 Off/On/Fault/Invalid 四值。
 - 故障判断用本地 ADC 电流与 `OvercurrentThresholdMa`/`FaultDebounceMs`/`InrushTimeMs`（来自 EvbConfigCmd）；
   过流/开路/采样无效的处理在应用层，**故障关断走本地路径，不等 CAN 状态帧**。
-- `EvbActuatorState.StateCounter` 每个快照 +1；`EvbLoadCurrent.CurrentCounter` 同理；发送方维护回绕。
+- `EvbActuatorState.StateCounter` 按 20 ms 时间槽计算并回绕；`EvbLoadCurrent.CurrentCounter` 由其原有发布者维护。
 - `TesterHeartbeat.TestMode = InjectFault` 只用于台架注入故障；`Authority=0` 时 Tester 请求不应被接受。
 - `EvbDiagRequest` 中未定义的 `DiagService` 必须回 `BadService`；`DiagSeq` 原样回显。
 
@@ -173,3 +173,9 @@ python tools/can_dbc_tools check src/tasks/cvm0146_evb/config/cvm0146_evb.json
 ## CAN-09.4 接收策略
 
 启用 DBC 和 EVB RTE 时查看 [硬件滤波](generated/can_cfg.c) 与 [精确路由](generated/canif_tables.c)。诊断地址仍由 canif_cfg.h 提供，修改后重新生成。CONFIG_UDS 选择带诊断或无诊断的表。
+
+### CAN0 EvbActuatorState：20 ms 周期状态
+
+`rte_io_run` 在前台统一提交三路状态、三路 duty 和状态计数。GPIO 写失败但回读成功：状态为 FAULT，duty 仍取引脚样本；回读失败：状态为 INVALID，duty 保留最后一次值，首次为零。这个数是引脚逻辑而非负载电流或 PWM 实测。计数仍是 `(now_ms / 20u) & 255u`，不随单次组发布或发送确认递增。未提交过有效组时不发送默认状态；以后组被拒绝则周期读取上份完整提交，含原计数，不伪造新采样。保留的 StateChecksum 原始字段来源不变，本阶段不增加校验算法。
+
+本试点的 Host、AC6 及 EVB 双通道抓包已通过；见 [DBC-03 验收](../../../docs/07-评审与验证/通信验收/DBC-03-EvbActuatorState发送组试点.md)。物理故障注入及实际功率负载未验证。

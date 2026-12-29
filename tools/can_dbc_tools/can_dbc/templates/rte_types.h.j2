@@ -34,4 +34,14 @@ typedef struct
 {% endfor %}
 } app_{{ group.name }}_t;
 {% endfor %}
+{% for group in tx_groups %}
+
+/** @brief Complete application-owned fields of one periodic TX frame. */
+typedef struct
+{
+{% for member in group.members %}
+    {{ member.type }} {{ member.name }};
+{% endfor %}
+} app_{{ group.name }}_t;
+{% endfor %}
 #endif

@@ -54,6 +54,12 @@ void rte_invalidate_{{ f.symbol }}(void)
 /* CAN{{ f.channel }} {{ f.msg.name }}: only the caller can publish this snapshot. */
 bool rte_prepare_{{ f.symbol }}(struct {{ f.codec }}_t *snapshot)
 {
+{% set first = tx_fields[f.symbol][0] %}
+{% if first.tx_group is defined %}
+    /* All members commit together. An initialized default is not a published group. */
+    if (!rte_store.{{ first.status_member }}{% if first.status_full %}.valid{% endif %})
+        return false;
+{% endif %}
 {% for s in tx_fields[f.symbol] %}
 {% set r = s.desc %}
 {% set codec = f.codec ~ "_" ~ r.function_suffix %}

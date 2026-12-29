@@ -82,6 +82,9 @@ def build_signal_rows(plan):
                 "length": sig.length,
                 "signed": bool(sig.is_signed),
                 "is_float": bool(getattr(sig, "is_float", False)),
+                "minimum": sig.minimum,
+                "maximum": sig.maximum,
+                "period": frame.period,
                 "scale": _float(sig.scale),
                 "offset": _float(sig.offset),
                 "unit": sig.unit or "",
@@ -117,6 +120,8 @@ def build_app_context(plan, rows):
     """
     if not plan.app_bindings:
         return None
+    if "tx_group_raw" in plan.app_bindings and "_model" not in plan.app_bindings:
+        raise ValueError("tx_group_raw requires a signal model")
     by_key = {(r["channel"], r["message"], r["signal"]): r for r in rows}
     seen_names = set()
     seen_comm = {}
@@ -204,7 +209,7 @@ def build_app_context(plan, rows):
 
     if "_model" in plan.app_bindings:
         from .rte import build_model
-        return build_model(plan.app_bindings, entries)
+        return build_model(plan.app_bindings, entries, rows)
     if not entries:
         raise ValueError("app_bindings signals 为空，没有可生成的应用信号")
     return {"signals": entries, "enums": enum_types}
@@ -315,6 +320,7 @@ def render(plan):
             "enums": app["enums"],
             "aliases": app.get("aliases", []),
             "rx_groups": app.get("rx_groups", []),
+            "tx_groups": app.get("tx_groups", []),
             "bindings_file": plan.app_bindings.get("_file", "app_bindings.json"),
         }
         context.update(overview_context)

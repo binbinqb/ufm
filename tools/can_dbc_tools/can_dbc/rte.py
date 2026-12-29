@@ -1,8 +1,39 @@
 """Compile independent application definitions and check transport compatibility."""
+import math
 import re
 
 
-def build_rx_groups(groups, signals):
+def tx_member_checks(item):
+    """Compile checks for unscaled integer/enum fields; reject unsupported conversions."""
+    row = item["desc"]
+    field = "value->" + item["name"]
+    if (row["length"] > 32 or row["scale"] != "1.0" or row["offset"] != "0.0"
+            or item["kind"] not in ("int", "enum") or row["is_float"]):
+        raise ValueError(f"{item['name']}: TX groups require unscaled integer/enum fields up to 32 bits")
+    bits = row["length"] - int(row["signed"])
+    lo, hi = (-(1 << bits) if row["signed"] else 0), (1 << bits) - 1
+    if row["minimum"] is not None:
+        lo = max(lo, math.ceil(row["minimum"]))
+    if row["maximum"] is not None:
+        hi = min(hi, math.floor(row["maximum"]))
+    if lo > hi:
+        raise ValueError(f"{item['name']}: empty representable TX range")
+    if item["kind"] == "enum":
+        if not all(lo <= code <= hi for code in item["encode"]):
+            raise ValueError(f"{item['name']}: TX choice outside DBC bounds")
+        return [f"(unsigned){field} > {item['limit']}u"]
+    bits = int(re.search(r"\d+", item["type"]).group()) - int(row["signed"])
+    type_min = -(1 << bits) if row["signed"] else 0
+    suffix = "" if row["signed"] else "u"
+    checks = []
+    if lo > type_min:
+        checks.append(f"{field} < {lo}{suffix}")
+    if hi < (1 << bits) - 1:
+        checks.append(f"{field} > {hi}{suffix}")
+    return checks
+
+
+def build_groups(groups, signals, rows, raw_fields):
     """Resolve groups after binding, so channel and message are both known."""
     if not isinstance(groups, dict):
         raise ValueError("groups must be an object")
@@ -10,13 +41,22 @@ def build_rx_groups(groups, signals):
     reserved = set("auto break case char const continue default do double else enum extern float for "
                    "goto if inline int long register restrict return short signed sizeof static struct "
                    "switch typedef union unsigned void volatile while bool true false NULL".split())
-    result = []
+    result = {"in": [], "out": []}
+    if not isinstance(raw_fields, dict):
+        raise ValueError("tx_group_raw must be an object")
+    used_raw = set()
     for name, spec in groups.items():
         if (not re.fullmatch("[a-z][a-z0-9_]*", name) or name in index
                 or name in ("count", "signal_status", "signal_id")):
             raise ValueError(f"{name}: invalid or conflicting group name")
         direction = spec.get("direction") if isinstance(spec, dict) else None
-        if direction != "in" or set(spec) != {"direction", "members"}:
+        if direction == "out":
+            if (set(spec) != {"direction", "members", "producer", "on_reject"}
+                    or not isinstance(spec["producer"], str)
+                    or not re.fullmatch("[a-z][a-z0-9_]*", spec["producer"])
+                    or spec["on_reject"] != "keep_last"):
+                raise ValueError(f"{name}: TX group needs a producer and keep_last policy")
+        elif direction != "in" or set(spec) != {"direction", "members"}:
             raise ValueError(f"{name}: invalid RX group")
         names = spec["members"]
         if (not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names)
@@ -31,11 +71,34 @@ def build_rx_groups(groups, signals):
                 raise ValueError(f"{name}: {field} is in a different frame")
             members.append(item)
         entry = dict(name=name, members=members, status_member=members[0]["status_member"])
-        result.append(entry)
+        if direction == "out":
+            symbol = members[0]["desc"]["symbol"]
+            if members[0]["desc"]["period"] == 0:
+                raise ValueError(f"{name}: event delivery is not periodic group publication")
+            mapped = {s["name"] for s in signals if s.get("desc", {}).get("symbol") == symbol}
+            if set(names) != mapped:
+                raise ValueError(f"{name}: group must own every mapped field in its frame")
+            raw = raw_fields.get(name, [])
+            wire = {r["signal"] for r in rows if r["symbol"] == symbol}
+            unbound = wire - {s["desc"]["signal"] for s in members}
+            if (not isinstance(raw, list) or not all(isinstance(f, str) for f in raw)
+                    or len(raw) != len(unbound) or set(raw) != unbound):
+                raise ValueError(f"{name}: declare the unbound wire fields in tx_group_raw")
+            checks = []
+            for item in members:
+                if item.get("tx_group"):
+                    raise ValueError(f"{item['name']}: overlapping TX groups")
+                item["tx_group"] = name
+                checks.extend(tx_member_checks(item))
+            entry.update(producer=spec["producer"], checks=checks)
+            used_raw.add(name)
+        result[direction].append(entry)
+    if raw_fields.keys() - used_raw:
+        raise ValueError("tx_group_raw references an unknown TX group")
     return result
 
 
-def build_model(bindings, entries):
+def build_model(bindings, entries, rows):
     mapped = {s["name"]: s for s in entries}
     rules = {s["name"]: s for s in bindings["signals"]}
     signals, enums, aliases = [], [], []
@@ -125,5 +188,7 @@ def build_model(bindings, entries):
         signals.append(item)
     if mapped or not signals:
         raise ValueError(f"Missing application definitions: {list(mapped)}")
+    frame_groups = build_groups(bindings.get("_groups", {}), signals, rows,
+                                bindings.get("tx_group_raw", {}))
     return dict(signals=signals, enums=enums, aliases=aliases,
-                rx_groups=build_rx_groups(bindings.get("_groups", {}), signals))
+                rx_groups=frame_groups["in"], tx_groups=frame_groups["out"])
