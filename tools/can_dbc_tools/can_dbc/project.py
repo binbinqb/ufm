@@ -8,6 +8,8 @@ import tempfile
 import cantools
 from cantools.database.can import c_source
 
+from .batch import output_path
+
 
 def write_text(path, text):
     path = Path(path)
@@ -124,7 +126,7 @@ def controller_config(bus):
 def plan(doc, base, editing=False):
     if not doc.get("output", "").strip() or not doc.get("buses"):
         raise ValueError("需要输出目录和至少一个 CAN 通道")
-    result = Plan((base / doc["output"]).resolve(), {}, [], [], {})
+    result = Plan(output_path(base / doc["output"]), {}, [], [], {})
     result.hardware_profile = doc.get("hardware_profile", "")
     if result.hardware_profile not in ("", "evb_body_demo", "turn_lamp", "cvm0146_evb"):
         raise ValueError("不支持的 CAN 硬件产品配置")

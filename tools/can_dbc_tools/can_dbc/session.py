@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 from . import editor
+from .batch import require_idle
 from .generator import generate, render
 from .project import CONTROLLER_OPTIONS, controller_config, load, number, plan, read_dbc
 
@@ -441,6 +442,13 @@ class Session:
         result = self.validate()
         if result is None:
             return False
+        # A known unfinished batch must not cause the GUI to save a dirty project.
+        if self.dirty and not self.fresh:
+            try:
+                require_idle(result.output)
+            except ValueError as exc:
+                self.status(exc, True)
+                return False
         if self.dirty:
             if self.fresh:
                 dest = choose_path() if choose_path else None

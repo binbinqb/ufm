@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sys
 
+from .batch import output_path
 from .project import load, plan
 from .generator import generate, render
 
@@ -56,7 +57,7 @@ def main():
         return run(args.project.resolve())
     p = plan(load(args.project), args.project.resolve().parent)
     if args.output:
-        p.output = args.output.resolve()
+        p.output = output_path(args.output)
     if args.action == "inspect":
         print(json.dumps(p.rows(), ensure_ascii=False, indent=2))
         return 0

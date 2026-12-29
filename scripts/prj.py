@@ -179,7 +179,14 @@ def check_config(fname):
 		raise ValueError(cold_probe + " requires EVB Body Demo")
 	if "CONFIG_DRIVER_RST" in enabled and cold_probe not in enabled:
 		raise ValueError("CONFIG_DRIVER_RST requires EVB Body Demo cold probe")
-	if task in (evb_task, lamp_task, body_task):
+	# Refuse to export while generated files are being replaced or need recovery.
+	generated = {evb_task: "src/tasks/cvm0146_evb/generated",
+	             lamp_task: "project/turn_lamp/generated",
+	             body_task: "project/evb_body_demo/generated"}
+	if task in generated:
+		marker = Path(generated[task]) / ".can-dbc-transaction"
+		if os.path.lexists(marker):
+			raise ValueError("DBC output batch active or incomplete: " + str(marker))
 		build_switches = read_build_switches()
 		build_switches.update(key for key in set(settings) | set(header_values)
 		                      if key.startswith(("CONFIG_DRIVER_", "CONFIG_LIB_")))
