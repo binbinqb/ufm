@@ -1,3 +1,7 @@
-**/bin/
-**/obj/
-*.user
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+build/
+dist/

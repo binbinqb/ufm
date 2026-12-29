@@ -1,0 +1,256 @@
+"""UDS V1 workflow using can-isotp and udsoncan; author: binbina."""
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+from threading import Event
+from time import monotonic, sleep
+from typing import Callable, Iterator
+
+import can
+from can.interfaces.virtual import VirtualBus
+import isotp
+from udsoncan import MemoryLocation, DidCodec, configs
+from udsoncan.client import Client
+from udsoncan.connections import PythonIsoTpV2Connection
+from udsoncan.exceptions import TimeoutException
+
+from firmware_image import APP_START, FirmwareImage
+
+REQUEST_ID = 0x7E0
+RESPONSE_ID = 0x7E8
+
+
+class Cancelled(Exception):
+    """Operator cancelled; never retry automatically."""
+
+
+@dataclass(frozen=True, slots=True)
+class Timing:
+    first: float = 2.0
+    pending: float = 5.5
+    overall: float = 120.0
+    frame: float = 1.0
+    send: float = 6.0
+
+
+@dataclass(frozen=True, slots=True)
+class Status:
+    role: int
+    version: tuple[int, int, int]
+    gate: bool | None = None
+    valid: bool | None = None
+    state: int | None = None
+
+    @property
+    def can_program(self) -> bool:
+        return self.role == 0xB0 and self.version[0] == 1 and self.gate is True and self.state in (0, 1, 5, 6)
+
+
+@dataclass(frozen=True, slots=True)
+class Progress:
+    accepted: int
+    total: int
+    message: str
+
+
+class Guard:
+    """Carry backend faults/cancellation across the isotp's worker threads."""
+
+    def __init__(self, cancel: Event) -> None:
+        self.cancel = cancel
+        self.fault: Exception | None = None
+
+    def fail(self, error: Exception) -> None:
+        if self.fault is None:
+            self.fault = error
+
+    def check(self) -> None:
+        if self.cancel.is_set():
+            raise Cancelled("操作已取消；不重试")
+        if self.fault is not None:
+            raise IOError(f"CAN/ISO-TP: {self.fault}") from self.fault
+
+
+def make_stack(bus: can.BusABC, guard: Guard, timing: Timing, *, server: bool = False) -> isotp.TransportLayer:
+    """Adapt python-can frame I/O only. isotp owns segmentation, flow control and timing."""
+    tx_id, rx_id = REQUEST_ID, RESPONSE_ID
+    if server:
+        tx_id, rx_id = rx_id, tx_id
+
+    def receive(timeout: float) -> isotp.CanMessage | None:
+        deadline = monotonic() + timeout
+        while True:
+            if guard.cancel.is_set() or guard.fault is not None:
+                sleep(min(0.02, max(0.0, timeout)))
+                return None
+            try:
+                msg = bus.recv(max(0.0, deadline - monotonic()))
+            except Exception as error:
+                guard.fail(error)
+                return None
+            if msg is None:
+                return None
+            if not msg.is_rx:
+                if monotonic() >= deadline:
+                    return None
+                continue
+            if msg.is_error_frame:
+                guard.fail(IOError("收到 CAN 错误帧"))
+                return None
+            if msg.arbitration_id == rx_id and not msg.is_extended_id and not msg.is_remote_frame:
+                if msg.is_fd or msg.dlc > 8 or msg.dlc != len(msg.data) or not msg.data:
+                    guard.fail(ValueError("Classic CAN 诊断帧长度非法"))
+                    return None
+                return isotp.CanMessage(arbitration_id=msg.arbitration_id, dlc=msg.dlc, data=bytes(msg.data))
+            if monotonic() >= deadline:
+                return None
+
+    def transmit(frame: isotp.CanMessage) -> None:
+        if guard.cancel.is_set() or guard.fault is not None:
+            return
+        try:
+            # Kvaser backend waits for its transmit queue with a bounded timeout.
+            bus.send(can.Message(arbitration_id=frame.arbitration_id, is_extended_id=False,
+                                 data=frame.data, check=True), timeout=0.25)
+        except Exception as error:
+            guard.fail(error)
+
+    return isotp.TransportLayer(rxfn=receive, txfn=transmit, error_handler=guard.fail,
+                               address=isotp.Address(isotp.AddressingMode.Normal_11bits, txid=tx_id, rxid=rx_id),
+                               read_timeout=0.02, params={
+                                   "tx_padding": 0, "tx_data_length": 8, "tx_data_min_length": 8,
+                                   "blocksize": 1, "stmin": 0, "wftmax": 3,
+                                   "max_frame_size": 258, "blocking_send": True,
+                                   "rx_flowcontrol_timeout": int(timing.frame * 1000),
+                                   "rx_consecutive_frame_timeout": int(timing.frame * 1000),
+                               })
+
+
+class CheckedConnection(PythonIsoTpV2Connection):
+    """Bound library send, and poll cancel/error inside its existing receive deadline."""
+
+    def __init__(self, stack: isotp.TransportLayer, guard: Guard, timing: Timing) -> None:
+        super().__init__(stack)
+        self.guard = guard
+        self.timing = timing
+
+    def specific_send(self, payload: bytes, timeout: float | None = None) -> None:
+        self.guard.check()
+        try:
+            super().specific_send(payload, timeout=self.timing.send)
+        finally:
+            self.guard.check()
+
+    def specific_wait_frame(self, timeout: float | None = None) -> bytes:
+        deadline = monotonic() + (timeout if timeout is not None else self.timing.overall)
+        while True:
+            self.guard.check()
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutException("ISO-TP response timeout")
+            data = self.isotp_layer.recv(block=True, timeout=min(0.05, remaining))
+            self.guard.check()
+            if data is not None:
+                if monotonic() > deadline:
+                    raise TimeoutException("ISO-TP late response")
+                return bytes(data)
+
+
+class BootClient:
+    def __init__(self, client: Client, guard: Guard) -> None:
+        self.client = client
+        self.guard = guard
+        self.failed = False
+
+    def _require(self, condition: bool, detail: str) -> None:
+        if not condition:
+            raise ValueError(detail)
+
+    def _check(self) -> None:
+        if self.failed:
+            raise RuntimeError("连接事务已失败；必须重新建立并查询状态")
+        self.guard.check()
+
+    def query(self) -> Status:
+        self._check()
+        try:
+            response = self.client.read_data_by_identifier(0xF189)
+            data = response.data
+            self._require(len(data) == 6 and data[:2] == b"\xf1\x89" and data[2] in (0xA0, 0xB0),
+                          "ECU 身份响应非法")
+            role, version = data[2], tuple(data[3:6])
+            if role == 0xA0:
+                return Status(role, version)
+            response = self.client.read_data_by_identifier(0xF1A0)
+            data = response.data
+            self._require(len(data) == 5 and data[:2] == b"\xf1\xa0" and data[2] in (0, 1)
+                          and data[3] in (0, 1) and data[4] <= 6, "ECU 升级许可/状态非法")
+            return Status(role, version, bool(data[2]), bool(data[3]), data[4])
+        except Exception:
+            self.failed = True
+            raise
+
+    def download(self, image: FirmwareImage, progress: Callable[[Progress], None] = lambda _: None) -> None:
+        self._check()
+        try:
+            status = self.query()
+            self._require(status.can_program, "未获兼容 Boot 的升级许可，未请求擦除")
+            response = self.client.change_session(2)
+            self._require(response.data == b"\x02\x00\x32\x01\xf4", "编程会话响应非法")
+            progress(Progress(0, len(image.data), "请求擦除 APP；等待 ECU 确认"))
+            self._check()
+            # No retry. udsoncan waits for the matching pending NRC then final reply.
+            response = self.client.request_download(MemoryLocation(APP_START, len(image.data), 32, 32))
+            self._require(response.data == b"\x20\x01\x02", "下载长度协商非法")
+            for index, offset in enumerate(range(0, len(image.data), 256)):
+                self._check()
+                sequence = (index + 1) & 0xff
+                block = image.data[offset:offset + 256]
+                response = self.client.transfer_data(sequence, block)
+                self._require(response.data == bytes([sequence]), "ECU 数据块应答非法")
+                progress(Progress(offset + len(block), len(image.data), "数据块已确认"))
+            progress(Progress(len(image.data), len(image.data), "等待 APP 校验与持久提交"))
+            self._check()
+            # The V1 private parameter record is the IEEE CRC, big endian.
+            response = self.client.request_transfer_exit(image.crc.to_bytes(4, "big"))
+            self._require(response.data == b"", "提交应答附带非法字段")
+            progress(Progress(len(image.data), len(image.data), "ECU 确认提交；松开维护键后人工复位"))
+        except Exception:
+            self.failed = True
+            raise
+
+
+@contextmanager
+def session(bus: can.BusABC, cancel: Event, timing: Timing = Timing()) -> Iterator[BootClient]:
+    guard = Guard(cancel)
+    guard.check()
+    stack = make_stack(bus, guard, timing)
+    conn = CheckedConnection(stack, guard, timing)
+    config = dict(configs.default_client_config, data_identifiers={0xF189: DidCodec(">4s"), 0xF1A0: DidCodec(">3s")},
+                  request_timeout=timing.overall, p2_timeout=timing.first, p2_star_timeout=timing.pending,
+                  use_server_timing=False, tolerate_zero_padding=False)
+    prior_error = None
+    try:
+        with Client(conn, config=config) as uds:
+            yield BootClient(uds, guard)
+    except BaseException as error:
+        prior_error = error
+        raise
+    finally:
+        # A failed or cancelled transaction cannot leave queued CAN TX behind.
+        # The bus is caller-owned; flush before Kvaser shutdown.
+        if not isinstance(bus, VirtualBus):
+            try:
+                bus.flush_tx_buffer()
+            except Exception as cleanup_error:
+                if prior_error is None:
+                    raise
+                prior_error.add_note(f"CAN 队列清理失败：{cleanup_error}")
+
+
+@contextmanager
+def real_bus(channel: int, bitrate: int) -> Iterator[can.BusABC]:
+    with can.Bus(interface="kvaser", channel=channel, bitrate=bitrate, fd=False,
+                 exclusive=True, accept_virtual=False, override_exclusive=False,
+                 receive_own_messages=False, ignore_config=True) as bus:
+        yield bus
