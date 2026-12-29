@@ -146,11 +146,13 @@ class HardwarePreviewTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             other = Path(folder) / "new.dbc"
             other.write_bytes(source.read_bytes())
-            self.assertTrue(session.replace_dbc(0, other))
+            self.assertFalse(session.replace_dbc(0, other))
+            self.assertEqual(session.doc, old)
+            self.assertTrue(session.replace_dbc(0, other, confirm=lambda report: True))
             bus = session.doc["buses"][0]
             for key in ("controller", "channel", "reserved_ids", "timeout_ms", "node"):
                 self.assertEqual(bus[key], old["buses"][0][key])
-            self.assertEqual(bus["messages"], {})
+            self.assertEqual(bus["messages"], old["buses"][0]["messages"])
             self.assertEqual(session.doc["buses"][1], old["buses"][1])
             self.assertIn(".baud = 250000U", session.preview()["can_cfg.h"])
 

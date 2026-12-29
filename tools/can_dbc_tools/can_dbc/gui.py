@@ -243,9 +243,18 @@ class WebApi:
     def replace_dbc(self, index):
         with self._lock:
             path = self._pick_file(DBC_TYPES)
-            if path is not None:
-                self._session.replace_dbc(index, path)
-            return self._reply()
+            if path is None:
+                return {}
+            try:
+                return {"audit": self._session.preview_dbc(index, path)}
+            except Exception as exc:
+                self._session.status(exc, True)
+                return self._reply()
+
+    def accept_dbc(self, index, path, token, mapping_reviewed=False):
+        with self._lock:
+            accepted = self._session.accept_dbc(index, path, token, mapping_reviewed)
+            return self._reply(accepted=accepted)
 
     def remove_bus(self, index):
         with self._lock:

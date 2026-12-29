@@ -387,6 +387,102 @@ function editStack(port) {
   dialog.showModal();
 }
 
+/* Hold the command queue until the review closes; no project actions can
+   overtake this decision. The backend also rechecks the audited inputs. */
+function reviewDbc(audit) {
+  const dialog = $("#dbcReview");
+  const apply = $("#dbcReviewApply");
+  const cancel = $("#dbcReviewCancel");
+  const errors = audit.errors || [];
+  const changes = audit.changes || [];
+  $("#dbcReviewSource").textContent =
+    `CAN${audit.channel} / ${audit.node}\n${audit.oldPath} → ${audit.path}`;
+  const summary = $("#dbcReviewSummary");
+  summary.textContent = audit.samePath
+    ? "同一路径无法确认磁盘文件的历史版本。请保留旧版 DBC，以不同路径选择新版文件进行比较。"
+    : `${changes.length} 项差异。请核对物理含义、线格式、发送时序与业务映射；校验通过仅说明可生成，不代表新旧行为等价。`;
+  if (errors.length) summary.textContent += " 存在阻塞问题，当前替换不会应用。";
+  const errorList = $("#dbcReviewErrors");
+  errorList.replaceChildren();
+  for (const error of errors) {
+    const li = document.createElement("li");
+    li.textContent = error;
+    errorList.append(li);
+  }
+
+  const rows = $("#dbcReviewRows");
+  rows.replaceChildren();
+  const format = value => {
+    if (value === null || value === undefined) return "—";
+    return typeof value === "string" ? value : JSON.stringify(value);
+  };
+  const categories = {wire:"线格式 wire", contract:"语义 contract"};
+  const fields = {
+    frame_id:"帧 ID", extended:"扩展帧", dlc:"数据长度", start:"起始位",
+    byte_order:"字节序", senders:"发送节点", dbc_direction:"DBC 方向",
+    direction:"实际方向", dbc_period_ms:"DBC 周期", period_ms:"实际周期",
+    length:"位长度", signed:"符号类型", float:"浮点类型", scale:"缩放",
+    offset:"偏移", unit:"单位", minimum:"最小值", maximum:"最大值",
+    choices:"枚举含义", receivers:"接收节点", presence:"存在性",
+    raw_initial:"原始初值", raw_invalid:"原始无效值"
+  };
+  for (const change of changes) {
+    const row = document.createElement("tr");
+    const category = categories[change.category] || change.category;
+    const field = fields[change.field] ? fields[change.field] + " " + change.field : change.field;
+    for (const value of [category, change.subject, field,
+      change.before, change.after, (change.affected || []).join("\n")]) {
+      const cell = document.createElement("td");
+      cell.textContent = format(value);
+      row.append(cell);
+    }
+    rows.append(row);
+  }
+  const check = $("#dbcReviewConfirm");
+  $("#dbcReviewConfirmBox").hidden = !audit.requiresMappingReview;
+  check.checked = false;
+  const blocked = !!errors.length || !!audit.samePath || !audit.token;
+  const syncApply = () => {
+    apply.disabled = blocked || (!!audit.requiresMappingReview && !check.checked);
+  };
+  check.onchange = syncApply;
+  syncApply();
+  dialog.returnValue = "";
+  return new Promise(resolve => {
+    const finish = accepted => {
+      resolve({accepted, mappingReviewed:check.checked});
+      dialog.close();
+    };
+    cancel.onclick = () => finish(false);
+    apply.onclick = () => {
+      if (!apply.disabled) finish(true);
+    };
+    dialog.oncancel = event => {
+      event.preventDefault();
+      finish(false);
+    };
+    dialog.onclose = () => {
+      if (!dialog.open) resolve({accepted:false, mappingReviewed:false});
+    };
+    dialog.showModal();
+  });
+}
+
+async function replaceDbc() {
+  const index = state.selectedBus;
+  const reply = await call("replace_dbc", index);
+  if (!reply) return;
+  if (!reply.audit) {
+    if (reply.state) await applyReply(reply);
+    return;
+  }
+  const decision = await reviewDbc(reply.audit);
+  if (decision.accepted) {
+    await applyReply(await call("accept_dbc", index, reply.audit.path, reply.audit.token,
+      decision.mappingReviewed));
+  }
+}
+
 async function loadHardware() {
   hwData = null;
   $("#applyBudget").disabled = true;
@@ -537,7 +633,18 @@ function bind() {
   };
   command("#addDbc", "add_dbc");
   command("#removeDbc", "remove_bus", () => state.selectedBus);
-  command("#replaceDbc", "replace_dbc", () => state.selectedBus);
+  $("#replaceDbc").addEventListener("click", () => {
+    const button = $("#replaceDbc");
+    if (button.disabled) return;
+    button.disabled = true;
+    enqueue(async () => {
+      try {
+        await replaceDbc();
+      } finally {
+        button.disabled = false;
+      }
+    });
+  });
   command("#resetMessages", "reset_messages", () => state.selectedBus);
   command("#browseOutput", "choose_output");
 

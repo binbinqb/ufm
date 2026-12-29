@@ -11,13 +11,29 @@ def main():
     parser = argparse.ArgumentParser(description="Classic CAN DBC → cantools + DbcComm")
     parser.add_argument("action", nargs="?", default="gui",
                         choices=["gui", "inspect", "hardware", "hardware-export",
-                                 "validate", "generate", "check"])
+                                 "validate", "generate", "check", "compare-dbc"])
     parser.add_argument("project", type=Path, nargs="?",
                         default=Path(__file__).resolve().parents[1] / "cvm0146.json")
     parser.add_argument("-o", "--output", type=Path, help="Override output directory")
     parser.add_argument("--rx-budget", type=int, help="hardware: 每口 RX 邮箱预算 1..16")
     parser.add_argument("--uds", choices=["auto", "evb", "off"], help="hardware: CAN0 诊断来源")
+    parser.add_argument("--channel", type=int, help="compare-dbc: physical CAN channel number")
+    parser.add_argument("--dbc", type=Path, help="compare-dbc: proposed replacement DBC file")
     args = parser.parse_args()
+    if args.action == "compare-dbc":
+        from .replacement import audit
+        if args.channel is None or args.dbc is None or args.output or args.uds or args.rx_budget is not None:
+            parser.error("compare-dbc PROJECT requires --channel N --dbc FILE; it does not write output")
+        path = args.project.resolve()
+        doc = load(path)
+        for index, bus in enumerate(doc["buses"]):
+            if bus["channel"] == args.channel:
+                report = audit(path, doc, None, index, args.dbc)
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+                return int(bool(report["errors"]))
+        parser.error(f"CAN{args.channel} is not configured")
+    if args.channel is not None or args.dbc is not None:
+        parser.error("--channel and --dbc require compare-dbc")
     if args.action == "hardware-export":
         from .hardware_export import export_hardware
         if not args.output:

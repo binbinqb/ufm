@@ -1,5 +1,6 @@
 """Editing state and commands for the desktop UI, independent of any toolkit."""
 import copy
+from hashlib import sha256
 import os
 from pathlib import Path
 
@@ -28,6 +29,7 @@ class Session:
         self.fresh = False
         self.dirty = False
         self.bus_index = 0 if self.doc["buses"] else -1
+        self._reviewed_dbc = {}
         self.confirm = lambda text: True
         self.status_text = "就绪"
         self.status_error = False
@@ -296,6 +298,7 @@ class Session:
             return False
         self.doc = {"version": 1, "output": "generated", "buses": []}
         self.rte_draft = None
+        self._reviewed_dbc.clear()
         self.fresh = True
         self.path = self.path.with_name("untitled.json")
         self.bus_index = -1
@@ -312,6 +315,7 @@ class Session:
         except Exception as exc:
             self.status(exc, True)
             return False
+        self._reviewed_dbc.clear()
         self.path, self.doc = path, doc
         self.rte_draft = None
         self.fresh = False
@@ -322,6 +326,7 @@ class Session:
 
     def _check_group_save(self):
         """Timing or signal mappings may have changed since the group was accepted."""
+        self._check_reviewed_dbc()
         mapping = self.rte_draft
         if mapping is None and self.doc.get("app_bindings"):
             from .mapping import load_bindings
@@ -374,7 +379,23 @@ class Session:
         return True
 
     # ---- validation / generation ---------------------------------------
+    def _check_reviewed_dbc(self):
+        """A replacement approved in this session cannot change before save/build."""
+        for bus in self.doc["buses"]:
+            path = (self.path.parent / bus["dbc"]).resolve()
+            expected = self._reviewed_dbc.get(path)
+            if expected:
+                if sha256(path.read_bytes()).hexdigest() != expected:
+                    raise ValueError(f"CAN{bus['channel']} 已确认的 DBC 在外部被改写。"
+                                     "请恢复已审核文件，再选择独立的新版本比较。")
+
+    def _forget_unused_matrices(self):
+        active = {(self.path.parent / bus["dbc"]).resolve() for bus in self.doc["buses"]}
+        for path in self._reviewed_dbc.keys() - active:
+            del self._reviewed_dbc[path]
+
     def _plan(self):
+        self._check_reviewed_dbc()
         project = plan(self.doc, self.path.parent)
         if self.rte_draft is not None:
             project.app_bindings = self.rte_draft
@@ -443,47 +464,65 @@ class Session:
         if not free:
             self.status("已配置全部四个通道", True)
             return False
-        return self._import_bus(Path(dbc_path), free[0], None)
-
-    def replace_dbc(self, index, dbc_path):
         try:
-            index, bus = self._resolve(index)
-            channel = bus["channel"]
-        except (IndexError, TypeError, ValueError) as exc:
-            self.status(exc, True)
-            return False
-        return self._import_bus(Path(dbc_path), channel, index)
-
-    def _import_bus(self, path, channel, index):
-        try:
-            buses = self.doc["buses"]
-            previous = buses[index] if index is not None else None
-            if previous and (self.path.parent / previous["dbc"]).resolve() == path.resolve():
-                # 重选当前文件仅重新读取，清空覆盖项由“恢复 DBC 默认方向和时序”负责。
-                self.bus_index = index
-                return not self._check_current()["error"]
+            path = Path(dbc_path)
             db = read_dbc(path)
             if not db.nodes:
                 raise ValueError("DBC 未定义节点")
-            bus = {"channel": channel, "dbc": relative(path, self.path.parent), "node": db.nodes[0].name,
-                   "timeout_ms": 1000, "messages": {}}
-            if index is None:
-                index = len(buses)
-                buses.append(bus)
-            else:
-                # 物理参数、默认超时和保留 ID 属于通道，不随报文描述文件重置。
-                for key in ("controller", "stack", "timeout_ms", "reserved_ids"):
-                    if key in previous:
-                        bus[key] = copy.deepcopy(previous[key])
-                if previous["node"] in {node.name for node in db.nodes}:
-                    bus["node"] = previous["node"]
-                buses[index] = bus
-            self.bus_index = index
+            self.doc["buses"].append({"channel": free[0], "dbc": relative(path, self.path.parent),
+                                      "node": db.nodes[0].name, "timeout_ms": 1000, "messages": {}})
+            self.bus_index = len(self.doc["buses"]) - 1
             self.changed()
-            if previous:
-                self.status(f"已替换 DBC，已重置报文覆盖项，请核对节点 {bus['node']} 和信号绑定")
             self._check_current()
             return True
+        except Exception as exc:
+            self.status(exc, True)
+            return False
+
+    def preview_dbc(self, index, path):
+        """Dry-run the replacement against the current project, including unsaved RTE edits."""
+        from .replacement import audit
+        index, _ = self._resolve(index)
+        self._check_reviewed_dbc()
+        return audit(self.path, self.doc, self.rte_draft, index, path)
+
+    def accept_dbc(self, index, path, token, mapping_reviewed=False):
+        """Revalidate the exact reviewed inputs; never discard channel overrides or drafts."""
+        try:
+            index, bus = self._resolve(index)
+            report = self.preview_dbc(index, path)
+            if report["errors"]:
+                raise ValueError("; ".join(report["errors"]))
+            if report["samePath"]:
+                raise ValueError("当前路径只有一个版本，无法作为历史差异确认。")
+            if not token or token != report["token"]:
+                raise ValueError("工程、绑定或 DBC 已改变，请重新预览并确认。")
+            if report["requiresMappingReview"] and mapping_reviewed is not True:
+                raise ValueError("请逐项复核业务映射和信号组的含义。")
+            bus["dbc"] = relative(report["path"], self.path.parent)
+            self._reviewed_dbc[Path(report["path"])] = report["candidateSha256"]
+            self._forget_unused_matrices()
+            self.bus_index = index
+            self.changed()
+            self.status("已在内存中替换 DBC；工程尚未保存。")
+            return True
+        except Exception as exc:
+            self.status(exc, True)
+            return False
+
+    def replace_dbc(self, index, path, confirm=None):
+        """Non-GUI convenience entry. Business contract changes require explicit mapped review."""
+        try:
+            report = self.preview_dbc(index, path)
+            if report["errors"]:
+                raise ValueError("; ".join(report["errors"]))
+            if report["samePath"]:
+                self.status("当前文件校验通过；没有旧版可比较。")
+                return True
+            if report["requiresMappingReview"] or confirm is None or not confirm(report):
+                self.status("未确认替换；工程未修改。")
+                return False
+            return self.accept_dbc(index, path, report["token"])
         except Exception as exc:
             self.status(exc, True)
             return False
@@ -496,6 +535,7 @@ class Session:
             return False
         buses = self.doc["buses"]
         buses.pop(index)
+        self._forget_unused_matrices()
         self.bus_index = min(index, len(buses) - 1) if buses else -1
         self.changed()
         self._check_current()

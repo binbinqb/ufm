@@ -220,6 +220,26 @@
   <footer><div id="gNote" role="status"></div><button class="btn" id="gDelete">删除组</button><button class="btn" id="gCancel">取消</button>
     <button class="btn" id="gPreview">检查映射并预览</button><button class="btn primary" id="gApply">应用到草稿</button></footer>
 </dialog>
+<dialog id="dbcReview" aria-labelledby="dbcReviewTitle">
+  <header><h2 id="dbcReviewTitle">DBC 替换影响评审</h2></header>
+  <section class="dbcReviewBody">
+    <p id="dbcReviewSource"></p>
+    <p id="dbcReviewSummary" role="status"></p>
+    <ul id="dbcReviewErrors" role="alert"></ul>
+    <table class="table" id="dbcReviewTable">
+      <thead><tr><th>类别</th><th>对象</th><th>字段</th><th>旧值</th><th>新值</th><th>影响的应用信号 / 信号组</th></tr></thead>
+      <tbody id="dbcReviewRows"></tbody>
+    </table>
+    <label id="dbcReviewConfirmBox" hidden>
+      <input id="dbcReviewConfirm" type="checkbox">
+      已逐项复核上列 APP / 信号组 / raw 的单位、取值、生产者与时序
+    </label>
+  </section>
+  <footer>
+    <button id="dbcReviewCancel" type="button" class="btn" autofocus>取消</button>
+    <button id="dbcReviewApply" type="button" class="btn primary">确认差异并应用到草稿</button>
+  </footer>
+</dialog>
 <script src="app.js"></script>
 <script src="rte.js"></script>
 <script src="groups.js"></script>
