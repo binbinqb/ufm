@@ -320,10 +320,21 @@ class Session:
         self.status("已打开工程")
         return True
 
+    def _check_group_save(self):
+        """Timing or signal mappings may have changed since the group was accepted."""
+        mapping = self.rte_draft
+        if mapping is None and self.doc.get("app_bindings"):
+            from .mapping import load_bindings
+            mapping = load_bindings(self.path.parent / self.doc["app_bindings"])
+        if mapping and mapping.get("_groups"):
+            project = self._plan()
+            editor.validate_group_mapping(project)
+
     def save_current(self):
         if self.fresh:
             return False
         try:
+            self._check_group_save()
             editor.persist(self.path, self.doc, self.rte_draft)
             self.rte_draft = None
         except Exception as exc:
@@ -344,6 +355,7 @@ class Session:
                 continue
             obj[key] = relative(self.path.parent / obj[key], dest.parent)
         try:
+            self._check_group_save()
             separate = dest.resolve() != self.path
             draft = self.rte_draft
             if separate and draft is None and self.doc.get("app_bindings"):
@@ -373,6 +385,18 @@ class Session:
 
     def apply_rte(self, model, bindings):
         self.rte_draft = editor.prepare(self._plan(), model, bindings)
+        self.changed()
+
+    def group_data(self):
+        return editor.group_data(self._plan())
+
+    def edit_group(self, original, name, spec, raw, preview=False):
+        candidate = editor.group_change(self._plan(), original, name, spec, raw)
+        if preview:
+            return {path: text for path, text in render(candidate).items()
+                    if (path.startswith("rte/") or path.startswith("rte_comm."))
+                    and path.endswith((".h", ".c"))}
+        self.rte_draft = candidate.app_bindings
         self.changed()
 
     def validate(self):

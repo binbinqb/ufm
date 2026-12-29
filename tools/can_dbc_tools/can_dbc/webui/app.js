@@ -663,7 +663,7 @@ function bind() {
   });
 
   window.addEventListener("keydown", (e) => {
-    if ($("#rte").open) {
+    if (document.querySelector("dialog[open]")) {
       if (e.ctrlKey && ["s", "o"].includes(e.key.toLowerCase())) e.preventDefault();
       return;
     }

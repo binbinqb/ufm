@@ -53,6 +53,64 @@ def prepare(project, model, bindings):
     return project.app_bindings
 
 
+def group_data(project):
+    """Catalog enabled wire fields and their actual application bindings for the dialog."""
+    mapping = project.app_bindings or {}
+    apps = {(int(b["channel"]), b["message"], b["signal"]): b["name"]
+            for b in mapping.get("signals", [])}
+    frames = []
+    for f in project.frames:
+        if f.direction == "off":
+            continue
+        fields = [dict(wire=s.name, app=apps.get((f.channel, f.msg.name, s.name)))
+                  for s in f.msg.signals]
+        frames.append(dict(channel=f.channel, message=f.msg.name, direction=f.direction,
+                           period=f.period, fields=fields))
+    return dict(groups=deepcopy(mapping.get("_groups", {})),
+                raw=deepcopy(mapping.get("tx_group_raw", {})),
+                frames=frames, hasModel="_model" in mapping)
+
+
+def validate_group_mapping(project):
+    build_app_context(project, build_signal_rows(project)[0])
+
+
+def group_change(project, original, name, spec, raw):
+    """Prepare one create/edit/delete. Never mutate the current project or session."""
+    candidate = copy(project)
+    mapping = deepcopy(project.app_bindings or {})
+    if "_model" not in mapping:
+        raise ValueError("请先在 RTE 信号中建立并应用具名信号模型。")
+    groups = mapping.setdefault("_groups", {})
+    raw_fields = mapping.get("tx_group_raw", {})
+    if original is not None and original not in groups:
+        raise ValueError(f"原信号组不存在：{original}")
+    if spec is None and original is None:
+        raise ValueError("删除组必须指定原组名")
+    if spec is not None:
+        if not isinstance(name, str) or not name:
+            raise ValueError("请填写信号组名称")
+        if original != name and name in groups:
+            raise ValueError(f"信号组名称重复：{name}")
+        if not isinstance(raw, list):
+            raise ValueError("未映射线字段应为列表")
+    if original is not None:
+        raw_fields.pop(original, None)
+        if name != original or spec is None:
+            del groups[original]
+    if spec is not None:
+        groups[name] = deepcopy(spec)
+        if raw:
+            raw_fields[name] = list(raw)
+    if raw_fields:
+        mapping["tx_group_raw"] = raw_fields
+    else:
+        mapping.pop("tx_group_raw", None)
+    candidate.app_bindings = mapping
+    validate_group_mapping(candidate)
+    return candidate
+
+
 def persist(dest, doc, draft, separate=False):
     """Write companion files and roll back earlier writes if a later one fails."""
     if draft is None:

@@ -23,6 +23,7 @@
       <button class="btn" type="button" data-command="save" title="保存 (Ctrl+S)">保存</button>
       <button class="btn" type="button" data-command="save_as" title="另存为工程">另存为</button>
       <button class="btn" id="editRte">RTE 信号</button>
+      <button class="btn" id="editGroups">信号组</button>
       <button class="btn" type="button" data-command="validate">校验工程</button>
       <button class="btn primary" type="button" data-command="build">生成 C 代码</button>
     </nav>
@@ -202,7 +203,25 @@
   </div>
   <footer><div id="rNote" role="status"></div><button id="rCancel" class="btn">取消</button><button id="rApply" class="btn primary">应用到工程</button></footer>
 </dialog>
+<dialog id="groups" aria-labelledby="gTitle">
+  <header><h2 id="gTitle">RTE 信号组</h2><span class="muted">编辑单组；应用到草稿后，保存工程才会写盘。</span></header>
+  <div class="gBody">
+    <label>已有组<select class="select" id="gSelect"></select></label>
+    <div class="rRow"><label>组名<input class="input mono" id="gName" spellcheck="false" placeholder="actuator_cmd"></label>
+      <label>类型<select class="select" id="gKind"><option value="rx">接收快照</option><option value="periodic">周期发送</option><option value="event">一次性事件</option></select></label></div>
+    <label>映射报文<select class="select" id="gFrame"></select></label>
+    <label id="gOwner">唯一生产者<input class="input mono" id="gProducer" spellcheck="false" placeholder="产品发布函数名"></label>
+    <p class="muted" id="gPolicy"></p>
+    <fieldset><legend>业务成员 · 按勾选顺序排列</legend><div id="gMembers"></div><p id="gOrder" class="muted"></p></fieldset>
+    <fieldset id="gRawBox"><legend>未映射线字段 · 显式保留已有 raw 来源</legend><div id="gRaw"></div></fieldset>
+    <p class="muted">新建独占发送组、改名或删除可能改变生成的 C 接口；请同步核对 APP 调用点。工具不会修改手写 C。</p>
+    <section id="gPreviewBox" hidden><label>只读代码预览<select class="select mono" id="gFile"></select></label><pre id="gCode" class="code"></pre></section>
+  </div>
+  <footer><div id="gNote" role="status"></div><button class="btn" id="gDelete">删除组</button><button class="btn" id="gCancel">取消</button>
+    <button class="btn" id="gPreview">检查映射并预览</button><button class="btn primary" id="gApply">应用到草稿</button></footer>
+</dialog>
 <script src="app.js"></script>
 <script src="rte.js"></script>
+<script src="groups.js"></script>
 </body>
 </html>

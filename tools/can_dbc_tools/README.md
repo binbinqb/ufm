@@ -9,11 +9,11 @@ python -B tools/can_dbc_tools generate project/evb_body_demo/config/evb_body_dem
 python -B tools/can_dbc_tools check project/evb_body_demo/config/evb_body_demo.json
 ~~~
 
-生成的 app_signal_request_button_event 接收完整的 app_button_event_t。每次调用最多请求一次，成员只读上次软件受理的值。现阶段在 JSON 编辑组声明，producer 供生成接口说明与调用点审查使用，C 链接器不会限制调用者。
+生成的 app_signal_request_button_event 接收完整的 app_button_event_t。每次调用最多请求一次，成员只读上次软件受理的值。可在[信号组窗口](#dbc-05在工作台管理信号组)或原 JSON 中配置，producer 供生成接口说明与调用点审查使用，C 链接器不会限制调用者。
 
 ## 周期发送信号组（DBC-03）
 
-EVB 的 `actuator_state` 是可选的整组发布接口；模型声明 `direction: out`、唯一前台提交者 `producer`、失败策略 `on_reject: keep_last` 和有序成员。绑定文件中的 `tx_group_raw.actuator_state` 只登记未绑定的线字段，例如保留原始来源的 `StateChecksum`。二者分别回答“应用发布什么”和“剩余哪一位由旧线格式负责”。当前从 JSON 编辑，图形界面保存或另存会保留上述配置。
+EVB 的 `actuator_state` 是可选的整组发布接口；模型声明 `direction: out`、唯一前台提交者 `producer`、失败策略 `on_reject: keep_last` 和有序成员。绑定文件中的 `tx_group_raw.actuator_state` 只登记未绑定的线字段，例如保留原始来源的 `StateChecksum`。二者分别回答“应用发布什么”和“剩余哪一位由旧线格式负责”。在“信号组”窗口或原 JSON 中编辑；保存、另存会同时保留模型和 raw 来源。
 
 - APP 提供本轮局部结构体并调用 `app_signal_write_actuator_state(&state)`。成功只表示进入 RTE，不代表已打包、已入 CanIf 或对端收到。
 - 仅同一启用周期 TX 帧、完整覆盖该帧已映射字段且互不重叠。首版支持不带缩放/偏移的整数和枚举，线宽不超过 32 位；浮点、缩放量、事件和跨帧组拒绝生成，不静默退化为散写。
@@ -22,7 +22,7 @@ EVB 的 `actuator_state` 是可选的整组发布接口；模型声明 `directio
 
 ## 接收信号组
 
-在应用模型 JSON 中与 signals 同级配置 groups。可参考 src/tasks/cvm0146_evb/config/cvm0146_evb_signals.json 中的 actuator_cmd。接收组的 direction 为 in，members 按结构体字段顺序列出应用信号名。组名应避开信号名、signal_id、signal_status 和 count。所有成员须来自同一通道的同一接收报文。配置工具保留已有组，当前通过 JSON 编辑组。
+在应用模型 JSON 中与 signals 同级配置 groups。可参考 src/tasks/cvm0146_evb/config/cvm0146_evb_signals.json 中的 actuator_cmd。接收组的 direction 为 in，members 按结构体字段顺序列出应用信号名。组名应避开信号名、signal_id、signal_status 和 count。所有成员须来自同一通道的同一接收报文。“信号组”窗口可选择同帧成员并预览实际生成的接口。
 
 运行 python -B tools/can_dbc_tools generate src/tasks/cvm0146_evb/config/cvm0146_evb.json 后，用相同参数将 generate 换为 check 核对产物。APP 包含 app_signals.h，在前台调用 app_signal_read_actuator_cmd(&cmd, NULL)，只在返回 true 时使用 cmd。无组的工程保持原有接口。
 
@@ -95,6 +95,7 @@ python tools/can_dbc_tools gui src/tasks/cvm0146_evb/config/cvm0146_evb.json
 | 配置 | 现在如何设置 |
 |---|---|
 | 信号名称、类型、整数默认值、单一映射、原始码映射 | 在 RTE 信号窗口编辑。新建 RX 枚举时核对成员和原始码，缺项时先补齐枚举成员 |
+| 接收组、周期发送组、一次性事件组 | 在“信号组”窗口编辑、校验、预览；原有 JSON 格式继续支持 |
 | 共享枚举 | 在应用模型中为同组信号填写相同的 `enum_group` 和有序 `values`。现有组为 load_request、load_state、button_state |
 | 状态存储 | 在应用模型配置 `status`。内部和 TX 可用 full 或 valid。RX 使用 full，同一报文共享状态 |
 | 一个信号绑定多个 TX、应用单位换算、首次偏移 | 尚未提供配置。DBC 自身的比例和偏移由编解码处理 |
@@ -165,6 +166,17 @@ Body Demo 的 hardware_profile 为 evb_body_demo，正式 generate 会同时输�
 python -B tools/can_dbc_tools generate project/evb_body_demo/config/evb_body_demo.json
 python -B tools/can_dbc_tools check project/evb_body_demo/config/evb_body_demo.json
 ```
+
+## DBC-05：在工作台管理信号组
+
+从工具栏 **信号组** 打开编辑器；在“已有组”选择记录或“＋ 新建组”。基础信号名、类型以及与 DBC 线字段的绑定仍在 **RTE 信号** 编辑，不在此处重复声明。未建立具名模型的旧工程保持原样，不自动转换。
+
+1. 选择组类型、通道和报文。接收组可勾选同一帧内的一部分业务字段；发送组必须选齐本帧已映射字段，并填写唯一生产者。成员按勾选顺序排列；取消勾选后重新勾选会将该成员移至末尾。
+2. **周期发送**使用已有 `keep_last` 契约，未绑定线字段必须逐项确认其既有 raw 来源。例如 EVB 的 `actuator_state` 应保留 `StateChecksum`。**事件**使用 `drop`，不允许 raw 后备；例如 Body Demo 的 `button_event` 必须完整绑定，受理不代表硬件完成。
+3. **检查映射并预览**在临时副本上执行正式生成器，可查看实际类型、访问函数及绑定实现；不会写文件或改变工程草稿。**应用到草稿**通过同一分组校验后更新内存。取消不提交本组；保存或另存工程时才写 JSON。生成 C 仍是独立操作。
+4. 改名会迁移本组 raw 声明，删除组会删除该声明，不删除信号或映射。发送组建立、改名或删除可能改变公开 C 函数：请检查手写 APP 生产者的调用点，重新生成并构建目标。
+
+存储边界不变：`groups` 属于信号模型，`tx_group_raw` 属于产品绑定。没有引入新的工程格式、固件缓冲或运行时层。
 
 ## CAN-09.4 接收策略
 

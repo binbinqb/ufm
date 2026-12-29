@@ -128,6 +128,23 @@ class WebApi:
                 return {"error": str(exc)}
             return self._reply()
 
+    def group_data(self):
+        with self._lock:
+            try:
+                return self._session.group_data()
+            except Exception as exc:
+                return {"error": str(exc)}
+
+    def edit_group(self, original, name, spec, raw, preview):
+        with self._lock:
+            try:
+                files = self._session.edit_group(original, name, spec, raw, preview)
+            except Exception as exc:
+                return {"error": str(exc)}
+            if preview:
+                return {"files": files}
+            return self._reply()
+
     def validate(self):
         with self._lock:
             self._session.validate()
