@@ -1,0 +1,6 @@
+# Keil local settings and all build-derived candidate evidence.
+obj/
+*.uvoptx
+*.uvguix.*
+JLinkLog.txt
+JLinkSettings.ini

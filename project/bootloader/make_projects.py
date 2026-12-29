@@ -85,6 +85,14 @@ def target(base, directory, name, output, bench=False, app=False):
     for action in ("BeforeCompile", "BeforeMake", "AfterMake"):
         for n in t.findall(".//" + action + "/*"):
             n.text = "0" if n.tag.startswith("RunUserProg") else None
+    hook = relative(BOOT / "build_hooks.py", directory)
+    set_("BeforeMake/RunUserProg1", "1")
+    set_("BeforeMake/UserProg1Name", f'py -3 "{hook}" before {output}')
+    if not bench:
+        set_("AfterMake/RunUserProg1", "1")
+        set_("AfterMake/UserProg1Name", f'py -3 "{hook}" after {output} --compiler-include "$J"')
+        set_("AfterMake/nStopA1X", "2")
+    set_("BeforeMake/nStopB1X", "2")
     groups = t.find("Groups")
     groups.clear()
     for group_name, files in sources(app, bench).items():

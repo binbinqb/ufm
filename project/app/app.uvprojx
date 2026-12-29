@@ -66,23 +66,23 @@
             <nStopU2X />
           </BeforeCompile>
           <BeforeMake>
-            <RunUserProg1>0</RunUserProg1>
+            <RunUserProg1>1</RunUserProg1>
             <RunUserProg2>0</RunUserProg2>
-            <UserProg1Name />
+            <UserProg1Name>py -3 "..\bootloader\build_hooks.py" before app</UserProg1Name>
             <UserProg2Name />
             <UserProg1Dos16Mode />
             <UserProg2Dos16Mode />
-            <nStopB1X />
+            <nStopB1X>2</nStopB1X>
             <nStopB2X />
           </BeforeMake>
           <AfterMake>
-            <RunUserProg1>0</RunUserProg1>
+            <RunUserProg1>1</RunUserProg1>
             <RunUserProg2>0</RunUserProg2>
-            <UserProg1Name />
+            <UserProg1Name>py -3 "..\bootloader\build_hooks.py" after app --compiler-include "$J"</UserProg1Name>
             <UserProg2Name />
             <UserProg1Dos16Mode />
             <UserProg2Dos16Mode />
-            <nStopA1X />
+            <nStopA1X>2</nStopA1X>
             <nStopA2X />
           </AfterMake>
           <SelectedForBatchBuild>0</SelectedForBatchBuild>

@@ -17,7 +17,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def payload(path, start, limit):
+def _payload(path, start, limit):
     """Read a checksummed Intel HEX. Reject overlaps, after-EOF records and any out-of-slot data."""
     data = {}
     base = 0
@@ -55,7 +55,15 @@ def payload(path, start, limit):
         image[addr-start] = value
     sp, pc = struct.unpack_from("<II", image)
     require(sp == 0x2000F000 and pc & 1 and start+0x400 <= pc-1 < last, "invalid reset vectors")
-    return bytes(image), len(data), pc
+    entry = pc & ~1
+    require(entry in data and entry + 1 in data and image[entry-start:entry-start+2] != b"\xff\xff",
+            "reset handler missing or erased")
+    return bytes(image), len(data), pc, last - start
+
+
+def payload(path, start, limit):
+    """Read a slot and return the normalized image, addressed count, and PC."""
+    return _payload(path, start, limit)[:3]
 
 
 def check_ram(map_text, dis):
@@ -92,35 +100,47 @@ def check_ram(map_text, dis):
     return f"RAM exec=[{ram:#x},{ram+size:#x}) load={load:#x}; {branches} bounded branches/{bytes_seen} bytes"
 
 
+def verify_target(name, prefix, fromelf=None):
+    """Validate exactly one known target at its fixed link bounds."""
+    require(name in ("bootloader", "boot_bench", "app"), "unknown target")
+    start, end = (0, APP_BASE)
+    if name == "app":
+        start, end = APP_BASE, META_BASE
+    image, count, pc, raw_size = _payload(prefix.with_suffix(".hex"), start, end)
+    map_text = prefix.with_suffix(".map").read_text(errors="replace")
+    expected = re.search(r"Load Region LR_SLOT \(Base: (0x\w+), Size: (0x\w+), Max: (0x\w+)", map_text)
+    require(expected and int(expected[1],16)==start and int(expected[3],16)==end-start, "wrong MAP slot")
+    # AC6 LR_SLOT size is the raw load extent before host phrase padding.
+    load_size = int(expected[2], 16)
+    require(0 < load_size <= end - start, "MAP overflow")
+    require(load_size == raw_size and (load_size + 7) & ~7 == len(image), "MAP/HEX load extent mismatch")
+    require(re.search(r"\.uvprojx|Execution Region VECTOR_ROM", map_text), "missing vectors")
+    if name != "boot_bench":
+        for sym in ("FlashDrv_ProgramPhrase", "FlashDrv_EraseSector", "ram_command",
+                    "boot_protocol_request", "boot_protocol_poll",
+                    "UdsService34_RequestDownload", "UdsService36_TransferData"):
+            require(not re.search(r"^\s+"+sym+r"\s+0x\w+\s+Thumb Code", map_text, re.M),
+                    f"unexpected programming path in read-only {name}: {sym}")
+        for sym in ("Uds_Run", "Uds_Init", "UdsService22_ReadDataByIdentifier"):
+            require(re.search(r"^\s+"+sym+r"\s+0x\w+\s+Thumb Code", map_text, re.M),
+                    f"shared UDS path missing from {name}: {sym}")
+    if name == "boot_bench":
+        require(not re.search(r"^\s+Uds_Run\s+0x\w+\s+Thumb Code", map_text, re.M),
+                "engineering image must not contain a second dispatcher")
+        require(fromelf is not None, "engineering RAM proof needs fromelf")
+        dis = subprocess.check_output([str(fromelf), "--text", "-c", str(prefix.with_suffix(".axf"))])
+        print(check_ram(map_text, dis.decode(errors="replace")))
+    return image, count, pc
+
+
 def verify(fromelf, outdir):
     outdir.mkdir(parents=True, exist_ok=True)
-    for name, root, start, end in (("bootloader", BASE, 0, APP_BASE), ("boot_bench", BASE, 0, APP_BASE),
-                                    ("app", APP, APP_BASE, META_BASE)):
-        prefix = root/"obj"/name/name
-        image, count, pc = payload(prefix.with_suffix(".hex"), start, end)
-        map_text = prefix.with_suffix(".map").read_text(errors="replace")
-        expected = re.search(r"Load Region LR_SLOT \(Base: (0x\w+), Size: (0x\w+), Max: (0x\w+)", map_text)
-        require(expected and int(expected[1],16)==start and int(expected[3],16)==end-start, "wrong MAP slot")
-        require(start + int(expected[2],16) <= end, "MAP overflow")
-        require(re.search(r"\.uvprojx|Execution Region VECTOR_ROM", map_text), "missing vectors")
+    for name, root in (("bootloader", BASE), ("boot_bench", BASE), ("app", APP)):
+        prefix = root / "obj" / name / name
+        image, count, pc = verify_target(name, prefix, fromelf)
         if name == "app":
-            (outdir/"app.bin").write_bytes(image)
-        if name != "boot_bench":
-            for sym in ("FlashDrv_ProgramPhrase", "FlashDrv_EraseSector", "ram_command",
-                        "boot_protocol_request", "boot_protocol_poll",
-                        "UdsService34_RequestDownload", "UdsService36_TransferData"):
-                require(not re.search(r"^\s+"+sym+r"\s+0x\w+\s+Thumb Code", map_text, re.M),
-                        f"unexpected programming path in read-only {name}: {sym}")
-            for sym in ("Uds_Run", "Uds_Init", "UdsService22_ReadDataByIdentifier"):
-                require(re.search(r"^\s+"+sym+r"\s+0x\w+\s+Thumb Code", map_text, re.M),
-                        f"shared UDS path missing from {name}: {sym}")
-        if name == "boot_bench":
-            require(not re.search(r"^\s+Uds_Run\s+0x\w+\s+Thumb Code", map_text, re.M),
-                    "engineering image must not contain a second dispatcher")
-            dis = subprocess.check_output([str(fromelf), "--text", "-c", str(prefix.with_suffix(".axf"))])
-            print(check_ram(map_text, dis.decode(errors="replace")))
+            (outdir / "app.bin").write_bytes(image)
         print(f"{name}: {count} addressed bytes, packed={len(image)}, PC={pc:#x}, sha256={hashlib.sha256(image).hexdigest()}")
-
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
