@@ -27,6 +27,7 @@
 
 #define CVM_MB_CS_CODE(cs) (((cs) >> MESSAGE_BUFFER_CS_CODE_SHIFT) & 0xF)
 #define CVM_MB_CS_CODE_INACTIVE 0x0
+#define CVM_MB_CS_CODE_RX_OVERRUN 0x6
 #define CVM_MB_CS_CODE_TX_INACTIVE 0x8
 #define CVM_MB_CS_CODE_TX_REQUEST 0xC
 #define CVM_MB_CS_CODE_TX_REMOTE 0xE
@@ -133,7 +134,7 @@ static int can_flush_tx(int slot)
 	return 0;
 }
 
-static void can_init(const can_cfg_t *cfg)
+static int can_init(const can_cfg_t *cfg)
 {
 	FlexCanDrvType *drv = dev.drv;
 	uint32_t clock_hz = 0;
@@ -153,14 +154,33 @@ static void can_init(const can_cfg_t *cfg)
 	dev.bus_off_reported = false;
 
 	if (cfg == NULL)
-		return;
+		return CAN_INIT_INVALID;
 	if ((cfg->baud < 1000) || (cfg->baud > 1000000))
-		return;
+		return CAN_INIT_INVALID;
+	/* 旧调用者省略扩展参数时，沿用原有时序和中断优先级。 */
+	uint16_t sample_point = cfg->sample_point;
+	if (sample_point == 0U)
+		sample_point = 7500U;
+	if (sample_point != 7500U && sample_point != 8000U && sample_point != 8750U)
+		return CAN_INIT_INVALID;
+	if (cfg->tx_mailboxes > CVM_CAN_TX_MB_MAX)
+		return CAN_INIT_INVALID;
+	unsigned priority = cfg->irq_priority;
+	if (priority == 0U)
+		priority = SYS_PRIORITY_DEF;
+	else if (priority != 2U && priority != 3U)
+		return CAN_INIT_INVALID;
 	if (!ClockDrv_GetFreq(&cvm_mcu.clockDrv, CLOCKDRV_APB, &clock_hz) || (clock_hz == 0))
-		return;
+		return CAN_INIT_CLOCK;
 
 	if (drv->initHwPar.canRamNum == 0)
-		return;
+		return CAN_INIT_NO_RAM;
+
+	/* SDK 只搜索 8 到 126 个时间量子，预分频最大搜索到 1023。 */
+	if (clock_hz < cfg->baud * 8U)
+		return CAN_INIT_TIMING;
+	if (clock_hz / 1023U / cfg->baud > 126U)
+		return CAN_INIT_TIMING;
 
 	NVIC_ClearPendingIRQ(dev.irq_mb);
 	NVIC_ClearPendingIRQ(dev.irq_ored);
@@ -183,7 +203,20 @@ static void can_init(const can_cfg_t *cfg)
 	controller.errorIntEnable = true;
 	controller.warningIntEnable = true;
 
-	FlexCanDrv_BitTimingCalc(&controller.bitTiming, clock_hz, cfg->baud, 7500, 2000, 0);
+	FlexCanDrv_BitTimingCalc(&controller.bitTiming, clock_hz, cfg->baud, sample_point, 2000, 0);
+
+	/* SDK 写 CBT 时各段要减一，先挡住零值和字段溢出。 */
+	const FlexCanDrv_BitTimingType *timing = &controller.bitTiming;
+	if (timing->prescalerDiv == 0U || timing->prescalerDiv > 1024U)
+		return CAN_INIT_TIMING;
+	if (timing->propSeg == 0U || timing->propSeg > 64U)
+		return CAN_INIT_TIMING;
+	if (timing->phaseSeg1 == 0U || timing->phaseSeg1 > 32U)
+		return CAN_INIT_TIMING;
+	if (timing->phaseSeg2 == 0U || timing->phaseSeg2 > 32U)
+		return CAN_INIT_TIMING;
+	if (timing->resyncJumpWidth == 0U || timing->resyncJumpWidth > timing->phaseSeg2)
+		return CAN_INIT_TIMING;
 
 	total = 32u * drv->initHwPar.canRamNum;
 	uint16_t rx_count = total / 2;
@@ -192,6 +225,8 @@ static void can_init(const can_cfg_t *cfg)
 	uint16_t tx_count = total - rx_count;
 	if (tx_count > CVM_CAN_TX_MB_MAX)
 		tx_count = CVM_CAN_TX_MB_MAX;
+	if (cfg->tx_mailboxes != 0U)
+		tx_count = cfg->tx_mailboxes;
 	/*
 	 * 一个 RAM 块可放 32 个邮箱。以 32 个邮箱为例：
 	 *
@@ -201,7 +236,7 @@ static void can_init(const can_cfg_t *cfg)
 	 * 启动时只打开 MB0 接收，避免同一帧被多个邮箱重复接收。
 	 * 配置滤波器后，每条规则占用一个接收邮箱。
 	 */
-	static FlexCanDrv_MsgCfgType mailboxes[1 + CVM_CAN_TX_MB_MAX];
+	static FlexCanDrv_MsgCfgType mailboxes[2];
 	memset(mailboxes, 0, sizeof(mailboxes));
 	/* 清零后默认使用标准帧，ID 和掩码都为 0。 */
 	mailboxes[0].msgBufLen = 1;
@@ -209,33 +244,32 @@ static void can_init(const can_cfg_t *cfg)
 	mailboxes[0].dlc = DLC_BYTE_8;
 	mailboxes[0].intEnable = true;
 
-	for (unsigned slot = 0; slot < tx_count; ++slot) {
-		FlexCanDrv_MsgCfgType *tx = &mailboxes[slot + 1];
-		tx->msgBufId = (uint16_t)(rx_count + slot);
-		tx->msgBufLen = 1;
-		tx->msgType = FLEXCANDRV_MSGTYPE_TX;
-		tx->dlc = DLC_BYTE_8;
-	}
-	controller.msgNum = (uint8_t)(1 + tx_count);
+	/* SDK 从 msgBufId 起连续配置 msgBufLen 个同属性发送邮箱。 */
+	mailboxes[1].msgBufId = rx_count;
+	mailboxes[1].msgBufLen = tx_count;
+	mailboxes[1].msgType = FLEXCANDRV_MSGTYPE_TX;
+	mailboxes[1].dlc = DLC_BYTE_8;
+	controller.msgNum = 2;
 	controller.msgCfg = mailboxes;
 
 	FlexCanDrv_Configure(drv, &controller);
 
 	/* 冻结后才能设置 EACEN，让滤波器也能区分帧格式和远程帧。 */
 	if (can_freeze())
-		return;
+		return CAN_INIT_FREEZE;
 	FlexCanReg_SetCtrl2Eacen(drv->flexCanReg, 1);
 	if (can_unfreeze())
-		return;
+		return CAN_INIT_UNFREEZE;
 
 	/* 硬件准备好以后，才允许收发和读取状态。 */
 	dev.rx_count = (uint8_t) rx_count;
 	dev.tx_base = (uint8_t) rx_count;
 	dev.tx_count = (uint8_t) tx_count;
 
-	NVIC_SetPriority(dev.irq_mb, SYS_PRIORITY_DEF);
-	NVIC_SetPriority(dev.irq_ored, SYS_PRIORITY_DEF);
-	NVIC_SetPriority(dev.irq_err, SYS_PRIORITY_DEF);
+	NVIC_SetPriority(dev.irq_mb, priority);
+	NVIC_SetPriority(dev.irq_ored, priority);
+	NVIC_SetPriority(dev.irq_err, priority);
+	return CAN_INIT_OK;
 }
 
 static int can_send_mb(uint8_t mb, uint32_t id, uint32_t ide,
@@ -350,6 +384,14 @@ static int can_recv(can_msg_t *msg)
 		frame.msgBufId = (uint8_t)i;
 		FlexCanDrv_GetRxMsg(drv, &frame);
 
+		/* 用取帧前的 CODE 记录覆盖。仍交付最新帧，不重读邮箱或 ESR1。 */
+		if (code == CVM_MB_CS_CODE_RX_OVERRUN) {
+			uint32_t irq_mask = __get_PRIMASK();
+			__disable_irq();
+			dev.err_events |= CAN_ERR_RX_OVERRUN;
+			__set_PRIMASK(irq_mask);
+		}
+
 		memset(msg, 0, sizeof(*msg));
 		msg->id = frame.msgId;
 		msg->ide = (cs & MESSAGE_BUFFER_CS_IDE_MASK) != 0;
@@ -392,25 +434,12 @@ static void can_mark_unavailable(void)
 	dev.on_err = NULL;
 }
 
-static int can_filter(const can_filter_t *filter, int count)
+/* 仅内部允许零条规则，表示清空所有接收邮箱，保留发送邮箱。 */
+static int can_apply_filters(const can_filter_t *filter, int count)
 {
-	static const can_filter_t filter_rx_all = { .cid = 0, .msk = 0 };
-
-	/* A callback owns RX until explicitly unregistered. */
-	if (!dev.rx_count || dev.on_rx != NULL)
+	if (!dev.rx_count || dev.on_rx != NULL || count < 0 || count > dev.rx_count)
 		return -1;
-	if (count < 0)
-		return -1;
-	if (filter == NULL) {
-		if (count != 0)
-			return -1;
-		filter = &filter_rx_all;
-		count = 1;
-	} else if (count == 0) {
-		filter = &filter_rx_all;
-		count = 1;
-	}
-	if (count > dev.rx_count)
+	if (count > 0 && filter == NULL)
 		return -1;
 
 	if (can_freeze()) {
@@ -478,6 +507,21 @@ static int can_filter(const can_filter_t *filter, int count)
 		return -1;
 	}
 	return 0;
+}
+
+static int can_filter(const can_filter_t *filter, int count)
+{
+	static const can_filter_t accept_all = { .cid = 0, .msk = 0 };
+
+	/* 保留原接口约定，零条规则恢复全接收。 */
+	if (count == 0)
+		return can_apply_filters(&accept_all, 1);
+	return can_apply_filters(filter, count);
+}
+
+static int can_disable_rx(void)
+{
+	return can_apply_filters(NULL, 0);
 }
 
 static uint16_t can_err_events(const FlexCanDrv_ErrStatusType *errors)
@@ -621,6 +665,30 @@ static void can_set_rx_irq(void)
 	}
 }
 
+#if CONFIG_CAN_MANAGED == 1 && CONFIG_EVB_BODY_DEMO_NM_PROBE == 1
+/* 冻结应答后硬件不再生产新帧。只读标志，不清除未消费的 RX。 */
+static int frozen_idle(void)
+{
+	FlexCanRegType *reg = dev.drv->flexCanReg;
+
+	if (!dev.rx_count || !dev.tx_count)
+		return -1;
+	if (!FlexCanReg_GetFreezeAck(reg) || !FlexCanReg_GetNotReadyFlag(reg))
+		return -1;
+	for (unsigned i = 0; i < dev.rx_count; ++i) {
+		if (FlexCanDrv_GetMsgObjFlag(dev.drv, (uint8_t)i))
+			return 1;
+	}
+	for (unsigned i = 0; i < dev.tx_count; ++i) {
+		volatile uint32_t *words = can_mb_ptr((uint8_t)(dev.tx_base + i));
+		uint32_t code = CVM_MB_CS_CODE(words[0]);
+		if (code != CVM_MB_CS_CODE_INACTIVE && code != CVM_MB_CS_CODE_TX_INACTIVE)
+			return 1;
+	}
+	return 0;
+}
+#endif
+
 /* 分支可以直接返回，外层 can_ioctl 统一执行 va_end。 */
 static int handle_ioctl(int cmd, va_list args)
 {
@@ -686,6 +754,27 @@ static int handle_ioctl(int cmd, va_list args)
 			return 0;
 		}
 
+#if CONFIG_CAN_MANAGED == 1 && CONFIG_EVB_BODY_DEMO_NM_PROBE == 1
+	case CAN_IOCTL_FREEZE_IDLE:
+		if (!dev.rx_count)
+			return -1;
+		if (can_freeze() != 0)
+			return -1;
+		return frozen_idle();
+	case CAN_IOCTL_CHECK_FROZEN:
+		return frozen_idle();
+	case CAN_IOCTL_RESUME:
+		if (!dev.rx_count)
+			return -1;
+		if (can_unfreeze() != 0)
+			return -1;
+		/* 冻结应答撤销后仍须等控制器就绪，超时交给板级隔离。 */
+		for (unsigned retry = 0; retry < 100000U; ++retry) {
+			if (!FlexCanReg_GetNotReadyFlag(dev.drv->flexCanReg))
+				return 0;
+		}
+		return -1;
+#endif
 	case CAN_IOCTL_CLEAR_ERR: {
 			FlexCanDrv_ErrStatusType errors = {0};
 			uint32_t irq_mask;
@@ -736,6 +825,7 @@ const can_bus_t can1 = {
 	.send = can_send,
 	.recv = can_poll_recv,
 	.filt = can_filter,
+	.disable_rx = can_disable_rx,
 	.ioctl = can_ioctl,
 	.regs = CAN1,
 	.status = can_status,

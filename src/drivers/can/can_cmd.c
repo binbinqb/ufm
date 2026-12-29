@@ -280,11 +280,11 @@ static int cmd_can_func(int argc, char *argv[])
 
 			cfg.baud = baud;
 			cfg.silent = silent;
-			can_cmd->init(&cfg);
-#if CONFIG_CPU_CVM0146 == 1
-			/* A returned void init is not evidence that the controller is ready. */
-			can_status_t status;
 			emsg = CMD_ERR_EXEC;
+			int result = can_cmd->init(&cfg);
+			sys_verify(result == CAN_INIT_OK);
+#if CONFIG_CPU_CVM0146 == 1
+			can_status_t status;
 			sys_verify(can_cmd->status != NULL);
 			sys_verify(can_cmd->status(&status) == 0);
 #endif

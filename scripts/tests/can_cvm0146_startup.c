@@ -47,6 +47,7 @@ static bool clock_ok, bus_off, ack_error, pending_rx, owned;
 static bool abort_fails, error_interrupt;
 static bool nested_irq, malloc_fails;
 static unsigned rx_flag_reads, rx_clears, rx_gets, filter_calls, abort_calls, alloc_calls;
+static unsigned requested_baud, requested_sample, tx_slots, low_priorities;
 static unsigned abort_result_code = 9U;
 
 static void require(bool condition, const char *why)
@@ -67,17 +68,28 @@ bool ClockDrv_GetFreq(const int *clock, int source, uint32_t *hz)
 void NVIC_EnableIRQ(IRQn_Type irq) { enabled_mask |= 1U << irq; ++enable_calls; }
 void NVIC_DisableIRQ(IRQn_Type irq) { enabled_mask &= ~(1U << irq); }
 void NVIC_ClearPendingIRQ(IRQn_Type irq) { (void)irq; ++pending_clears; }
-void NVIC_SetPriority(IRQn_Type irq, unsigned priority) { (void)irq; (void)priority; }
+void NVIC_SetPriority(IRQn_Type irq, unsigned priority)
+{
+    if (priority == 3U)
+        low_priorities |= 1U << irq;
+}
 
 void FlexCanDrv_GetDefaultCfg(FlexCanDrv_ControllerCfgType *cfg) { memset(cfg, 0, sizeof(*cfg)); }
 void FlexCanDrv_BitTimingCalc(FlexCanDrv_BitTimingType *timing, uint32_t hz, uint32_t baud,
                               uint16_t sample, uint16_t sjw, uint8_t fd)
 {
-    (void)timing; (void)hz; (void)baud; (void)sample; (void)sjw; (void)fd;
+    (void)hz; (void)sjw; (void)fd;
+    requested_baud = baud;
+    requested_sample = sample;
+    *timing = (FlexCanDrv_BitTimingType){
+        .prescalerDiv = 6, .propSeg = 6, .phaseSeg1 = 5, .phaseSeg2 = 4, .resyncJumpWidth = 3
+    };
 }
 void FlexCanDrv_Configure(FlexCanDrvType *drv, const FlexCanDrv_ControllerCfgType *cfg)
 {
     require(drv == devices[port] && cfg->msgNum != 0U, "wrong configured instance");
+    require(cfg->msgCfg[1].msgBufId == 16U, "TX boundary");
+    tx_slots = cfg->msgCfg[1].msgBufLen;
     ++configure_calls;
 }
 void FlexCanDrv_GetErrorStatusFlag(FlexCanDrvType *drv, FlexCanDrv_ErrStatusType *status)
@@ -269,11 +281,15 @@ static void check_ownership(const char *name)
         rx_irq[port]();
         require(rx_gets == 1U && !pending_rx, "owner ISR missed frame");
     } else if (!strcmp(name, "own-shell-filt")) {
+        require(bus->disable_rx() != 0, "disabled RX under active owner");
         cmd_can.func(2, filt);
         require(!rx_clears && !filter_calls, "owned shell filter touched mailbox");
         cmd_can.func(3, irq_off);
         cmd_can.func(2, filt);
         require(rx_clears == 16U && filter_calls == 1U, "unowned filter failed");
+        require(bus->disable_rx() == 0, "TX only rejected");
+        require(rx_clears == 32U && filter_calls == 1U, "RX mailbox rearmed");
+        require(bus->filt(NULL, 0) == 0 && filter_calls == 2U, "legacy accept-all changed");
     } else if (!strcmp(name, "own-rx-flush")) {
         require(bus->ioctl(CAN_IOCTL_FLUSH_RX0) != 0, "owned RX0 flush accepted");
         require(bus->ioctl(CAN_IOCTL_FLUSH_RX) != 0, "owned RX flush accepted");
@@ -302,6 +318,58 @@ static void run_case(const char *name)
     char port_name[] = { (char)('0' + port), 0 };
     char *select_bus[] = { "can", "bus", port_name };
     char *init[] = { "can", "init" };
+    if (!strcmp(name, "controller")) {
+        can_cfg_t custom = {.baud = 250000U, .sample_point = 8000U,
+                            .tx_mailboxes = 8U, .irq_priority = 3U};
+        clock_ok = true;
+        require(bus->init(&custom) == CAN_INIT_OK, "custom startup");
+        require(requested_baud == 250000U && requested_sample == 8000U, "bit timing");
+        require(tx_slots == 8U && low_priorities == all_irqs, "TX slots and priorities");
+        custom.tx_mailboxes = 17U;
+        require(bus->init(&custom) == CAN_INIT_INVALID, "oversized TX partition");
+        custom.tx_mailboxes = 8U;
+        custom.irq_priority = 1U;
+        require(bus->init(&custom) == CAN_INIT_INVALID, "reserved priority");
+        custom.irq_priority = 2U;
+        custom.sample_point = 9999U;
+        require(bus->init(&custom) == CAN_INIT_INVALID, "invalid sample point");
+        require(configure_calls == 1U, "invalid configuration reached hardware");
+        return;
+    }
+    if (!strcmp(name, "rx-overrun")) {
+        can_status_t status;
+        can_msg_t msg;
+        volatile uint32_t *cs = &host_regs[port].MSGBUF[0];
+        clock_ok = true;
+        require(bus->init(&cfg) == CAN_INIT_OK, "startup failed");
+        pending_rx = true;
+        *cs = 7U << 24;
+        require(bus->recv(&msg) != 0 && pending_rx, "busy mailbox consumed");
+        *cs = 2U << 24;
+        require(bus->recv(&msg) == 0, "full mailbox missed");
+        require(bus->status(&status) == 0 && status.events == 0, "false overrun");
+
+        *cs = 6U << 24;
+        pending_rx = true;
+        ack_error = true;
+        require(bus->recv(&msg) == 0 && msg.data[0] == 0x42, "latest frame missing");
+        require(bus->status(&status) == 0, "status unavailable");
+        require(status.events == (CAN_ERR_RX_OVERRUN | CAN_ERR_ACK), "lost event");
+        require(bus->ioctl(CAN_IOCTL_CLEAR_ERR) == 0, "clear failed");
+        require(bus->status(&status) == 0 && status.events == 0, "sticky after clear");
+
+        require(bus->ioctl(CAN_IOCTL_ISR_RX0, rx_notify) == 0, "RX registration");
+        pending_rx = true;
+        rx_irq[port]();
+        require(rx_calls == 1 && !pending_rx, "ISR delivery");
+        require(bus->status(&status) == 0 && status.events == CAN_ERR_RX_OVERRUN,
+                "wrong ISR event");
+        require(bus->status(&status) == 0 && status.events == CAN_ERR_RX_OVERRUN,
+                "poll consumed latch");
+        require(bus->init(&cfg) == CAN_INIT_OK, "restart failed");
+        require(bus->status(&status) == 0 && status.events == 0, "stale overrun");
+        return;
+    }
     if (!strncmp(name, "shell-", 6)) {
         cmd_can.func(3, select_bus);
         require(can_cmd == bus, "shell selected wrong bus");
@@ -320,11 +388,11 @@ static void run_case(const char *name)
     }
     if (!strcmp(name, "failed-reinit")) {
         clock_ok = true;
-        bus->init(&cfg);
+        require(bus->init(&cfg) == CAN_INIT_OK, "startup failed");
         require(bus->ioctl(CAN_IOCTL_ISR_RX0, rx_notify) == 0, "initial RX");
         require(bus->ioctl(CAN_IOCTL_ISR_ERR, err_notify) == 0, "initial ERR");
         clock_ok = false;
-        bus->init(&cfg);
+        require(bus->init(&cfg) == CAN_INIT_CLOCK, "wrong clock failure");
         check_status(false);
         require(enabled_mask == 0, "old IRQ enabled");
         require(bus->ioctl(CAN_IOCTL_ISR_RX0, rx_notify) != 0, "reinit accepted RX");
@@ -346,7 +414,7 @@ static void run_case(const char *name)
         volatile uint32_t *word;
 
         clock_ok = true;
-        bus->init(&cfg);
+        require(bus->init(&cfg) == CAN_INIT_OK, "startup failed");
         word = &host_regs[port].MSGBUF[4U * 16U];
         *word = 0xCU << 24; /* first TX slot has a pending request */
         require(bus->ioctl(CAN_IOCTL_FLUSH_TX0) == 0, "flush success");
@@ -362,7 +430,7 @@ static void run_case(const char *name)
     }
     if (!strcmp(name, "ready")) {
         clock_ok = true;
-        bus->init(&cfg);
+        require(bus->init(&cfg) == CAN_INIT_OK, "startup failed");
         check_status(true);
         require(bus->ioctl(CAN_IOCTL_ISR_RX0, rx_notify) == 0, "RX registration");
         require(bus->ioctl(CAN_IOCTL_ISR_ERR, err_notify) == 0, "ERR registration");

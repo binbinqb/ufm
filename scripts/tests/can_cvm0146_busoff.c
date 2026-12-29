@@ -87,7 +87,10 @@ void FlexCanDrv_GetDefaultCfg(FlexCanDrv_ControllerCfgType *cfg) { memset(cfg, 0
 void FlexCanDrv_BitTimingCalc(FlexCanDrv_BitTimingType *timing, uint32_t hz, uint32_t baud,
                              uint16_t sample, uint16_t sjw, uint8_t fd)
 {
-    (void)timing; (void)hz; (void)baud; (void)sample; (void)sjw; (void)fd;
+    (void)hz; (void)baud; (void)sample; (void)sjw; (void)fd;
+    *timing = (FlexCanDrv_BitTimingType){
+        .prescalerDiv = 6, .propSeg = 6, .phaseSeg1 = 5, .phaseSeg2 = 4, .resyncJumpWidth = 3
+    };
 }
 
 void FlexCanDrv_Configure(FlexCanDrvType *drv, const FlexCanDrv_ControllerCfgType *cfg)

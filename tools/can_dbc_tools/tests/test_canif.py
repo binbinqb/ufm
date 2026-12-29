@@ -26,7 +26,7 @@ class CanIfTest(unittest.TestCase):
                     start = driver.index("static int can_send_slot(")
                     end = driver.index("static int can_recv(", start)
                     (root / "send.inc").write_text(driver[start:end], encoding="utf-8")
-                    init = driver[driver.index("static void can_init("):driver.index("static int can_send_mb(")]
+                    init = driver[driver.index("static int can_init("):driver.index("static int can_send_mb(")]
                     filters = driver[driver.index("static void can_mark_unavailable("):
                                      driver.index("static uint16_t can_err_events(")]
                     (root / "config.inc").write_text(init + filters, encoding="utf-8")

@@ -272,7 +272,12 @@ int jcan_init(void)
 	const can_bus_t *can_bus = jcan_bus_list[jcan_cmd.ch];
 	can_cfg_t can_cfg = CAN_CFG_DEF;
 	can_cfg.baud = jcan_cmd.baud;
-	can_bus->init(&can_cfg);
+	int result = can_bus->init(&can_cfg);
+	if (result != CAN_INIT_OK)
+		return result;
+	can_status_t status;
+	if (can_bus->status == NULL || can_bus->status(&status) != 0)
+		return -1;
 	if(jcan_cmd.nr_of_filter) {
 		can_bus->filt(&jcan_cmd_filter[0], jcan_cmd.nr_of_filter);
 	}

@@ -9,7 +9,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parents[1] / "src"
 SDK = SRC / "cpu/cvm0146/sdk"
-CASES = ("cold-rx", "cold-err", "cold-clear", "cold-remove", "regs", "flush", "ready",
+CASES = ("controller", "rx-overrun", "cold-rx", "cold-err", "cold-clear", "cold-remove", "regs", "flush", "ready",
          "failed-reinit", "shell-fail", "shell-ready", "shell-busoff", "shell-owned",
          "own-cold-flush", "own-shell-recv", "own-shell-filt", "own-rx-poll",
          "own-rx-flush", "own-tx-idle", "own-tx-code9", "own-tx-code4",

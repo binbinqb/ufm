@@ -40,7 +40,23 @@ typedef struct {
 	uint32_t baud;
 	uint32_t silent : 1;
 	uint32_t loopback : 1;
+#if CONFIG_CPU_CVM0146 == 1
+	uint32_t sample_point : 14; /**< Target in 0.01 percent. Zero selects 75 percent. */
+	uint32_t tx_mailboxes : 8;  /**< Shared slots from MB16. Zero selects 16. */
+	uint32_t irq_priority : 8;  /**< Same priority for RX and errors. Zero uses system default. */
+#endif
 } can_cfg_t;
+
+/** @brief Controller initialization results. A successful init still requires a status check. */
+enum {
+	CAN_INIT_OK = 0,
+	CAN_INIT_INVALID = -1,
+	CAN_INIT_CLOCK = -2,
+	CAN_INIT_NO_RAM = -3,
+	CAN_INIT_TIMING = -4,
+	CAN_INIT_FREEZE = -5,
+	CAN_INIT_UNFREEZE = -6
+};
 
 /** @brief Hardware acceptance filter; a mask bit of zero ignores that key bit. */
 typedef struct {
@@ -109,7 +125,8 @@ typedef enum {
 #define CAN_ERR_RX_WARN		(1u << 7)
 #define CAN_ERR_BUS_OFF		(1u << 8)
 #define CAN_ERR_BUS_OFF_DONE	(1u << 9)
-#define CAN_ERR_OVERFLOW	(1u << 10)
+#define CAN_ERR_OVERFLOW	(1u << 10) /**< ESR1 error overrun. */
+#define CAN_ERR_RX_OVERRUN	(1u << 11) /**< RX mailbox CODE 6 observed, not a lost-frame count. */
 
 typedef struct {
 	can_node_state_t state; /* error active / passive / bus off */
@@ -152,6 +169,11 @@ enum {
 enum {
 	CAN_IOCTL_ISR_ERR = 0x70,   /* arg: can_err_handler_t */
 	CAN_IOCTL_CLEAR_ERR = 0x71, /* arg: none, clear latched events */
+
+	/* 仅 CAN0/1 受管 NM 台架前台使用，不带参数。冻结后仍须核对软件队列。 */
+	CAN_IOCTL_FREEZE_IDLE = 0x80, /**< 请求冻结并核对邮箱，0 空闲，1 有活动，负值不确定。 */
+	CAN_IOCTL_CHECK_FROZEN,       /**< 只读复核，返回值同上。 */
+	CAN_IOCTL_RESUME,             /**< 退出冻结并等待就绪，0 成功，负值失败。 */
 };
 #endif
 
@@ -168,7 +190,11 @@ enum {
  *       CODE 0/8 (reusable). It does not prove physical cancellation or delivery.
  */
 typedef struct {
-	void (*init)(const can_cfg_t *cfg); /**< Initialize; the default filter accepts all. */
+	/** @brief Return CAN_INIT_OK or a negative CAN_INIT_* reason.
+	 * Passing NULL invalidates callbacks and readiness, then returns CAN_INIT_INVALID.
+	 * This software cleanup does not confirm a physical stop.
+	 */
+	int (*init)(const can_cfg_t *cfg);
 	int (*send)(const can_msg_t *msg);  /**< Nonblocking submission to an available TX mailbox, not delivery. */
 	int (*recv)(can_msg_t *msg);       /**< Nonblocking read from an available RX mailbox. */
 	int (*filt)(const can_filter_t *filter, int n); /**< Configure hardware RX filters. */
@@ -179,6 +205,8 @@ typedef struct {
 #if CONFIG_CPU_CVM0146 == 1
 	/** @brief Sample confinement, TEC/REC, latched events and observed Bus-Off generation; 0 on success. */
 	int (*status)(can_status_t *status);
+	/** @brief Disable all RX mailboxes before callback registration. TX stays available. */
+	int (*disable_rx)(void);
 #endif
 } can_bus_t;
 
