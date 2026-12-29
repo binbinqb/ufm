@@ -16,6 +16,7 @@
 #include "app_signals.h"
 #include "body_demo.h"
 #include "canif.h"
+#include "dbc_bindings.h"
 #include "dbc_generated_can0.h"
 #include "dbc_generated_can1.h"
 #include "ulp/adc.h"
@@ -28,14 +29,16 @@
 
 static bool fail_event_action;
 
-bool __real_app_signal_write_button_event_action(app_button_event_action_t value);
-bool __wrap_app_signal_write_button_event_action(app_button_event_action_t value)
+bool __real_app_signal_request_button_event(const app_button_event_t *value);
+bool __wrap_app_signal_request_button_event(const app_button_event_t *value)
 {
     if (fail_event_action) {
+        app_button_event_t invalid = *value;
         fail_event_action = false;
-        return false;
+        invalid.button_event_action = (app_button_event_action_t)2;
+        return __real_app_signal_request_button_event(&invalid);
     }
-    return __real_app_signal_write_button_event_action(value);
+    return __real_app_signal_request_button_event(value);
 }
 
 static uint32_t now_ms;
@@ -845,9 +848,17 @@ static void test_event_queue(void)
         assert(fill < 100U);
     }
     assert(fill != 0);
+    uint8_t seq;
+    uint32_t stamp;
+    assert(app_signal_read_button_event_seq(&seq, NULL) && seq == 1u);
+    assert(app_signal_read_button_event_at_ms(&stamp, NULL));
     key_release(KEY_S2); /* one event rejected by software queue; not an automatic retry */
     assert(app_signal_read_heartbeat_event_reject_count(&rejected, NULL) && rejected == 1U);
     send_result[0] = CAN_SEND_OK;
+    uint32_t retained;
+    assert(app_signal_read_button_event_seq(&seq, NULL) && seq == 1u);
+    assert(app_signal_read_button_event_at_ms(&retained, NULL) && retained == stamp);
+    assert(can0_button_event.occurrence_seq == 1u);
     for (unsigned i = 0; i < fill + 2; ++i)
         step(0);
     assert(count_frames(0x181U, 0) == 1);
@@ -927,9 +938,16 @@ static void test_event_partial(void)
 {
     init_at(0);
     arm_keys();
+    uint8_t seq;
+    app_button_event_t bad = {.button_event_id = APP_BUTTON_EVENT_ID_INVALID};
+
+    assert(!app_signal_request_button_event(NULL));
+    assert(!app_signal_request_button_event(&bad));
+    assert(!app_signal_read_button_event_seq(&seq, NULL));
     fail_event_action = true;
     key_press(KEY_S2);
-    assert(!fail_event_action); /* injection hit a real generated setter call site */
+    assert(!app_signal_read_button_event_seq(&seq, NULL));
+    assert(!fail_event_action); /* the generated request rejected a malformed action */
     assert(count_frames(0x181U, 0) == 0U);
     uint16_t rejects;
     assert(app_signal_read_heartbeat_event_reject_count(&rejects, NULL) && rejects == 1U);
@@ -940,7 +958,38 @@ static void test_event_partial(void)
     assert(count_frames(0x181U, 0) == 1U);
     can_msg_t msg = last_frame(0x181U, 0);
     assert(msg.data[0] == 0U && msg.data[1] == 2U);
-    printf("event setter fault: one reject, no partial publish, independent next edge\n");
+    assert(app_signal_read_button_event_seq(&seq, NULL) && seq == 2u);
+    assert(!app_signal_request_button_event(&bad));
+    assert(app_signal_read_button_event_seq(&seq, NULL) && seq == 2u);
+    /* 没有本次事件时，绕过应用层请求也不能重发上一次的载荷。 */
+    assert(!DbcComm_SendByIndex(&dbc_can0, 1u));
+    assert(count_frames(0x181U, 0) == 1U);
+    /* 禁发发生在打包回调之前。重新使能不能补发，也不能阻止下一次请求。 */
+    app_button_event_t edge = {
+        .button_event_id = APP_BUTTON_EVENT_ID_S4,
+        .button_event_action = APP_BUTTON_EVENT_ACTION_PRESS,
+        .button_event_seq = UINT8_MAX,
+        .button_event_at_ms = UINT32_MAX
+    };
+    dbc_can0_bind_enable_tx(false);
+    assert(!app_signal_request_button_event(&edge));
+    assert(app_signal_read_button_event_seq(&seq, NULL) && seq == 2u);
+    dbc_can0_bind_enable_tx(true);
+    step(0);
+    assert(count_frames(0x181U, 0) == 1U);
+    assert(app_signal_request_button_event(&edge));
+    edge.button_event_seq = 0u;
+    edge.button_event_at_ms = 0u;
+    step(0);
+    msg = last_frame(0x181U, 0);
+    const uint8_t maximum[] = {6u, 255u, 255u, 255u, 255u, 255u};
+    assert(msg.dlc == sizeof(maximum));
+    assert(memcmp(msg.data, maximum, sizeof(maximum)) == 0);
+    assert(app_signal_request_button_event(&edge));
+    step(0);
+    assert(count_frames(0x181U, 0) == 3u);
+    assert(app_signal_read_button_event_seq(&seq, NULL) && seq == 0u);
+    printf("invalid event action: one reject, no partial publish, independent next edge\n");
 }
 
 static void test_adc_isolated(unsigned failed)

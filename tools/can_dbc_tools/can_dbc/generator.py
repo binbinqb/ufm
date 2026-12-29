@@ -296,8 +296,11 @@ def render(plan):
                 continue
             compact_frames.add(frame.symbol)
 
+    events = {}
+    if rte:
+        events = {g["symbol"]: g for g in app["event_groups"]}
     for group in groups:
-        context = dict(group, ch=group["channel"], signals=signals, tx_fields=tx_fields,
+        context = dict(group, events=events, ch=group["channel"], signals=signals, tx_fields=tx_fields,
                        rx_fields=rx_fields, compact_tx=compact_tx, compact_frames=compact_frames,
                        **overview_context)
         for ext in (".h", ".c"):
@@ -321,6 +324,7 @@ def render(plan):
             "aliases": app.get("aliases", []),
             "rx_groups": app.get("rx_groups", []),
             "tx_groups": app.get("tx_groups", []),
+            "events": events,
             "bindings_file": plan.app_bindings.get("_file", "app_bindings.json"),
         }
         context.update(overview_context)

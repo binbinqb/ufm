@@ -53,6 +53,23 @@ bool app_signal_write_{{ group.name }}(const app_{{ group.name }}_t *value)
 }
 
 {% endfor %}
+{% for group in events.values() %}
+void rte_record_{{ group.name }}(const app_{{ group.name }}_t *value)
+{
+    /* 只记录已受理的事件。拒绝不会改变上一次可读的值或时间。 */
+{% for s in group.members %}
+    rte_store.{{ s.name }}_value = value->{{ s.name }};
+{% if s.status_full %}
+    rte_store.{{ s.status_member }}.valid = true;
+    rte_store.{{ s.status_member }}.generation++;
+    rte_store.{{ s.status_member }}.updated_ms = now;
+{% else %}
+    rte_store.{{ s.status_member }} = true;
+{% endif %}
+{% endfor %}
+}
+
+{% endfor %}
 void app_signal_init(void)
 {
     now = 0;

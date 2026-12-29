@@ -1,5 +1,16 @@
 # can_dbc_tools
 
+## 事件信号组（DBC-04）
+
+以 [Body Demo 应用模型](../../project/evb_body_demo/config/signals.json) 的 button_event 为例。在 groups 中配置 direction 为 out、producer 为 demo_event、on_reject 为 drop，members 按应用字段名列出完整载荷。工程中对应 TX 周期须为 0。事件组禁止 tx_group_raw 回填，禁止跨帧、缺项、重复提交者和交叉占用。只支持不带缩放和偏移的整数及枚举，线宽至多 32 位。事件枚举中名为 INVALID 的选项不可提交。
+
+~~~sh
+python -B tools/can_dbc_tools generate project/evb_body_demo/config/evb_body_demo.json
+python -B tools/can_dbc_tools check project/evb_body_demo/config/evb_body_demo.json
+~~~
+
+生成的 app_signal_request_button_event 接收完整的 app_button_event_t。每次调用最多请求一次，成员只读上次软件受理的值。现阶段在 JSON 编辑组声明，producer 供生成接口说明与调用点审查使用，C 链接器不会限制调用者。
+
 ## 周期发送信号组（DBC-03）
 
 EVB 的 `actuator_state` 是可选的整组发布接口；模型声明 `direction: out`、唯一前台提交者 `producer`、失败策略 `on_reject: keep_last` 和有序成员。绑定文件中的 `tx_group_raw.actuator_state` 只登记未绑定的线字段，例如保留原始来源的 `StateChecksum`。二者分别回答“应用发布什么”和“剩余哪一位由旧线格式负责”。当前从 JSON 编辑，图形界面保存或另存会保留上述配置。

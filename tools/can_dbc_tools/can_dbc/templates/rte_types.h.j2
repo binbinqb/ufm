@@ -44,4 +44,14 @@ typedef struct
 {% endfor %}
 } app_{{ group.name }}_t;
 {% endfor %}
+{% for group in events.values() %}
+
+/** @brief 一次业务事件的完整载荷，调用者持有。 */
+typedef struct
+{
+{% for member in group.members %}
+    {{ member.type }} {{ member.name }};
+{% endfor %}
+} app_{{ group.name }}_t;
+{% endfor %}
 #endif

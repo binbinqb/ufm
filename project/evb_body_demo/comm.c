@@ -16,7 +16,7 @@
  *            -> dbc_bind_rx_elapsed -> observe_permit -> canif_rx_run
  *                   comm_dbc_receive -> dbc_bind_receive_timed -> observe_permit
  * APP        -> comm_enter_remote / comm_take_permit_gap
- *            -> comm_event_send -> can0_button_event_send
+ *            -> comm_event_send -> app_signal_request_button_event
  * Loop TX    -> dbc_bind_tx_elapsed -> canif_tx_run -> observe_ports
  *
  * Fault at RX or TX:
@@ -566,10 +566,10 @@ bool comm_rgb_seen(void)
     return rgb_seen;
 }
 
-bool comm_event_send(void)
+bool comm_event_send(const app_button_event_t *event)
 {
     if (!ready)
         return false;
-    return can0_button_event_send();
+    return app_signal_request_button_event(event);
 }
 

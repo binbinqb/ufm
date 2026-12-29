@@ -21,6 +21,9 @@
 #include "dbc_scaled.h"
 #include "dbc_bindings.h"
 #include <float.h>
+{% if events %}
+#include <stddef.h>
+{% endif %}
 
 {% for f in rx_frames %}
 /* CAN{{ f.channel }} {{ f.msg.name }}: publish only after the whole frame was accepted. */
@@ -51,6 +54,35 @@ void rte_invalidate_{{ f.symbol }}(void)
 
 {% endfor %}
 {% for f in tx_frames %}
+{% if f.symbol in events %}
+{% set group = events[f.symbol] %}
+bool app_signal_request_{{ group.name }}(const app_{{ group.name }}_t *value)
+{
+    struct {{ f.codec }}_t snapshot = {0};
+
+    if (value == NULL)
+        return false;
+{% for check in group.checks %}
+    if ({{ check }})
+        return false;
+{% endfor %}
+
+{% for s in group.members %}
+{% if s.encode is defined %}
+    static const {{ s.desc.ctype }} {{ s.name }}_codes[] = { {{ s.encode|join(", ") }} };
+    snapshot.{{ s.desc.member }} = {{ s.name }}_codes[value->{{ s.name }}];
+{% else %}
+    snapshot.{{ s.desc.member }} = ({{ s.desc.ctype }})value->{{ s.name }};
+{% endif %}
+{% endfor %}
+    if (!dbc_request_{{ f.symbol }}(&snapshot))
+        return false;
+
+    rte_record_{{ group.name }}(value);
+    return true;
+}
+
+{% else %}
 /* CAN{{ f.channel }} {{ f.msg.name }}: only the caller can publish this snapshot. */
 bool rte_prepare_{{ f.symbol }}(struct {{ f.codec }}_t *snapshot)
 {
@@ -112,4 +144,5 @@ bool rte_prepare_{{ f.symbol }}(struct {{ f.codec }}_t *snapshot)
     return true;
 }
 
+{% endif %}
 {% endfor %}

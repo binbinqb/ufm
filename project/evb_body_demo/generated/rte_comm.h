@@ -15,7 +15,8 @@ void rte_invalidate_can1_rgb_command(void);
 struct dbc_generated_can0_lamp_state_t;
 bool rte_prepare_can0_lamp_state(struct dbc_generated_can0_lamp_state_t *snapshot);
 struct dbc_generated_can0_button_event_t;
-bool rte_prepare_can0_button_event(struct dbc_generated_can0_button_event_t *snapshot);
+/** @brief 内部同步打包入口，返回后不保留事件指针。 */
+bool dbc_request_can0_button_event(const struct dbc_generated_can0_button_event_t *snapshot);
 struct dbc_generated_can0_button_state_t;
 bool rte_prepare_can0_button_state(struct dbc_generated_can0_button_state_t *snapshot);
 struct dbc_generated_can1_rgb_state_t;

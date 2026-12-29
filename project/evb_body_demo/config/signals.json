@@ -1,5 +1,16 @@
 {
   "version": 1,
+  "groups": {
+    "button_event": {
+      "direction": "out",
+      "producer": "demo_event",
+      "on_reject": "drop",
+      "members": [
+        "button_event_id", "button_event_action",
+        "button_event_seq", "button_event_at_ms"
+      ]
+    }
+  },
   "signals": {
     "lamp_cmd_red_request": {
       "type": "enum",

@@ -10,6 +10,11 @@ void rte_invalidate_{{ f.symbol }}(void);
 {% endfor %}
 {% for f in tx_frames %}
 struct {{ f.codec }}_t;
+{% if f.symbol in events %}
+/** @brief 内部同步打包入口，返回后不保留事件指针。 */
+bool dbc_request_{{ f.symbol }}(const struct {{ f.codec }}_t *snapshot);
+{% else %}
 bool rte_prepare_{{ f.symbol }}(struct {{ f.codec }}_t *snapshot);
+{% endif %}
 {% endfor %}
 #endif

@@ -41,7 +41,7 @@ def build_groups(groups, signals, rows, raw_fields):
     reserved = set("auto break case char const continue default do double else enum extern float for "
                    "goto if inline int long register restrict return short signed sizeof static struct "
                    "switch typedef union unsigned void volatile while bool true false NULL".split())
-    result = {"in": [], "out": []}
+    result = {"in": [], "out": [], "events": []}
     if not isinstance(raw_fields, dict):
         raise ValueError("tx_group_raw must be an object")
     used_raw = set()
@@ -54,8 +54,8 @@ def build_groups(groups, signals, rows, raw_fields):
             if (set(spec) != {"direction", "members", "producer", "on_reject"}
                     or not isinstance(spec["producer"], str)
                     or not re.fullmatch("[a-z][a-z0-9_]*", spec["producer"])
-                    or spec["on_reject"] != "keep_last"):
-                raise ValueError(f"{name}: TX group needs a producer and keep_last policy")
+                    or spec["on_reject"] not in ("keep_last", "drop")):
+                raise ValueError(f"{name}: TX group needs a producer and keep_last or drop policy")
         elif direction != "in" or set(spec) != {"direction", "members"}:
             raise ValueError(f"{name}: invalid RX group")
         names = spec["members"]
@@ -73,8 +73,9 @@ def build_groups(groups, signals, rows, raw_fields):
         entry = dict(name=name, members=members, status_member=members[0]["status_member"])
         if direction == "out":
             symbol = members[0]["desc"]["symbol"]
-            if members[0]["desc"]["period"] == 0:
-                raise ValueError(f"{name}: event delivery is not periodic group publication")
+            event = members[0]["desc"]["period"] == 0
+            if event != (spec["on_reject"] == "drop"):
+                raise ValueError(f"{name}: events require drop, periodic groups require keep_last")
             mapped = {s["name"] for s in signals if s.get("desc", {}).get("symbol") == symbol}
             if set(names) != mapped:
                 raise ValueError(f"{name}: group must own every mapped field in its frame")
@@ -84,13 +85,21 @@ def build_groups(groups, signals, rows, raw_fields):
             if (not isinstance(raw, list) or not all(isinstance(f, str) for f in raw)
                     or len(raw) != len(unbound) or set(raw) != unbound):
                 raise ValueError(f"{name}: declare the unbound wire fields in tx_group_raw")
+            if event and (unbound or name in raw_fields):
+                raise ValueError(f"{name}: an event requires every wire field, no raw fallback")
             checks = []
             for item in members:
                 if item.get("tx_group"):
                     raise ValueError(f"{item['name']}: overlapping TX groups")
                 item["tx_group"] = name
                 checks.extend(tx_member_checks(item))
-            entry.update(producer=spec["producer"], checks=checks)
+                if event:
+                    if "INVALID" in item.get("enum_values", []):
+                        checks.append(f"value->{item['name']} == APP_{item['upper']}_INVALID")
+            entry.update(producer=spec["producer"], checks=checks, symbol=symbol)
+            if event:
+                result["events"].append(entry)
+                continue
             used_raw.add(name)
         result[direction].append(entry)
     if raw_fields.keys() - used_raw:
@@ -144,6 +153,7 @@ def build_model(bindings, entries, rows):
             else:
                 constants = [{"name": f"{prefix}_{v}", "value": i} for i, v in enumerate(values)]
                 enums.append(dict(name=ctype, constants=constants))
+            item["enum_values"] = values
             low, high = 0, len(values)-1
             if name in rules:
                 labels = [c["name"][len(name)+5:] for c in item.get("enum_constants", [])]
@@ -191,4 +201,5 @@ def build_model(bindings, entries, rows):
     frame_groups = build_groups(bindings.get("_groups", {}), signals, rows,
                                 bindings.get("tx_group_raw", {}))
     return dict(signals=signals, enums=enums, aliases=aliases,
-                rx_groups=frame_groups["in"], tx_groups=frame_groups["out"])
+                rx_groups=frame_groups["in"], tx_groups=frame_groups["out"],
+                event_groups=frame_groups["events"])

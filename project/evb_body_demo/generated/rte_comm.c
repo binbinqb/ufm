@@ -4,6 +4,7 @@
 #include "dbc_scaled.h"
 #include "dbc_bindings.h"
 #include <float.h>
+#include <stddef.h>
 
 /* CAN0 LampCommand: publish only after the whole frame was accepted. */
 void rte_receive_can0_lamp_command(const struct dbc_generated_can0_lamp_command_t *msg, uint32_t received_ms)
@@ -239,47 +240,29 @@ bool rte_prepare_can0_lamp_state(struct dbc_generated_can0_lamp_state_t *snapsho
     return true;
 }
 
-/* CAN0 ButtonEvent: only the caller can publish this snapshot. */
-bool rte_prepare_can0_button_event(struct dbc_generated_can0_button_event_t *snapshot)
+bool app_signal_request_button_event(const app_button_event_t *value)
 {
-    /* button_event_id -> ButtonId */
-    {
-        static const uint32_t codes[] = { 0, 1, 2, 3 };
-        uint32_t value = codes[rte_store.button_event_id_value];
-        snapshot->button_id = (uint8_t)value;
-        if (!dbc_generated_can0_button_event_button_id_is_in_range(snapshot->button_id))
-        {
-            return false;
-        }
-    }
-    /* button_event_action -> Action */
-    {
-        static const uint32_t codes[] = { 0, 1 };
-        uint32_t value = codes[rte_store.button_event_action_value];
-        snapshot->action = (uint8_t)value;
-        if (!dbc_generated_can0_button_event_action_is_in_range(snapshot->action))
-        {
-            return false;
-        }
-    }
-    /* button_event_seq -> OccurrenceSeq */
-    {
-        uint8_t value = rte_store.button_event_seq_value;
-        snapshot->occurrence_seq = (uint8_t)value;
-        if (!dbc_generated_can0_button_event_occurrence_seq_is_in_range(snapshot->occurrence_seq))
-        {
-            return false;
-        }
-    }
-    /* button_event_at_ms -> AtMs */
-    {
-        uint32_t value = rte_store.button_event_at_ms_value;
-        snapshot->at_ms = (uint32_t)value;
-        if (!dbc_generated_can0_button_event_at_ms_is_in_range(snapshot->at_ms))
-        {
-            return false;
-        }
-    }
+    struct dbc_generated_can0_button_event_t snapshot = {0};
+
+    if (value == NULL)
+        return false;
+    if ((unsigned)value->button_event_id > 3u)
+        return false;
+    if (value->button_event_id == APP_BUTTON_EVENT_ID_INVALID)
+        return false;
+    if ((unsigned)value->button_event_action > 1u)
+        return false;
+
+    static const uint8_t button_event_id_codes[] = { 0, 1, 2, 3 };
+    snapshot.button_id = button_event_id_codes[value->button_event_id];
+    static const uint8_t button_event_action_codes[] = { 0, 1 };
+    snapshot.action = button_event_action_codes[value->button_event_action];
+    snapshot.occurrence_seq = (uint8_t)value->button_event_seq;
+    snapshot.at_ms = (uint32_t)value->button_event_at_ms;
+    if (!dbc_request_can0_button_event(&snapshot))
+        return false;
+
+    rte_record_button_event(value);
     return true;
 }
 

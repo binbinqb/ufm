@@ -320,6 +320,29 @@ int main(void)
         with self.assertRaisesRegex(ValueError, "requires a signal model"):
             render(project)
 
+    def test_button_event_contract(self):
+        path = ROOT.parents[1] / "project/evb_body_demo/config/evb_body_demo.json"
+        project = plan(load(path), path.parent)
+        binding = project.app_bindings
+        groups = binding["_groups"]
+        spec = groups["button_event"]
+        files = render(project)
+        header = files["rte/app_signals.h"]
+        self.assertIn("app_signal_request_button_event(", header)
+        self.assertNotIn("can0_button_event_send(", files["dbc_binding_can0.h"])
+        for member in spec["members"]:
+            self.assertNotIn(f"app_signal_write_{member}(", header)
+            self.assertIn(f"app_signal_read_{member}(", header)
+        for change in (dict(producer=""), dict(on_reject="keep_last"),
+                       dict(members=spec["members"][:-1]), dict(members=spec["members"] * 2)):
+            groups["button_event"] = dict(spec, **change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                render(project)
+        groups["button_event"] = spec
+        binding["tx_group_raw"] = {"button_event": []}
+        with self.assertRaisesRegex(ValueError, "no raw fallback"):
+            render(project)
+
     def test_tx_group_contract(self):
         project = plan(self._board_project(), self.base)
         bindings = project.app_bindings
@@ -336,7 +359,7 @@ int main(void)
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 render(project)
         groups["actuator_state"] = spec
-        for changes in ({"direction": "in"}, {"producer": ""}, {"on_reject": "clear"}):
+        for changes in ({"direction": "in"}, {"producer": ""}, {"on_reject": "clear"}, {"on_reject": "drop"}):
             groups["actuator_state"] = dict(spec, **changes)
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 render(project)

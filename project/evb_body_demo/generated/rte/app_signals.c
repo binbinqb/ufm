@@ -5,6 +5,19 @@
 rte_store_t rte_store;
 static uint32_t now;
 
+void rte_record_button_event(const app_button_event_t *value)
+{
+    /* 只记录已受理的事件。拒绝不会改变上一次可读的值或时间。 */
+    rte_store.button_event_id_value = value->button_event_id;
+    rte_store.status_button_event_id = true;
+    rte_store.button_event_action_value = value->button_event_action;
+    rte_store.status_button_event_action = true;
+    rte_store.button_event_seq_value = value->button_event_seq;
+    rte_store.status_button_event_seq = true;
+    rte_store.button_event_at_ms_value = value->button_event_at_ms;
+    rte_store.status_button_event_at_ms = true;
+}
+
 void app_signal_init(void)
 {
     now = 0;
@@ -492,15 +505,6 @@ bool app_signal_read_button_event_id(app_button_event_id_t *value, app_signal_st
     return valid;
 }
 
-bool app_signal_write_button_event_id(app_button_event_id_t value)
-{
-    if ((unsigned)value > 3u)
-        return false;
-    rte_store.button_event_id_value = value;
-    rte_store.status_button_event_id = true;
-    return true;
-}
-
 bool app_signal_read_button_event_action(app_button_event_action_t *value, app_signal_status_t *status)
 {
     if (value)
@@ -513,15 +517,6 @@ bool app_signal_read_button_event_action(app_button_event_action_t *value, app_s
         *status = (app_signal_status_t){.valid = valid};
     }
     return valid;
-}
-
-bool app_signal_write_button_event_action(app_button_event_action_t value)
-{
-    if ((unsigned)value > 1u)
-        return false;
-    rte_store.button_event_action_value = value;
-    rte_store.status_button_event_action = true;
-    return true;
 }
 
 bool app_signal_read_button_event_seq(uint8_t *value, app_signal_status_t *status)
@@ -538,13 +533,6 @@ bool app_signal_read_button_event_seq(uint8_t *value, app_signal_status_t *statu
     return valid;
 }
 
-bool app_signal_write_button_event_seq(uint8_t value)
-{
-    rte_store.button_event_seq_value = value;
-    rte_store.status_button_event_seq = true;
-    return true;
-}
-
 bool app_signal_read_button_event_at_ms(uint32_t *value, app_signal_status_t *status)
 {
     if (value)
@@ -557,13 +545,6 @@ bool app_signal_read_button_event_at_ms(uint32_t *value, app_signal_status_t *st
         *status = (app_signal_status_t){.valid = valid};
     }
     return valid;
-}
-
-bool app_signal_write_button_event_at_ms(uint32_t value)
-{
-    rte_store.button_event_at_ms_value = value;
-    rte_store.status_button_event_at_ms = true;
-    return true;
 }
 
 bool app_signal_read_button_s2_state(app_button_s2_state_t *value, app_signal_status_t *status)

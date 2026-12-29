@@ -102,7 +102,7 @@ def verify(root, group, requested_cases=None, managed=False, cold_probe=False, l
     codes += sorted(gen.rglob("*.c"))
     harness = HERE / "test_demo.c"
     supporting = []
-    wrappers = ["-Wl,--wrap=app_signal_write_button_event_action"]
+    wrappers = ["-Wl,--wrap=app_signal_request_button_event"]
     if managed:
         harness = prod / "tests/test_managed.c"
         supporting = [prod / "tests/test_demo.c", src / "include/ulp/can_sm.h",

@@ -48,10 +48,15 @@ bool {{ f.symbol }}_timeout(void);
 {% for f in tx %}
 /* {{ f.msg.name }}: id {{ "0x%X"|format(f.msg.frame_id) }}, {{ "extended" if f.msg.is_extended_frame else "standard" }} frame, {{ f.msg.length }} bytes,
  * direction tx, period {{ f.period }} ms (0 = manual send only). */
+{% if f.symbol in events %}
+/* Last accepted raw event. Only app_signal_request_{{ events[f.symbol].name }} submits it. */
+extern struct {{ f.codec }}_t {{ f.symbol }};
+{% else %}
 /* Next {{ f.msg.name }} payload. Fill the signals, then call {{ f.symbol }}_send(). */
 extern struct {{ f.codec }}_t {{ f.symbol }};
 /* Pack and send {{ f.msg.name }} once now. False if disabled, unbound or encoding failed. */
 bool {{ f.symbol }}_send(void);
+{% endif %}
 {% endfor %}
 {% else %}
 /* No CAN{{ ch }} message is transmitted (all messages are RX or off). */

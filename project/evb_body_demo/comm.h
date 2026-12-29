@@ -67,10 +67,11 @@ bool comm_rgb_seen(void);
 rte_port_state_t comm_port_state(unsigned channel);
 
 /**
- * @brief Attempt one ButtonEvent transmission with the published RTE fields.
+ * @brief Attempt one ButtonEvent transmission when communication is ready.
+ * @param[in] event Complete foreground event, borrowed only for this call.
  * @return True for software queue acceptance; not a controller or bus ACK.
  */
-bool comm_event_send(void);
+bool comm_event_send(const app_button_event_t *event);
 
 #endif
 

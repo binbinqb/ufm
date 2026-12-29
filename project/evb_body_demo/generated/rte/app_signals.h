@@ -113,13 +113,9 @@ bool app_signal_write_lamp_state_tag(uint8_t value);
 bool app_signal_read_lamp_state_generation(uint8_t *value, app_signal_status_t *status);
 bool app_signal_write_lamp_state_generation(uint8_t value);
 bool app_signal_read_button_event_id(app_button_event_id_t *value, app_signal_status_t *status);
-bool app_signal_write_button_event_id(app_button_event_id_t value);
 bool app_signal_read_button_event_action(app_button_event_action_t *value, app_signal_status_t *status);
-bool app_signal_write_button_event_action(app_button_event_action_t value);
 bool app_signal_read_button_event_seq(uint8_t *value, app_signal_status_t *status);
-bool app_signal_write_button_event_seq(uint8_t value);
 bool app_signal_read_button_event_at_ms(uint32_t *value, app_signal_status_t *status);
-bool app_signal_write_button_event_at_ms(uint32_t value);
 bool app_signal_read_button_s2_state(app_button_s2_state_t *value, app_signal_status_t *status);
 bool app_signal_write_button_s2_state(app_button_s2_state_t value);
 bool app_signal_read_button_s3_state(app_button_s3_state_t *value, app_signal_status_t *status);
@@ -190,4 +186,11 @@ bool app_signal_read_heartbeat_event_reject_count(uint16_t *value, app_signal_st
 bool app_signal_write_heartbeat_event_reject_count(uint16_t value);
 bool app_signal_read_heartbeat_event_seq(uint8_t *value, app_signal_status_t *status);
 bool app_signal_write_heartbeat_event_seq(uint8_t value);
+
+/**
+ * @brief demo_event 在前台为每次事件请求一次发送，不可重入。
+ * @param[in] value 完整事件，仅在本次调用期间借用，NULL 或非法值直接拒绝。
+ * @return 软件队列受理时返回 true。失败不重试，读取接口仍保留上次受理值。
+ */
+bool app_signal_request_button_event(const app_button_event_t *value);
 #endif

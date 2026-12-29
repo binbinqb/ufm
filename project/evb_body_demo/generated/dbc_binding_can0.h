@@ -46,10 +46,8 @@ extern struct dbc_generated_can0_lamp_state_t can0_lamp_state;
 bool can0_lamp_state_send(void);
 /* ButtonEvent: id 0x181, standard frame, 6 bytes,
  * direction tx, period 0 ms (0 = manual send only). */
-/* Next ButtonEvent payload. Fill the signals, then call can0_button_event_send(). */
+/* Last accepted raw event. Only app_signal_request_button_event submits it. */
 extern struct dbc_generated_can0_button_event_t can0_button_event;
-/* Pack and send ButtonEvent once now. False if disabled, unbound or encoding failed. */
-bool can0_button_event_send(void);
 /* ButtonState: id 0x182, standard frame, 2 bytes,
  * direction tx, period 100 ms (0 = manual send only). */
 /* Next ButtonState payload. Fill the signals, then call can0_button_state_send(). */

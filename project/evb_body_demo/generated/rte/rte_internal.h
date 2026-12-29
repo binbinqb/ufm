@@ -125,4 +125,6 @@ typedef struct {
     uint8_t heartbeat_event_seq_value;
 } rte_store_t;
 extern rte_store_t rte_store;
+/** @brief 发送入口受理后更新事件记录，仅供前台适配器使用。 */
+void rte_record_button_event(const app_button_event_t *value);
 #endif

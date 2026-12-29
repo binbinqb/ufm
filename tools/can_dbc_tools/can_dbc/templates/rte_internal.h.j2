@@ -19,4 +19,8 @@ typedef struct {
 {% endfor %}
 } rte_store_t;
 extern rte_store_t rte_store;
+{% for group in events.values() %}
+/** @brief 发送入口受理后更新事件记录，仅供前台适配器使用。 */
+void rte_record_{{ group.name }}(const app_{{ group.name }}_t *value);
+{% endfor %}
 #endif

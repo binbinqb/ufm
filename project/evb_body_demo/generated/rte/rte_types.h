@@ -279,4 +279,13 @@ typedef rte_selected_mode_t app_heartbeat_selected_mode_t;
 #define APP_HEARTBEAT_SELECTED_MODE_REMOTE RTE_SELECTED_MODE_REMOTE
 #define APP_HEARTBEAT_SELECTED_MODE_UNKNOWN RTE_SELECTED_MODE_UNKNOWN
 #define APP_HEARTBEAT_SELECTED_MODE_INVALID RTE_SELECTED_MODE_INVALID
+
+/** @brief 一次业务事件的完整载荷，调用者持有。 */
+typedef struct
+{
+    app_button_event_id_t button_event_id;
+    app_button_event_action_t button_event_action;
+    uint8_t button_event_seq;
+    uint32_t button_event_at_ms;
+} app_button_event_t;
 #endif

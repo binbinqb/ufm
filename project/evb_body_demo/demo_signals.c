@@ -2,7 +2,7 @@
  * @file    demo_signals.c
  * @brief   Publish actual command, acceptance and pad state as separate DBC fields.
  * @details Periodic messages publish current state. An event is submitted once,
- *          and only after all its fields have been written successfully.
+ *          and only accepted events update the readable fields.
  * @par File type
  * Product signal publication.
  * @author  binbina <qingbinjia@qq.com>
@@ -14,15 +14,14 @@
 
 bool demo_event(rte_button_id_t id, rte_button_action_t action, uint8_t seq, uint32_t now_ms)
 {
-    if (!app_signal_write_button_event_id(id))
-        return false;
-    if (!app_signal_write_button_event_action(action))
-        return false;
-    if (!app_signal_write_button_event_seq(seq))
-        return false;
-    if (!app_signal_write_button_event_at_ms(now_ms))
-        return false;
-    return comm_event_send();
+    const app_button_event_t event = {
+        .button_event_id = id,
+        .button_event_action = action,
+        .button_event_seq = seq,
+        .button_event_at_ms = now_ms
+    };
+
+    return comm_event_send(&event);
 }
 
 void demo_publish(const body_state_t *s, const body_io_t *io, uint32_t now_ms)
