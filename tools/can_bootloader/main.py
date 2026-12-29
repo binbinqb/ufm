@@ -194,7 +194,7 @@ class BootWindow(QMainWindow):
         self.app_version = QLabel("APP 软件版本：未查询；构建短标识：未查询")
         test_layout.addWidget(self.boot_version)
         test_layout.addWidget(self.app_version)
-        test_layout.addWidget(QLabel("F1B0–F1B3 为只读版本记录；构建短标识非认证，目标尚待集成验收。"))
+        test_layout.addWidget(QLabel("F1B0–F1B3：独立 EVB 只读版本查询已通过；ECC 与其他产品待验。构建短标识非认证。"))
         for title in ("会话切换（待协议）", "EOL 服务（待产品定义）"):
             button = QPushButton(title)
             button.setEnabled(False)
@@ -238,7 +238,7 @@ class BootWindow(QMainWindow):
         self.timer.timeout.connect(self.drain_trace)
         self.timer.start()
         self.refresh()
-        self.add_log("默认模拟。FlashDriver 仅格式预检，真实升级尚未实现。")
+        self.add_log("默认模拟。独立 EVB 只读版本查询已通过；FlashDriver 仅格式预检，真实下载未放行。")
 
     @staticmethod
     def file_row(form: QFormLayout, label: str) -> tuple[QLineEdit, QPushButton]:
@@ -303,7 +303,7 @@ class BootWindow(QMainWindow):
                 self.banner.setText("当前产品仅用于模拟；禁止真实 CAN。")
             else:
                 self.banner.setText("真实双产物升级未开放；仅允许明确确认台架后的现有只读查询。")
-            self.write.setText("真实升级未实现")
+            self.write.setText("真实下载未放行")
         else:
             self.banner.setStyleSheet("")
             self.banner.setText("模拟：FlashDriver 只做 SREC 格式预检，APP 走 V1 虚拟 CAN；无实际擦写。")
