@@ -16,6 +16,33 @@ BOARD = SRC / "boards/cvm0146_evb"
 
 @unittest.skipUnless(shutil.which("gcc"), "needs gcc")
 class TestEvbStartup(unittest.TestCase):
+    def test_non_rte_routes_without_evb_tables(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "ulp").mkdir()
+            (root / "ulp/sys.h").write_text("""
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+#define CONFIG_CPU_CVM0146 1
+#define CONFIG_CANIF 1
+#define CONFIG_DRIVER_CAN0 1
+#define CONFIG_DRIVER_CAN1 1
+#define CONFIG_ISOTP 1
+#define CONFIG_CANIF_RX_QUEUE_SIZE 4
+#define CONFIG_CANIF_TX_QUEUE_SIZE 4
+""", encoding="ascii")
+            for dbc, uds in ((1, 1), (1, 0), (0, 1), (0, 0)):
+                with self.subTest(dbc=dbc, uds=uds):
+                    exe = root / "routes.exe"
+                    subprocess.run([
+                        "gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+                        f"-DCONFIG_DBC={dbc}", f"-DCONFIG_UDS={uds}",
+                        "-I", root, "-I", SRC / "include", "-I", TASKS,
+                        "-I", SRC / "mid/canif", TASKS / "canif_cfg.c",
+                        HERE / "evb_non_rte.c", "-o", exe], check=True)
+                    subprocess.run([exe], check=True, timeout=5)
+
     def test_startup_without_console(self):
         with tempfile.TemporaryDirectory() as tmp:
             headers = Path(tmp) / "ulp"
@@ -63,7 +90,7 @@ static inline uint32_t cvm_profile_stack(void) { return 0; }
                 "-I", isotp, "-I", uds / "user", isotp / "isotp.c",
                 uds / "stack/uds.c", uds / "user/uds_service10.c",
                 uds / "user/uds_service22.c", uds / "user/uds_service3E.c",
-                "-I", canif, HERE / "evb_startup.c", TASKS / "canif_cfg.c", TASKS / "comm.c",
+                "-I", canif, HERE / "evb_startup.c", TASKS / "canif_cfg.c", GEN / "canif_tables.c", TASKS / "comm.c",
                 TASKS / "evb_load_requests.c", TASKS / "bcm_lamp.c",
                 canif / "canif.c", canif / "can_buf_rx.c", canif / "can_buf_tx.c", DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c",
                 *GEN.glob("dbc_*.c"), GEN / "rte_comm.c", GEN / "rte/app_signals.c",
@@ -107,7 +134,7 @@ typedef int gpio_t;
 #define gpio_set_fast(pin, value) host_write(value)
 static inline int host_write(int value) { (void)value; return 0; }
 """)
-            (headers / "adc.h").write_text("extern struct { float (*read)(const char *); } adc0, adc1;")
+            (headers / "adc.h").write_text("typedef int adc_t; extern adc_t adc0, adc1; float adc_read(const adc_t *, const char *);")
             (headers / "pwm.h").write_text("extern struct { int (*set)(unsigned); } pwm20;")
             for rte, adc0, adc1, pwm in [(0,0,0,0), (1,0,0,1), (1,1,0,0), (1,1,1,0)]:
                 with self.subTest(rte=rte, adc0=adc0, adc1=adc1, pwm=pwm):

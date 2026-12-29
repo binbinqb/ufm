@@ -25,8 +25,8 @@ def run(argv, cwd, log):
             "stdout": proc.stdout.decode("utf-8", "replace").strip()}
 
 
-def verify(root, group, requested_cases=None, managed=False, cold_probe=False):
-    managed = managed or cold_probe
+def verify(root, group, requested_cases=None, managed=False, cold_probe=False, lifecycle=False):
+    managed = managed or cold_probe or lifecycle
     root = root.resolve()
     prod = root / "project/evb_body_demo"
     src = root / "src"
@@ -42,7 +42,7 @@ def verify(root, group, requested_cases=None, managed=False, cold_probe=False):
              "event_partial", "adc0_unready", "adc1_unready", "remote_fence",
              "pwm_pin0_fail", "pwm_pin1_fail", "pwm_pin2_fail", "txp0", "txp1", "zero_poll"]
     if managed:
-        cases = ["identity", "owners", "cold", "enable", "open-race", "passive",
+        cases = ["identity", "epoch-mismatch", "protocol-only", "owners", "cold", "enable", "open-race", "passive",
                  "late-release", "late-disallow", "late-policy", "local", "generation", "late-event", "zero-gap", "stop-overflow", "abort",
                  "abort-fail", "commit-rx", "commit-wake", "prepare-rx", "committed", "committed-status"]
     if cold_probe:
@@ -50,6 +50,11 @@ def verify(root, group, requested_cases=None, managed=False, cold_probe=False):
                  "probe-enable-fail", "probe-open-race", "probe-contain-unknown", "probe-gen0",
                  "probe-busoff1", "probe-tx-status", "probe-tx-gen", "probe-nonfault", "probe-committed",
                  "probe-close-error", "probe-commit-close-error"]
+    if lifecycle:
+        if cold_probe:
+            raise ValueError("choose either lifecycle or cold probe")
+        # 使用实际产品生成文件，避免临时重新生成掩盖过期的配置。
+        cases = ["nm-stop", "nm-deny", "nm-generation", "nm-restart-fail"]
     if requested_cases:
         assert all(case in cases for case in requested_cases), requested_cases
         cases = requested_cases
@@ -81,6 +86,8 @@ def verify(root, group, requested_cases=None, managed=False, cold_probe=False):
             if not val:
                 raise ValueError(f"required Host-test configuration not found in product preset: {name}")
             selected[name] = "1" if val[1] == "y" else val[1]
+        if lifecycle:
+            selected["CONFIG_EVB_BODY_DEMO_NM_PROBE"] = 1
         (shim / "config.h").write_text(
             "#pragma once\n" + "".join(f"#define {k} {v}\n" for k, v in selected.items()),
             encoding="ascii")
@@ -107,6 +114,8 @@ def verify(root, group, requested_cases=None, managed=False, cold_probe=False):
         supporting.append(harness)
         harness = prod / "tests/test_cold_probe.c"
         wrappers.append("-Wl,--wrap=canif_managed_set_gate")
+    if lifecycle:
+        codes.append(src / "mid/can_nm/can_nm.c")
     inputs = {str(f): sha(f) for f in [*codes, harness, preset, *supporting]}
     result["source_sha256"] = inputs
     gcc = shutil.which("gcc")
@@ -150,6 +159,7 @@ def main():
     parser.add_argument("--case", action="append", help="restrict the run to named scenarios")
     parser.add_argument("--managed", action="store_true", help="run A1 managed Demo cases")
     parser.add_argument("--cold-probe", action="store_true", help="run A2 cold-probe role scenarios")
+    parser.add_argument("--lifecycle", action="store_true", help="CAN-12 managed NM bench")
     args = parser.parse_args()
     if args.output is not None:
         args.output.mkdir(parents=True, exist_ok=False)
@@ -157,7 +167,7 @@ def main():
     else:
         workspace = tempfile.TemporaryDirectory(prefix="ufm-body-demo-host-")
     with workspace as folder:
-        verify(args.root, Path(folder), args.case, args.managed, args.cold_probe)
+        verify(args.root, Path(folder), args.case, args.managed, args.cold_probe, args.lifecycle)
 
 
 if __name__ == "__main__":

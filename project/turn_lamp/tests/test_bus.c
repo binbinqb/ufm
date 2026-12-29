@@ -30,7 +30,7 @@ static unsigned rx_runs;
 static unsigned tx_runs;
 static hsd_channel_t outputs[HSD_COUNT];
 
-/* comm.c 的静态端口持有这个常量对象的地址。测试不访问 CAN 寄存器。 */
+/* 生成的静态端口持有这个常量对象的地址。测试不访问 CAN 寄存器。 */
 const can_bus_t can0;
 
 /* ---- 两路模拟 HSD，只保留转向模块和信号发布用到的字段。 ---- */

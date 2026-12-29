@@ -42,7 +42,7 @@ class TestIsoTpTp1(unittest.TestCase):
                 "#define sys_error(...) ((void)0)\n"
                 "#define CONFIG_CPU_CVM0146 1\n#define CONFIG_DRIVER_CAN0 1\n"
                 "#define CONFIG_DRIVER_CAN1 1\n#define CONFIG_DBC 1\n"
-                "#define CONFIG_ISOTP 1\n#define CONFIG_UDS 1\n"
+                "#define CONFIG_EVB_RTE 1\n#define CONFIG_ISOTP 1\n#define CONFIG_UDS 1\n"
                 "#define CONFIG_CANIF_RX_QUEUE_SIZE 32\n"
                 "#define CONFIG_CANIF_TX_QUEUE_SIZE 16\n"
                 "#define CONFIG_LIB_SHELL 0\n#define CONFIG_CAN_CMD 0\n"

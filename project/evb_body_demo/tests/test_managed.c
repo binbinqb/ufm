@@ -198,12 +198,24 @@ static void init_managed(void)
     }
 }
 
+static com_m_access_t access_of(unsigned ch)
+{
+    com_m_access_t access;
+    assert(com_m_get_access(ch, &access) == 0);
+    return access;
+}
+
 static void open_both(void)
 {
     init_managed();
+    com_m_access_t untouched = COM_M_FAULT;
+    assert(com_m_get_access(7U, &untouched) != 0 && untouched == COM_M_FAULT);
+    assert(com_m_get_access(0, NULL) != 0);
     demand(0, true, true);
     demand(1, true, true);
+    assert(access_of(0) == COM_M_BLOCKED);
     step(1);
+    assert(access_of(0) == COM_M_FULL && access_of(1) == COM_M_FULL);
     assert(lifecycle(0).gate == CANIF_GATE_FULL && lifecycle(0).epoch_valid);
     assert(lifecycle(1).gate == CANIF_GATE_FULL && lifecycle(1).epoch_valid);
 }
@@ -229,8 +241,11 @@ static void test_owners(void)
     demand(0, true, false);
     step(1);
     assert(lifecycle(0).gate == CANIF_GATE_FULL);
+    assert(access_of(0) == COM_M_FULL);
     assert(com_m_request(0, COM_M_USER_POWER, false) == 0);
+    assert(access_of(0) == COM_M_BLOCKED);
     step(1);
+    assert(access_of(0) == COM_M_RX_ONLY);
     can_sm_view_t m = lifecycle(0);
     assert(m.gate == CANIF_GATE_RX_ONLY && m.epoch_valid && m.epoch == epoch);
     assert(m.phase == CAN_SM_STOP_PENDING && m.reason == CAN_SM_REASON_UNSUPPORTED);
@@ -260,6 +275,9 @@ static void test_cold(unsigned condition)
     step(1);
     assert(lifecycle(0).gate == CANIF_GATE_CLOSED && !lifecycle(0).epoch_valid);
     assert(lifecycle(1).gate == CANIF_GATE_FULL);
+    assert(access_of(0) == COM_M_FAULT && access_of(1) == COM_M_FULL);
+    assert(lifecycle(0).contain_attempted == (role[0].contain_count != 0U));
+    assert(!lifecycle(0).standby_pad_high);
     if (condition == 0U)
         assert(!can_receive[0] && !role[0].enables);
     unsigned n = role[0].start;
@@ -407,6 +425,39 @@ static void test_stop_overflow(void)
     step(1);
     assert(lifecycle(0).gate == CANIF_GATE_RX_ONLY);
     assert(!role[0].action[CAN_SM_QUIESCE_PREPARE] && !role[0].action[CAN_SM_QUIESCE_COMMIT]);
+}
+
+static void test_epoch_mismatch(void)
+{
+    open_both();
+    /* 模拟两个所有者都认为轮次有效，但轮次号不同。 */
+    canif_channel_t *port = canif_find(&can0);
+    assert(port != NULL);
+    ++port->managed.epoch;
+    assert(!lifecycle(0).epoch_valid);
+    assert(access_of(0) == COM_M_BLOCKED);
+    step(1);
+    assert(access_of(0) == COM_M_FAULT);
+    assert(lifecycle(0).gate == CANIF_GATE_CLOSED);
+    assert(access_of(1) == COM_M_FULL);
+}
+
+static void test_protocol_only(void)
+{
+    open_both();
+    can_msg_t frame = lamp(1, 91);
+    assert(canif_send(0U, &frame) == CANIF_TX_ACCEPTED);
+    assert(canif_managed_limit_tx(0U, true, 0x510U) == 0);
+    assert(access_of(0) == COM_M_BLOCKED);
+    assert(canif_tx_pending(canif_find(&can0)) == 0U);
+    assert(canif_send(0U, &frame) == CANIF_TX_OFFLINE);
+    frame.id = 0x510U;
+    assert(canif_send(0U, &frame) == CANIF_TX_ACCEPTED);
+    assert(canif_managed_limit_tx(0U, true, 0x510U) == 0);
+    assert(canif_tx_pending(canif_find(&can0)) == 1U);
+    assert(canif_managed_limit_tx(0U, false, 0x510U) == 0);
+    assert(access_of(0) == COM_M_FULL);
+    assert(access_of(1) == COM_M_FULL);
 }
 
 static void test_generation(void)
@@ -578,13 +629,76 @@ static void test_identity(void)
 #ifdef TEST_COLD_PROBE_FIXTURE
 #define main managed_fixture_main
 #endif
+#if CONFIG_EVB_BODY_DEMO_NM_PROBE == 1
+#include "can_cfg.h"
+
+static void test_nm_lifecycle(const char *which)
+{
+    role[0].proof = CAN_SM_PREPARE_BENCH_ISOLATED;
+    role[1].proof = CAN_SM_PREPARE_BENCH_ISOLATED;
+    role[0].result[CAN_SM_QUIESCE_PREPARE] = CAN_SM_QUIESCE_READY;
+    body_demo_init();
+    step(1);
+    assert(access_of(0) == COM_M_FULL && lifecycle(0).epoch == 1U);
+    assert(CAN0_NM_REPEAT_MS < 4000U);
+    step(CAN0_NM_REPEAT_MS);
+    if (strcmp(which, "nm-generation") == 0) {
+        ++statuses[0].bus_off_generation;
+        step(1);
+        assert(access_of(0) == COM_M_FAULT && access_of(1) == COM_M_FULL);
+        return;
+    }
+    if (strcmp(which, "nm-deny") == 0) {
+        assert(com_m_allow(0U, false) == 0);
+        step(1);
+        assert(lifecycle(0).phase == CAN_SM_STOPPED);
+        return;
+    }
+    step(4000U - CAN0_NM_REPEAT_MS);
+    assert(access_of(0) == COM_M_BLOCKED && lifecycle(0).phase == CAN_SM_AVAILABLE);
+    can_msg_t business = lamp(1, 91);
+    assert(canif_send(0U, &business) == CANIF_TX_OFFLINE);
+    can_msg_t peer = { .id = CAN0_NM_RX_ID, .dlc = 8U, .data = {CAN0_NM_PEER_NODE, 1U} };
+    unsigned before = count_frames(CAN0_NM_TX_ID, 0);
+    inject(0, now_ms, &peer);
+    step(1);
+    assert(count_frames(CAN0_NM_TX_ID, 0) == before + 1U);
+    assert(last_frame(CAN0_NM_TX_ID, 0).data[0] == CAN0_NM_LOCAL_NODE);
+    uint32_t hold = CAN0_NM_REPEAT_MS + CAN0_NM_QUIET_MS + CAN0_NM_PREPARE_MS;
+    /* 台架在 9 秒重新请求。此用例需要完整停机窗口。 */
+    assert(hold < 4999U);
+    step(CAN0_NM_REPEAT_MS);
+    step(CAN0_NM_QUIET_MS);
+    step(CAN0_NM_PREPARE_MS);
+    assert(lifecycle(0).phase == CAN_SM_STOPPED && !can_receive[0]);
+    assert(access_of(1) == COM_M_FULL && lifecycle(1).epoch == 1U);
+    if (strcmp(which, "nm-restart-fail") != 0)
+        role[0].proof = CAN_SM_PREPARE_OLD_ISOLATED;
+    step(5000U - hold);
+    if (strcmp(which, "nm-restart-fail") == 0)
+        assert(access_of(0) == COM_M_FAULT);
+    else
+        assert(access_of(0) == COM_M_FULL && lifecycle(0).epoch == 2U);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
     defaults();
     const char *which = argv[1];
+#if CONFIG_EVB_BODY_DEMO_NM_PROBE == 1
+    if (strncmp(which, "nm-", 3) == 0) {
+        test_nm_lifecycle(which);
+        return 0;
+    }
+#endif
     if (strcmp(which, "identity") == 0)
         test_identity();
+    else if (strcmp(which, "epoch-mismatch") == 0)
+        test_epoch_mismatch();
+    else if (strcmp(which, "protocol-only") == 0)
+        test_protocol_only();
     else if (strcmp(which, "owners") == 0)
         test_owners();
     else if (strcmp(which, "cold") == 0)

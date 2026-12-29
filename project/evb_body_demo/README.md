@@ -1,5 +1,13 @@
 # CVM0146 EVB Body Demo
 
+[CAN-13 六模块配置](../../docs/03-框架设计/通信层/CAN分阶段设计/CAN-13-六模块配置与生成.md)　普通生成已包含条件编译的 NM 矩阵，配置源为 config/evb_body_demo.json。默认构建不启用探针。
+
+[CAN-12 受管 NM 台架](../../docs/03-框架设计/通信层/CAN分阶段设计/CAN-12-受管网络停机与本地重开.md) 使用 managed 预设叠加 NM 探针。CAN0 在 4 秒释放、9 秒重新请求并持续发报。仅限隔离台架。
+
+[CAN-11 隔离 NM 探针](../../docs/03-框架设计/通信层/CAN分阶段设计/CAN-11-CanNm协议与双路台架.md) 仅供台架，启用后 CAN0 启动会发送 0x510，默认产品关闭。
+
+[CAN-10 启动与验证](../../docs/03-框架设计/通信层/CAN分阶段设计/CAN-10-收发器与受管通信协同.md) 记录普通版 STB 回读和受管版业务权限。受管业务只在 com_m_get_access 查询成功且返回 COM_M_FULL 时开放。
+
 本示例把两路 Classic CAN、三只单色 LED、一个 RGB PWM 组、三个按键和三个 ADC 信号连成一条可重复验证的产品路径。它是独立产品，不替换 TurnLamp，也不依赖 CanNm、CanSM、ComM、诊断或非易失存储。仅用于独立 EVB，不用于实车或功率负载。
 
 ## 谁负责什么
@@ -67,3 +75,12 @@ python -B project/evb_body_demo/refresh_keil.py build
 ```
 
 在 Keil 打开 `project/evb_body_demo/evb_body_demo.uvprojx`，执行 Rebuild；预期输出 `project/evb_body_demo/obj/evb_body_demo.hex`。也可使用已安装 UV4 的命令行 `UV4.exe -r project/evb_body_demo/evb_body_demo.uvprojx -j0 -o build/evb_body_demo-keil.log`（安装路径按实际环境）。`generated/ulp/config.h` 由 refresh 脚本更新，不是 DBC 生成件。使用本产品 DBC，禁止混入默认 EVB 的基础示例、Flash/NVM 测试或另一应用的 main。实际测试结果以当前候选源/固件对应的验收记录为准。Host 可验证逐毫秒超时、故障注入和状态机，但不能证明实际接线、光学亮度、VBAT 标定或真实功率输出。实板仅验证获批的单板、正常 ACK 的 CAN0/CAN1 和板载 I/O，不擦写 DFlash/EEPROM。
+
+## CAN-09.3 正式配置
+
+普通和托管模式共用 generated/can_cfg.c/h 与 generated/canif_cfg.c/h。修改 config 下的 DBC 或工程方向后，按下方命令重新生成。保留 hardware_profile 为 evb_body_demo。
+
+```powershell
+python -B tools/can_dbc_tools generate project/evb_body_demo/config/evb_body_demo.json
+python -B tools/can_dbc_tools check project/evb_body_demo/config/evb_body_demo.json
+```

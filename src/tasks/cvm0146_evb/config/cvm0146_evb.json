@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "hardware_profile": "cvm0146_evb",
   "output": "../generated",
   "app_bindings": "cvm0146_evb_bindings.json",
   "buses": [

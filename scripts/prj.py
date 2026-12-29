@@ -165,12 +165,16 @@ def check_config(fname):
 	module_prefixes = ("CONFIG_CPU_", "CONFIG_TASK_", "CONFIG_DRIVER_", "CONFIG_LIB_")
 	features = {"CONFIG_CANIF", "CONFIG_DBC", "CONFIG_EVB_RTE", "CONFIG_ISOTP",
 	            "CONFIG_UDS", "CONFIG_FLASH_NVM", "CONFIG_ADC_SCOPE", "CONFIG_DBC_BENCH",
-	            "CONFIG_EVB_BODY_DEMO_COLD_PROBE"}
+	            "CONFIG_EVB_BODY_DEMO_COLD_PROBE", "CONFIG_EVB_BODY_DEMO_NM_PROBE"}
 	# Make 用 y 选源，cfgc.py 把 y 写成 1，关闭时不生成宏。
 	evb_task = "CONFIG_TASK_CVM0146_EVB"
 	lamp_task = "CONFIG_TASK_TURN_LAMP"
 	body_task = "CONFIG_TASK_EVB_BODY_DEMO"
 	cold_probe = "CONFIG_EVB_BODY_DEMO_COLD_PROBE"
+	nm_probe = "CONFIG_EVB_BODY_DEMO_NM_PROBE"
+	if nm_probe in enabled:
+		if body_task not in enabled or cold_probe in enabled:
+			raise ValueError(nm_probe + " requires Body Demo without COLD_PROBE")
 	if cold_probe in enabled and body_task not in enabled:
 		raise ValueError(cold_probe + " requires EVB Body Demo")
 	if "CONFIG_DRIVER_RST" in enabled and cold_probe not in enabled:
@@ -251,7 +255,7 @@ def check_config(fname):
 				if key in ("CONFIG_SYS_LOWPOWER", "CONFIG_WITH_RTOS", "CONFIG_FLASH_NVM"):
 					raise ValueError("EVB Body Demo cold probe does not support " + key)
 		for key in enabled:
-			if key == cold_probe:
+			if key in (cold_probe, nm_probe):
 				continue
 			if key.startswith("CONFIG_EVB_") or key in (
 			        "CONFIG_DBC_BENCH", "CONFIG_UDS", "CONFIG_ISOTP",

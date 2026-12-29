@@ -127,7 +127,10 @@ class TestMatrixSwap(unittest.TestCase):
                          "-I", base, "-I", DBC.parents[1] / "include", "-I", DBC, "-I", tasks, "-I", p.output,
                          "-I", p.output / "rte", harness, tasks / "evb_load_requests.c",
                          tasks / "bcm_lamp.c", DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c",
-                         *sorted(p.output.glob("*.c")), p.output / "rte/app_signals.c",
+                         # This fixture drives DBC directly. CanIf tables link in test_evb_startup.
+                         *(src for src in sorted(p.output.glob("*.c"))
+                           if src.name not in {"can_cfg.c", "canif_tables.c"}),
+                         p.output / "rte/app_signals.c",
                          "-o", exe], check=True)
                     subprocess.run([exe], check=True, timeout=5)
             self.assertEqual(public_headers[0], public_headers[1])

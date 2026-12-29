@@ -1,8 +1,24 @@
 # can_dbc_tools
 
+[CAN-13 六模块统一配置](../../docs/03-框架设计/通信层/CAN分阶段设计/CAN-13-六模块配置与生成.md)　Body Demo 打开「CAN 硬件配置 → 配置通信栈」，设置停机预算、探针请求用户和 CAN0 NM 参数。保存并生成后由构建开关选择矩阵。
+
 [UFM CAN / RTE 设计与验收](../../src/mid/dbc/DESIGN.md) · [工具实施计划与生成 C 规范](ROADMAP.md)
 
 Classic CAN DBC → cantools C codec + `DbcComm` bindings, with a small desktop editor (pywebview).
+
+### CAN 硬件配置
+
+重选当前 DBC 会保留报文覆盖项。替换为不同文件时保留控制器、默认超时和保留 ID，重置报文覆盖项。请核对本机节点、报文方向和信号绑定。硬件页分别显示试算结果和正式硬件约束，生成前仍需校验完整工程。详见 [CAN-09.7 评审](../../docs/03-框架设计/通信层/CAN分阶段设计/CAN-09.7-配置工具收尾与架构评审.md)。
+
+[CAN-09.5 操作说明](../../docs/03-框架设计/通信层/CAN分阶段设计/CAN-09.5-图形化硬件配置.md) · EVB 与 Body Demo 支持工程级 `rx_budget`，每路 1～16，默认 16。选择“按产品配置”后，点击“应用预算到工程”写入草稿。保存、生成后才更新正式文件。诊断覆盖和命令行 `--rx-budget` 只用于试算。
+
+打开 EVB 工程，选择“CAN 硬件配置”，核对各口 RX、TX、诊断地址、候选邮箱与掩码。预算 5 时 CAN0 的 0x100 和 0x110 共用 MB2。保存工程后可单独点击“导出候选 C/H”。四个候选文件保存在独立版本目录，现有产品生成流程不变。详见[预览模型](../../docs/03-框架设计/通信层/CAN分阶段设计/CAN-09.1-硬件对象与报文配置预览.md)和[导出说明](../../docs/03-框架设计/通信层/CAN分阶段设计/CAN-09.2-隔离导出配置.md)。
+
+```powershell
+python -B tools/can_dbc_tools gui src/tasks/cvm0146_evb/config/cvm0146_evb.json
+python -B tools/can_dbc_tools hardware src/tasks/cvm0146_evb/config/cvm0146_evb.json --rx-budget 5
+python -B tools/can_dbc_tools hardware-export src/tasks/cvm0146_evb/config/cvm0146_evb.json --rx-budget 5 -o outputs/can092/evb
+```
 
 ## 使用
 
@@ -114,3 +130,20 @@ CAN0 的 0x180 返回 GPIO 回读，0x181 电流有效性为 NoSensor。CAN1 的
 
 - 同一语义的枚举可用 `enum_group` 共用一个类型（例如负载请求）。组内的 `values` 名称和顺序必须相同，旧业务类型和常量保留为别名；线上编码继续由每个信号的 `raw_values` 定义。
 - 每个映射 RX 报文只保存一份有效性、更新序号和接收时间，同帧字段共享。不需要更新时间或序号的本地/TX 信号可配置 `"status": "valid"`；读取时仅 `valid` 有意义，其他两项为 0。默认 `"status": "full"` 保持原接口行为。
+
+## CAN-09.3 正式配置
+
+Body Demo 的 hardware_profile 为 evb_body_demo，正式 generate 会同时输出 can_cfg.c/h、canif_cfg.c/h 和 Makefile 对象。默认每路 16 个接收邮箱预算，CAN0/1 均须有 RX。未选择该配置的工程仍沿用原生成流程。候选导出与正式生成互相独立。
+
+```powershell
+python -B tools/can_dbc_tools generate project/evb_body_demo/config/evb_body_demo.json
+python -B tools/can_dbc_tools check project/evb_body_demo/config/evb_body_demo.json
+```
+
+## CAN-09.4 接收策略
+
+hardware_profile 也支持 cvm0146_evb 和 turn_lamp。前者按 CONFIG_UDS 选择带诊断或无诊断的表，生成 canif_tables.c/h 避免与产品适配器重名。后者仅允许 CAN0 发送，生成显式关闭接收邮箱的调用。
+
+## CAN-09.6 控制器配置
+
+[控制器参数与板级绑定](../../docs/03-框架设计/通信层/CAN分阶段设计/CAN-09.6-控制器参数与板级绑定.md)。在 CAN 硬件配置中分通道选择波特率、目标采样点、TX 邮箱数和 IRQ 优先级。选择后直接进入工程草稿，校验并生成 can_cfg.h。诊断试算不会改变产品开关。

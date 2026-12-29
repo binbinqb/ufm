@@ -48,3 +48,7 @@ python project/turn_lamp/tests/run_host_tests.py
 - `test_bus.c`：链接真实生成 RTE、DBC 绑定、DbcComm 和 comm.c，只替换 CanIf 与 HSD，核对两帧字节、100/50 ms 周期、BUSY 后重试取最新值、无效电压 `0xFFFF`。
 
 已在本机验证主机测试和 Keil 全量编译（0 error，0 warning）。未验证下载、J-Link 调试和实物行为。
+
+## CAN-09.4 接收策略
+
+CAN0 仅发送 0x182 和 0x183。generated/can_cfg.c 调用 disable_rx 关闭接收邮箱，generated/canif_cfg.c 提供单通道和空路由。修改配置后重新生成，不能使用 filt(NULL, 0) 关闭接收。

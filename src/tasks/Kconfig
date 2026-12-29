@@ -18,6 +18,9 @@ if [ "$CONFIG_TASK_EVB_BODY_DEMO" = "y" ]; then
 	if [ "$CONFIG_CAN_MANAGED" = "y" ]; then
 		bool "Isolated EVB Body Demo POR cold probe" CONFIG_EVB_BODY_DEMO_COLD_PROBE
 	fi
+	if [ "$CONFIG_EVB_BODY_DEMO_COLD_PROBE" != "y" ]; then
+		bool "Isolated CAN0 NM bench only" CONFIG_EVB_BODY_DEMO_NM_PROBE
+	fi
 fi
 
 if [ "$CONFIG_TASK_CVM0146_EVB" = "y" ]; then

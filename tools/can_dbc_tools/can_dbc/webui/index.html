@@ -94,6 +94,7 @@
       </div>
       <div class="tabs" role="tablist">
         <button class="tab active" type="button" data-tab="signals" role="tab">信号详情</button>
+        <button class="tab" type="button" data-tab="hardware" role="tab">CAN 硬件配置</button>
         <button class="tab" type="button" data-tab="preview" role="tab">代码预览</button>
       </div>
       <div id="signalsPane" class="tab-pane">
@@ -115,6 +116,35 @@
           </table>
         </div>
       </div>
+      <div id="hardwarePane" class="tab-pane hidden">
+        <div class="preview-bar hw-options">
+          <select id="hwChannel" class="select" aria-label="筛选物理通道">
+            <option value="">全部通道</option>
+            <option value="0">CAN0</option><option value="1">CAN1</option>
+            <option value="2">CAN2</option><option value="3">CAN3</option>
+          </select>
+          <select id="hwDirection" class="select" aria-label="报文类型">
+            <option value="">全部报文</option><option value="rx">RX 接收</option>
+            <option value="tx">TX 发送</option><option value="diag">UDS 诊断</option>
+            <option value="shared">合并滤波</option>
+          </select>
+          <input id="hwSearch" class="input" placeholder="ID / 报文 / MB" aria-label="筛选硬件对象">
+          <span id="hwMode" class="muted"></span>
+        </div>
+        <div class="preview-bar hw-options">
+          <label>每路 RX 预算 <select id="rxBudget" class="select"></select></label>
+          <label>诊断试算 <select id="hwUds" class="select">
+            <option value="auto">按产品配置</option>
+            <option value="evb">使用 EVB 地址</option>
+            <option value="off">不计入</option>
+          </select></label>
+          <button id="applyBudget" class="btn primary" type="button" disabled>应用预算到工程</button>
+          <button id="resetBudget" class="btn" type="button">恢复工程值</button>
+          <button id="exportHardware" class="btn" type="button" disabled>导出候选 C/H</button>
+
+        </div>
+        <div id="hardwareResult" class="table-scroll" aria-live="polite"></div>
+      </div>
       <div id="previewPane" class="tab-pane hidden">
         <div class="preview-bar">
           <select id="previewFile" class="select mono" aria-label="预览文件"></select>
@@ -135,6 +165,15 @@
     <div id="status" class="status"><span class="status-dot"></span><span id="statusText">就绪</span></div>
   </footer>
 </div>
+<dialog id="stackEditor" aria-labelledby="stackTitle">
+  <form id="stackForm">
+    <h2 id="stackTitle"></h2>
+    <div id="stackFields"></div>
+    <p id="stackError" role="alert"></p>
+    <footer><button type="button" id="stackCancel" class="btn">取消</button>
+      <button type="submit" class="btn primary">应用到工程草稿</button></footer>
+  </form>
+</dialog>
 <dialog id="rte" aria-labelledby="rteTitle">
   <header><h2 id="rteTitle">应用信号与通信映射</h2><span id="rCount"></span>
     <button class="btn" id="rNew">＋ 新增信号</button></header>

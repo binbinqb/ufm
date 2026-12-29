@@ -83,6 +83,8 @@ class Plan:
     channels: list
     sources: dict
     app_bindings: object = None
+    hardware_profile: str = ""
+    rx_budget: int = 16
 
     def rows(self):
         return [dict(bus=f"CAN{f.channel}", name=f.msg.name, id=hex(f.msg.frame_id),
@@ -97,10 +99,42 @@ def number(value, label, limit=65535):
     return value
 
 
+CONTROLLER_OPTIONS = {
+    "baud": (500000, 125000, 250000, 1000000),
+    "sample_point": (7500, 8000, 8750),
+    "tx_mailboxes": (16, 8, 4),
+    "irq_priority": (2, 3),
+}
+
+
+def controller_config(bus):
+    """CVM0146 classic CAN settings. Board wiring follows the physical channel."""
+    options = bus.get("controller", {})
+    if not isinstance(options, dict) or set(options) - CONTROLLER_OPTIONS.keys():
+        raise ValueError("控制器配置包含未知参数")
+    values = {}
+    for key, choices in CONTROLLER_OPTIONS.items():
+        value = options.get(key, choices[0])
+        if type(value) is not int or value not in choices:
+            raise ValueError(f"CAN{bus['channel']} {key} 应为 {choices}")
+        values[key] = value
+    return values
+
+
 def plan(doc, base, editing=False):
     if not doc.get("output", "").strip() or not doc.get("buses"):
         raise ValueError("需要输出目录和至少一个 CAN 通道")
     result = Plan((base / doc["output"]).resolve(), {}, [], [], {})
+    result.hardware_profile = doc.get("hardware_profile", "")
+    if result.hardware_profile not in ("", "evb_body_demo", "turn_lamp", "cvm0146_evb"):
+        raise ValueError("不支持的 CAN 硬件产品配置")
+    if "rx_budget" in doc:
+        if result.hardware_profile not in ("cvm0146_evb", "evb_body_demo"):
+            raise ValueError("本工程不支持正式 RX 邮箱预算")
+        budget = doc["rx_budget"]
+        if type(budget) is not int or not 1 <= budget <= 16:
+            raise ValueError("每路 RX 邮箱预算应为 1～16")
+        result.rx_budget = budget
     loaded, channels = {}, set()
     for bus in sorted(doc["buses"], key=lambda b: b["channel"]):
         ch = number(bus["channel"], "CAN", 3)
@@ -121,7 +155,14 @@ def plan(doc, base, editing=False):
         node = bus["node"]
         if node not in {n.name for n in db.nodes}:
             raise ValueError(f"CAN{ch} 未找到节点 {node}，可选节点: {[n.name for n in db.nodes]}")
-        result.sources[ch] = {"dbc": bus["dbc"], "node": node}
+        if "controller" in bus and not result.hardware_profile:
+            raise ValueError("控制器参数需要正式硬件产品配置")
+        result.sources[ch] = {"dbc": bus["dbc"], "node": node, "controller": controller_config(bus)}
+        if result.hardware_profile == "evb_body_demo":
+            from .stack import stack_config
+            result.sources[ch]["stack"] = stack_config(bus)
+        elif "stack" in bus:
+            raise ValueError("当前只有 Body Demo 支持受管通信栈")
         overrides = bus.get("messages", {})
         unknown = set(overrides) - {m.name for m in db.messages}
         if unknown and not editing:

@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "hardware_profile": "turn_lamp",
   "output": "../generated",
   "app_bindings": "bindings.json",
   "buses": [

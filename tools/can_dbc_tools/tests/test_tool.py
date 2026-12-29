@@ -215,7 +215,7 @@ int main(void)
         self.assertEqual((dest.parent / reopened.doc["app_bindings"]).resolve(),
                          self.base / "copy_bindings.json")
         self.assertIsNotNone(reopened.validate(), reopened.status_text)
-        self.assertEqual(len(reopened.preview()), 20)
+        self.assertEqual(len(reopened.preview()), 24)
 
     def test_session_editing(self):
         from can_dbc.session import Session
@@ -280,7 +280,9 @@ int main(void)
         doc = self._board_project()
         p = plan(doc, self.base)
         files = render(p)
-        self.assertEqual(len(files), 20)
+        self.assertEqual(len(files), 24)
+        for name in ("can_cfg.h", "can_cfg.c", "canif_tables.h", "canif_tables.c"):
+            self.assertIn(name, files)
         self.assertIn("comm_signals.h", files)
         self.assertIn("rte/app_signals.h", files)
         self.assertIn("comm_signals.o rte_comm.o rte/", files["Makefile"])
@@ -616,7 +618,9 @@ int main(void)
             ["gcc", "-std=c99", "-Wall", "-Wextra", "-I", DBC.parents[1] / "include", "-I", DBC, "-I", p.output, "-I", p.output / "rte",
              "-I", EVB, EVB / "evb_load_requests.c",
              EVB / "bcm_lamp.c", harness, DBC / "dbc_comm.c", DBC / "dbc_rx.c", DBC / "dbc_tx.c",
-             *p.output.glob("*.c"), p.output / "rte/app_signals.c", "-o", exe], check=True)
+             # Hardware tables link against CanIf in test_hardware_export and test_evb_startup.
+             *(src for src in p.output.glob("*.c") if src.name not in {"can_cfg.c", "canif_tables.c"}),
+             p.output / "rte/app_signals.c", "-o", exe], check=True)
         subprocess.run([exe], check=True, timeout=5)
 
     @unittest.skipUnless(shutil.which("gcc"), "needs gcc")

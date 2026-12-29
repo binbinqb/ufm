@@ -70,15 +70,19 @@ static int gpio_read_fast(unsigned pin)
     return pins[pin];
 }
 
-static float sample(const char *name)
+typedef int adc_t;
+static const adc_t adc0 = 0, adc1 = 1;
+
+static float adc_read(const adc_t *dev, const char *name)
 {
+    assert(dev == &adc0 || dev == &adc1);
     ++samples;
     if (strcmp(name, "I_AN_VBAT") == 0)
         return 12.0f;
     return pot_voltage;
 }
 
-static const struct { float (*read)(const char *); } adc0 = {sample}, adc1 = {sample};
+
 #define CONFIG_DRIVER_ADC0 1
 #define CONFIG_DRIVER_ADC1 1
 #define CONFIG_DRIVER_PWM2 1

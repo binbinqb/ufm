@@ -20,6 +20,8 @@ class ManagedBoardTest(unittest.TestCase):
                 "#include <stddef.h>\n#include <stdio.h>\n#include \"reset_drv.h\"\n"
                 "typedef struct {ResetDrvType resetDrv;} McuType;\n"
                 "extern McuType cvm_mcu;\n", encoding="ascii")
+            # 生成的 can_cfg.h 会包含 ulp/config.h。只使用下方显式传入的测试开关。
+            (tmp / "ulp/config.h").write_text("#pragma once\n", encoding="ascii")
             (tmp / "ulp/adc.h").touch()
             (tmp / "ulp/gpio.h").write_text(
                 "#pragma once\n"
@@ -38,7 +40,7 @@ class ManagedBoardTest(unittest.TestCase):
                            {1 << n for n in range(14)} |
                            {por | (1 << n) for n in range(14)} |
                            {triple | (1 << n) for n in range(14)})
-            start_faults = ("cfg", "high", "pad-low", "pad-error", "rx", "tx", "status", "passive")
+            start_faults = ("cfg", "high", "pad-low", "pad-error", "rx", "tx", "init", "filter", "status", "passive")
             contain_cases = ("cached-low", "cached-error", "cached-high", "normal", "contain-fail",
                              "enable-write-fail", "enable-pad-fail", "enable-status-fail", "enable-passive")
             # Compile the unmodified production board source in this test-only
@@ -56,12 +58,14 @@ class ManagedBoardTest(unittest.TestCase):
                         if short:
                             compiler.append("-fshort-enums")
                         subprocess.run([
-                            *compiler, "-DCONFIG_CAN_MANAGED=1", "-DCONFIG_CPU_CVM0146=1",
+                            *compiler, "-DCONFIG_TASK_EVB_BODY_DEMO=1", "-DCONFIG_CAN_MANAGED=1", "-DCONFIG_CPU_CVM0146=1",
                             "-DCONFIG_DRIVER_GPIO=1", "-DCONFIG_DRIVER_CAN0=1", "-DCONFIG_DRIVER_CAN1=1",
                             f"-DCONFIG_EVB_BODY_DEMO_COLD_PROBE={probe}",
                             f"-DCONFIG_DRIVER_RST={probe}", "-I", tmp,
                             "-I", ROOT / "src/include", "-I", ROOT / "src/boards/cvm0146_evb",
                             "-I", ROOT / "src/cpu/cvm0146/sdk/drivers/reset",
+                            "-I", ROOT / "project/evb_body_demo/generated",
+                            ROOT / "project/evb_body_demo/generated/can_cfg.c",
                             ROOT / "scripts/tests/evb_managed_board.c",
                             board_policy if probe else ROOT / "src/boards/cvm0146_evb/board_cfg.c",
                             ROOT / "src/drivers/can_trcv/can_trcv_tja1042.c",

@@ -24,6 +24,7 @@
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define STD_DATA (CAN_MSK_IDE | CAN_MSK_RTR | CAN_MSK_SID)
 
+#if EVB_CANIF_GENERATED == 0
 /* 每路只分配一份队列。channel 是物理编号，不是数组下标。 */
 canif_channel_t comm_ports[] = {
 	{
@@ -36,6 +37,7 @@ canif_channel_t comm_ports[] = {
 	{.bus = &can1, .channel = 1},
 #endif
 };
+#endif
 const unsigned comm_port_count = COUNT(comm_ports);
 volatile comm_faults_t comm_faults[COUNT(comm_ports)];
 
@@ -61,13 +63,13 @@ void comm_observe_status(uint32_t now_ms)
 	}
 }
 
+#if CONFIG_UDS == 1 || CONFIG_DBC == 1
+#if EVB_CANIF_GENERATED == 0
 #if CONFIG_DBC == 1
-static canif_rx_fence_t can0_dbc_fence;
-static canif_rx_fence_t can1_dbc_fence;
+static canif_rx_fence_t bench_fences[2];
 #endif
 
-#if CONFIG_UDS == 1 || CONFIG_DBC == 1
-/* CAN0：先匹配诊断 ID，再把其余数据帧交给 DBC。 */
+/* Bench 按通道交给 DBC 解码，诊断精确路由必须先匹配。 */
 const canif_route_t comm_routes[] = {
 #if CONFIG_UDS == 1
 	{.channel = 0, .cid = DIAG_PHYS, .mask = STD_DATA, .receive = comm_diag_receive},
@@ -75,10 +77,11 @@ const canif_route_t comm_routes[] = {
 #endif
 #if CONFIG_DBC == 1
 	{.channel = 0, .mask = CAN_MSK_RTR, .receive = comm_dbc_receive,
-	 .rx_fence = &can0_dbc_fence},
+	 .rx_fence = &bench_fences[0]},
 	{.channel = 1, .mask = CAN_MSK_RTR, .receive = comm_dbc_receive,
-	 .rx_fence = &can1_dbc_fence},
+	 .rx_fence = &bench_fences[1]},
 #endif
 };
+#endif
 const unsigned comm_route_count = COUNT(comm_routes);
 #endif

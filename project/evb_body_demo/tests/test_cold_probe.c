@@ -120,6 +120,9 @@ static void test_probe_fault(bool tx_only, unsigned ch, bool generation)
     assert(canif_managed_observe(ch, &view) == 0 && !view.epoch_valid && view.tx_pending == 0U);
     assert(lifecycle(ch).phase == CAN_SM_FAULT_UNKNOWN && lifecycle(ch).gate == CANIF_GATE_CLOSED);
     assert(role[ch].contain_count == 1U && role[1U-ch].contain_count == 0U);
+    assert(lifecycle(ch).contain_attempted && lifecycle(ch).standby_pad_high);
+    assert(!lifecycle(1U-ch).contain_attempted);
+    assert(access_of(ch) == COM_M_FAULT && access_of(1U-ch) == COM_M_FULL);
     assert(lifecycle(1U-ch).gate == CANIF_GATE_FULL);
     endpoint(0, 0, 0);
     if (ch == 0U)

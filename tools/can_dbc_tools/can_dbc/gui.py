@@ -137,6 +137,42 @@ class WebApi:
         with self._lock:
             return self._reply(files=self._session.preview())
 
+    def set_controller(self, index, key, value):
+        with self._lock:
+            self._session.set_controller(index, key, value)
+            return self._reply()
+
+    def set_stack(self, index, values):
+        with self._lock:
+            self._session.set_stack(index, values)
+            return self._reply()
+
+    def apply_rx_budget(self, budget):
+        with self._lock:
+            self._session.apply_rx_budget(budget)
+            return self._reply()
+
+    def hardware(self, budget, uds):
+        with self._lock:
+            try:
+                return self._session.hardware(budget, uds)
+            except Exception as exc:
+                return {"error": str(exc)}
+
+    def export_hardware(self, budget, uds):
+        from .hardware_export import export_hardware
+        with self._lock:
+            try:
+                if self._session.dirty or self._session.fresh:
+                    raise ValueError("请先保存工程，再导出硬件候选文件")
+                folder = self._pick_folder()
+                if not folder:
+                    return {}
+                dest = export_hardware(self._session.doc, self._session.path, folder, budget, uds)
+                return {"folder": str(dest)}
+            except Exception as exc:
+                return {"error": str(exc)}
+
     def build(self):
         with self._lock:
             if not self._session.build(self._pick_save_path):

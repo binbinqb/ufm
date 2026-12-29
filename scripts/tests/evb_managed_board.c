@@ -27,7 +27,7 @@ typedef char reset_enum_pin_check[1 / (RESETDRV_SOURCE_PIN == 3)];
 typedef struct {
     unsigned cfg, high, low, reads, rx, tx, init, status;
     int level, read_override;
-    bool fail_cfg, fail_high, fail_low, fail_rx, fail_tx, fail_status;
+    bool fail_cfg, fail_high, fail_low, fail_rx, fail_tx, fail_init, fail_filter, fail_status;
     can_node_state_t state;
 } pin_model_t;
 
@@ -117,12 +117,15 @@ int gpio_read_checked(gpio_t *pin)
     return p->level;
 }
 
-static void init_port(unsigned ch, const can_cfg_t *cfg)
+static int init_port(unsigned ch, const can_cfg_t *cfg)
 {
     assert(cfg != NULL && cfg->baud == 500000U);
     assert(model[ch].level == 1 && model[ch].cfg && model[ch].high);
     assert(model[ch].rx && model[ch].tx);
     ++model[ch].init;
+    if (model[ch].fail_init)
+        return CAN_INIT_FREEZE;
+    return CAN_INIT_OK;
 }
 
 static int status_port(unsigned ch, can_status_t *out)
@@ -135,13 +138,30 @@ static int status_port(unsigned ch, can_status_t *out)
     return 0;
 }
 
-static void init0(const can_cfg_t *cfg) { init_port(0, cfg); }
-static void init1(const can_cfg_t *cfg) { init_port(1, cfg); }
+static int filter_port(unsigned ch, const can_filter_t *filters, int count)
+{
+    pin_model_t *p = &model[ch];
+    assert(p->level == 1 && p->init == 1U && p->status == 0U);
+    assert(filters != NULL && count == (int)ch + 1);
+    assert(filters[0].cid == 0x120U + ch * 0x100U);
+    if (ch == 1U)
+        assert(filters[1].cid == 0x221U);
+    for (int i = 0; i < count; ++i)
+        assert(filters[i].msk == (CAN_MSK_IDE | CAN_MSK_RTR | CAN_MSK_SID));
+    if (p->fail_filter)
+        return -1;
+    return 0;
+}
+
+static int filter0(const can_filter_t *f, int n) { return filter_port(0, f, n); }
+static int filter1(const can_filter_t *f, int n) { return filter_port(1, f, n); }
+static int init0(const can_cfg_t *cfg) { return init_port(0, cfg); }
+static int init1(const can_cfg_t *cfg) { return init_port(1, cfg); }
 static int status0(can_status_t *out) { return status_port(0, out); }
 static int status1(can_status_t *out) { return status_port(1, out); }
 
-const can_bus_t can0 = {.init = init0, .status = status0};
-const can_bus_t can1 = {.init = init1, .status = status1};
+const can_bus_t can0 = {.init = init0, .filt = filter0, .status = status0};
+const can_bus_t can1 = {.init = init1, .filt = filter1, .status = status1};
 
 static const can_sm_cfg_t cfg[] = {
     {.channel = 0, .bus = &can0, .can_cfg = CAN_CFG_DEF, .stop_budget_ms = 50},
@@ -217,6 +237,10 @@ static void test_start_failure(const char *which)
         p->fail_rx = true;
     else if (strcmp(which, "tx") == 0)
         p->fail_tx = true;
+    else if (strcmp(which, "init") == 0)
+        p->fail_init = true;
+    else if (strcmp(which, "filter") == 0)
+        p->fail_filter = true;
     else if (strcmp(which, "status") == 0)
         p->fail_status = true;
     else if (strcmp(which, "passive") == 0)
@@ -225,6 +249,8 @@ static void test_start_failure(const char *which)
         assert(false);
     assert(can_sm_port_prepare(&cfg[0], CAN_SM_PREPARE_START) != CAN_SM_PREPARE_COLD_PROVEN);
     assert(p->low == 0U && !traffic(1));
+    if (p->fail_init || p->fail_filter)
+        assert(p->init == 1U && p->status == 0U);
     /* At most the initial attempt and one internal recovery of the STB request. */
     assert(p->cfg <= 2U && p->high <= 2U && p->init <= 1U);
     const unsigned before = traffic(0);

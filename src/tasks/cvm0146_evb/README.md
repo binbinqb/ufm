@@ -165,3 +165,11 @@ python tools/can_dbc_tools check src/tasks/cvm0146_evb/config/cvm0146_evb.json
 ### CAN1 EvbUptime.ResetReason
 
 复位原因归 EVB 产品所有。RTE 初始值是 DBC 已定义的 Invalid (15)；启动在启用通信前采样一次，只读 `RCM_RST_FLAG`，不读、不清历史寄存器 `RCM_RST_SFLAG`。依据《CVM014x 系列产品用户手册 V2.5》§25.3.3–25.3.4（PDF 249–251 页），多源可同时置位，外部引脚复位可保留旧标志。单一 POR、WDG、SYS、LVR、MDMAP 分别上报 0、1、2、3、4；MDMAP 是 SWD 发起的系统复位，不等同于外部 PIN。手册给出的上电复位值 0x3008（POR+LVR+PIN）是唯一单列的组合，因为 POR 在其他复位时清零。其余组合（含实测 0x0808）、单独 PIN、未知或不支持的原因均上报 15。DBC 及其他字段不变。
+
+## CAN-09.7 路由选择
+
+仅在 DBC 和 EVB_RTE 同时开启时使用产品生成表。关闭 EVB_RTE 后，Bench 使用两条按通道分发的数据帧路由。启用 UDS 时先精确匹配诊断 ID。关闭 DBC 后按 UDS 开关保留诊断路由或使用空路由。详见 [配置评审](../../../docs/03-框架设计/通信层/CAN分阶段设计/CAN-09.7-配置工具收尾与架构评审.md)。
+
+## CAN-09.4 接收策略
+
+启用 DBC 和 EVB RTE 时查看 [硬件滤波](generated/can_cfg.c) 与 [精确路由](generated/canif_tables.c)。诊断地址仍由 canif_cfg.h 提供，修改后重新生成。CONFIG_UDS 选择带诊断或无诊断的表。

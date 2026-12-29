@@ -2,6 +2,8 @@
 
 **A1 实现说明 · 2026-12-25**。基于 A0 的 opt-in CanIf 控制面，增加每路 ComM 请求仲裁、CanSM 生命周期和 EVB Body Demo 的无 NM 直通场景。上层约束见 [通信与网络管理系统设计](../../02-系统设计/UFM通信与网络管理系统设计.md)，底层控制见 [CanIf 受管通道设计](CanIf受管通道设计.md)。原 [CanSM/CanNm/ComM 设计目标](CanSM-CanNm-ComM设计.md) 涉及后续 NM 及诊断，本篇仅解释 A1 实现，未声称已实现 CanNm、UDS keep-alive、真实控制器重开/停止或休眠。
 
+后续 [CAN-10](CAN分阶段设计/CAN-10-收发器与受管通信协同.md) 增加 com_m_get_access 权限查询及隔离结果。本文保留 A1 阶段说明。
+
 ## 1. 一条通道中谁负责什么
 
 ~~~text

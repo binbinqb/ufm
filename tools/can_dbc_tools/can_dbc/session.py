@@ -5,7 +5,7 @@ from pathlib import Path
 
 from . import editor
 from .generator import generate, render
-from .project import load, number, plan, read_dbc
+from .project import CONTROLLER_OPTIONS, controller_config, load, number, plan, read_dbc
 
 
 ENCODINGS = ("auto", "utf-8-sig", "gb18030", "cp1252")
@@ -98,6 +98,9 @@ class Session:
             "dirty": self.dirty, "fresh": self.fresh,
             "output": self.doc.get("output", ""),
             "selectedBus": self.bus_index,
+            "controllerOptions": CONTROLLER_OPTIONS,
+            "hardwareProfile": self.doc.get("hardware_profile", ""),
+            "rxBudget": self.doc.get("rx_budget", 16),
             "buses": buses,
             "current": self.detail(),
             "status": {"text": self.status_text, "error": self.status_error},
@@ -200,6 +203,78 @@ class Session:
         bus.setdefault("messages", {}).setdefault(name, {})[key] = value
         self.changed()
         return self.snapshot()
+
+    def set_controller(self, index, key, value):
+        try:
+            index, bus = self._resolve(index)
+            if not self.doc.get("hardware_profile"):
+                raise ValueError("当前工程仅支持候选预览")
+            if key not in CONTROLLER_OPTIONS:
+                raise ValueError("未知控制器参数")
+            old = controller_config(bus)
+            updated = dict(old)
+            updated[key] = value
+            controller_config(dict(bus, controller=updated))
+            if updated != old:
+                bus["controller"] = updated
+                self.changed()
+        except (IndexError, TypeError, ValueError) as exc:
+            self.status(exc, True)
+
+    def set_stack(self, index, values):
+        from .hardware_export import render_product
+        try:
+            index, bus = self._resolve(index)
+            if self.doc.get("hardware_profile") != "evb_body_demo":
+                raise ValueError("当前工程未绑定 Body Demo 通信栈")
+            candidate = copy.deepcopy(self.doc)
+            candidate["buses"][index]["stack"] = copy.deepcopy(values)
+            render_product(plan(candidate, self.path.parent))
+            if candidate != self.doc:
+                self.doc = candidate
+                self.changed()
+            else:
+                self.status("通信栈配置未改变")
+        except Exception as exc:
+            self.status(exc, True)
+
+    def hardware(self, budget, uds):
+        from .hardware import preview_plan
+        from .hardware_export import render_product
+        project = self._plan()
+        result = preview_plan(project, self.path, budget, uds)
+        if project.hardware_profile == "evb_body_demo":
+            from .stack import probe_matrix
+            for port in result["ports"]:
+                if port["configured"]:
+                    port["stack"] = copy.deepcopy(project.sources[port["channel"]]["stack"])
+            try:
+                matrix = probe_matrix(project)
+                if matrix:
+                    result["probe"] = matrix["ports"][0]
+            except ValueError as exc:
+                result["productError"] = str(exc)
+        # 候选允许独立试算。正式产品约束使用工程预算，不能套用试算值。
+        if project.hardware_profile:
+            try:
+                render_product(project)
+            except ValueError as exc:
+                result["productError"] = str(exc)
+        return result
+
+    def apply_rx_budget(self, budget):
+        from .hardware_export import render_product
+        try:
+            candidate = dict(self.doc, rx_budget=budget)
+            # 先生成到内存，EVB 有诊断和无诊断两种编译配置都要能分配。
+            render_product(plan(candidate, self.path.parent))
+        except Exception as exc:
+            self.status(exc, True)
+            return
+        if self.doc.get("rx_budget", 16) != budget:
+            self.doc["rx_budget"] = budget
+            self.changed()
+        self.status(f"工程 RX 预算为每路 {budget} 个邮箱，保存并生成后生效")
 
     def set_output(self, text):
         text = str(text)
@@ -357,20 +432,32 @@ class Session:
 
     def _import_bus(self, path, channel, index):
         try:
+            buses = self.doc["buses"]
+            previous = buses[index] if index is not None else None
+            if previous and (self.path.parent / previous["dbc"]).resolve() == path.resolve():
+                # 重选当前文件仅重新读取，清空覆盖项由“恢复 DBC 默认方向和时序”负责。
+                self.bus_index = index
+                return not self._check_current()["error"]
             db = read_dbc(path)
             if not db.nodes:
                 raise ValueError("DBC 未定义节点")
-            buses = self.doc["buses"]
             bus = {"channel": channel, "dbc": relative(path, self.path.parent), "node": db.nodes[0].name,
                    "timeout_ms": 1000, "messages": {}}
             if index is None:
                 index = len(buses)
                 buses.append(bus)
             else:
-                bus["reserved_ids"] = buses[index].get("reserved_ids", [])
+                # 物理参数、默认超时和保留 ID 属于通道，不随报文描述文件重置。
+                for key in ("controller", "stack", "timeout_ms", "reserved_ids"):
+                    if key in previous:
+                        bus[key] = copy.deepcopy(previous[key])
+                if previous["node"] in {node.name for node in db.nodes}:
+                    bus["node"] = previous["node"]
                 buses[index] = bus
             self.bus_index = index
             self.changed()
+            if previous:
+                self.status(f"已替换 DBC，已重置报文覆盖项，请核对节点 {bus['node']} 和信号绑定")
             self._check_current()
             return True
         except Exception as exc:

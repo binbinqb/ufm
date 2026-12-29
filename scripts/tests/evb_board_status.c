@@ -15,7 +15,8 @@
 #define GPIO_DECLARE_INV(...)
 #define GPIO_DECLARE_AF3(...)
 #define GPIO_DECLARE_AF5(...)
-#define GPIO_DECLARE(mode, bind, name) enum { INITIAL_##name = mode };
+typedef const struct { int handle; } gpio_t;
+#define GPIO_DECLARE(mode, bind, name) enum { INITIAL_##name = mode }; gpio_t gpio_##name = {ID_##name};
 #define GPIO_HANDLE(name) ID_##name
 #define GPIO_PP1 1
 #define GPIO_PP0 0
@@ -32,11 +33,11 @@ enum {
 typedef struct { unsigned baud; } can_cfg_t;
 typedef int can_status_t;
 typedef struct {
-    void (*init)(const can_cfg_t *);
+    int (*init)(const can_cfg_t *);
     int (*status)(can_status_t *);
 } can_bus_t;
 
-enum fault { NO_FAULT, STB_CFG, RX_MUX, TX_MUX, ACTIVATE, CONTROLLER };
+enum fault { NO_FAULT, STB_CFG, RX_MUX, TX_MUX, ACTIVATE, INIT_FAILED, CONTROLLER };
 enum ev {
     EV_STB_CFG = 1,
     EV_STB_STANDBY,
@@ -52,6 +53,18 @@ static enum fault inject;
 static unsigned fault_channel, fallback_fails;
 static unsigned starts[4], discards[4], standby_requests[4], checked[4];
 static int level[4];
+static unsigned pad_reads[4], bad_read;
+static int bad_level;
+
+static int gpio_read_checked(gpio_t *pin)
+{
+    unsigned ch = (unsigned)pin->handle / 3U;
+    assert(ch < TEST_CAN_COUNT && pin->handle % 3 == 0);
+    ++pad_reads[ch];
+    if (ch == fault_channel && pad_reads[ch] == bad_read)
+        return bad_level;
+    return level[ch];
+}
 static unsigned events[4][16], nevents[4];
 
 static void log_event(unsigned ch, enum ev event)
@@ -107,16 +120,19 @@ int gpio_set_h(int pin, int high)
     return 0;
 }
 
-static void init_port(unsigned ch, const can_cfg_t *cfg)
+static int init_port(unsigned ch, const can_cfg_t *cfg)
 {
     if (cfg == NULL) {
         log_event(ch, EV_INIT_NULL);
         ++discards[ch];
-        return;
+        return -1;
     }
     log_event(ch, EV_INIT);
     assert(level[ch] == 1 && cfg->baud == 500000U);
     ++starts[ch];
+    if (ch == fault_channel && inject == INIT_FAILED)
+        return -1;
+    return 0;
 }
 
 static int read_status(unsigned ch, can_status_t *out)
@@ -129,7 +145,7 @@ static int read_status(unsigned ch, can_status_t *out)
     return 0;
 }
 #define BUS(n) \
-    static void init##n(const can_cfg_t *cfg) { init_port(n, cfg); } \
+    static int init##n(const can_cfg_t *cfg) { return init_port(n, cfg); } \
     static int status##n(can_status_t *out) { return read_status(n, out); } \
     static const can_bus_t can##n = {init##n, status##n}
 BUS(0);
@@ -162,6 +178,7 @@ static int observe_mode_request(cantrcv_t *trcv, cantrcv_state_t mode)
 static void reset_observers(void)
 {
     normal_requests = 0;
+    memset(pad_reads, 0, sizeof(pad_reads));
     memset(starts, 0, sizeof(starts));
     memset(discards, 0, sizeof(discards));
     memset(standby_requests, 0, sizeof(standby_requests));
@@ -228,6 +245,10 @@ int main(void)
                         assert(starts[ch] == 1 && checked[ch] == 1 && discards[ch] == 0);
                         assert(standby_requests[ch] == 1 && level[ch] == 0);
                         expect_events(ch, ready_seq, sizeof ready_seq / sizeof ready_seq[0]);
+                    } else if (inject == INIT_FAILED) {
+                        assert(can_init_status[ch] == EVB_CAN_CONTROLLER_ERROR);
+                        assert(starts[ch] == 1 && checked[ch] == 0);
+                        assert(discards[ch] == 1 && level[ch] == 1);
                     } else if (inject == CONTROLLER) {
                         assert(can_init_status[ch] == EVB_CAN_CONTROLLER_ERROR);
                         assert(starts[ch] == 1 && checked[ch] == 1);
@@ -259,6 +280,31 @@ int main(void)
             }
         }
     }
+    /* First standby, standby after filters, then NORMAL. No failed pad admits CAN0. */
+    fault_channel = 0;
+    inject = NO_FAULT;
+    for (bad_read = 1; bad_read <= 3; ++bad_read) {
+        for (int mismatch = 0; mismatch < 2; ++mismatch) {
+            reset_observers();
+            bad_level = -1;
+            if (mismatch)
+                bad_level = (bad_read == 3U);
+            assert(evb_can_init(1U) != 0);
+            assert(can_init_status[0] == EVB_CAN_PIN_ERROR);
+            assert(level[0] == 1 && discards[0] == 1 && standby_requests[0] == 2);
+            assert(pad_reads[0] == bad_read + 1U);
+            assert(starts[0] == (bad_read != 1U));
+            assert(normal_requests == TEST_CAN_COUNT - (bad_read < 3U));
+        }
+    }
+    reset_observers();
+    inject = CONTROLLER;
+    bad_read = 2U;
+    bad_level = -1;
+    assert(evb_can_init(1U) != 0);
+    assert(can_init_status[0] == EVB_CAN_STANDBY_UNCONFIRMED);
+    assert(can_trcv[0].base.state == CAN_TRCV_STATE_UNKNOWN);
+    bad_read = 0;
     reset_observers();
     inject = ACTIVATE;
     fault_channel = 0;

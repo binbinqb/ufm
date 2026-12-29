@@ -1,8 +1,6 @@
 #include "comm.h"
-#include "canif.h"
+#include "canif_cfg.h"
 #include "dbc_bindings.h"
-
-static canif_channel_t port = {.bus = &can0, .channel = 0};
 
 static DbcComm_TxResult send_frame(DbcComm_CanNodeType node, const can_frame_t *msg, bool latest)
 {
@@ -26,7 +24,8 @@ bool comm_init(void)
 		return false;
 
 	/* 本产品只有周期上报，没有任何接收路由。 */
-	if (canif_init(&port, 1, NULL, 0) != 0)
+	if (canif_init(canif_cfg_ports, CANIF_CFG_PORT_COUNT,
+		       canif_cfg_routes, CANIF_CFG_ROUTE_COUNT) != 0)
 		return false;
 	dbc_bind_enable_tx(DBCCOMM_NODE_0, true);
 	return true;

@@ -1,10 +1,26 @@
 {
   "version": 1,
+  "hardware_profile": "evb_body_demo",
   "output": "../generated",
   "app_bindings": "bindings.json",
   "buses": [
     {
       "channel": 0,
+      "stack": {
+        "transceiver": "TJA1042",
+        "stop_budget_ms": 100,
+        "probe_user": "APP",
+        "nm": {
+          "rx_id": 1297,
+          "tx_id": 1296,
+          "local_node": 16,
+          "peer_node": 17,
+          "cycle_ms": 100,
+          "repeat_ms": 400,
+          "quiet_ms": 1000,
+          "prepare_ms": 300
+        }
+      },
       "dbc": "can0.dbc",
       "node": "Demo",
       "reserved_ids": [
@@ -20,6 +36,11 @@
     },
     {
       "channel": 1,
+      "stack": {
+        "transceiver": "TJA1042",
+        "stop_budget_ms": 100,
+        "probe_user": "APP"
+      },
       "dbc": "can1.dbc",
       "node": "Demo",
       "reserved_ids": [
