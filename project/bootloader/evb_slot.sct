@@ -1,0 +1,37 @@
+#! armclang --target=arm-arm-none-eabi -mcpu=cortex-m4 -xc -E
+/* CVM0146 single-slot EVB. All upper bounds are exclusive; SDK startup
+ * consumes these execution region names and rebuilds the SRAM vector table. */
+#ifdef UFM_APP_SLOT
+#define VECTOR_BASE 0x10000
+#define LOAD_SIZE   0xDF800
+#else
+#define VECTOR_BASE 0x0
+#define LOAD_SIZE   0x10000
+#endif
+LR_SLOT VECTOR_BASE LOAD_SIZE {
+    VECTOR_ROM VECTOR_BASE 0x400 {
+        startup_M014*.o (RESET, +First)
+    }
+    VECTOR_RAM 0x1FFF0400 EMPTY 0x400 { }
+    ER_m_text (VECTOR_BASE + 0x400) {
+        * (InRoot$$Sections)
+        .ANY (+RO)
+    }
+    RW_m_data 0x1FFF0800 {
+        .ANY (+RW-DATA)
+    }
+    RW_m_code +0 {
+        .ANY (.code_ram)
+#if UFM_EVB_FLASH_BENCH == 1
+        flash_drv.o (+RO)
+        * (.boot_ram)
+#endif
+    }
+#if UFM_EVB_FLASH_BENCH == 1
+    BOOT_BENCH_LINK_MARK +0 EMPTY 0 { }
+#endif
+    RW_m_custom_section 0x1FFF0000 0x400 { .ANY (.customSection) }
+    RW_m_data_2 0x20000000 0xE700 { .ANY (+ZI) }
+    ARM_LIB_HEAP 0x2000E700 EMPTY 0x100 { }
+    ARM_LIB_STACK 0x2000F000 EMPTY -0x800 { }
+}
