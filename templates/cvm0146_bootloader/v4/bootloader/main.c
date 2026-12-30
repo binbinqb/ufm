@@ -63,9 +63,11 @@ int main(void)
             } else {
                 boot_diag_revoke(&server);
             }
-        } else {
-            board_can_poll_rx(&server.isotp);
+        } else if (board_can_poll_rx(&server.isotp)) {
             Uds_Run(&server);
+        } else {
+            /* 邮箱覆盖后无法证明组包连续，先关写入资格，再清理旧请求。 */
+            boot_diag_revoke(&server);
         }
         wdg_service();
     }

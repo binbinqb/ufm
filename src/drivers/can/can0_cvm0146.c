@@ -419,7 +419,7 @@ static int can_send(const can_msg_t *msg)
 	return CAN_SEND_BUSY;
 }
 
-static int can_recv(can_msg_t *msg)
+static int can_recv(can_msg_t *msg, bool strict)
 {
 	FlexCanDrvType *drv = dev.drv;
 
@@ -449,6 +449,9 @@ static int can_recv(can_msg_t *msg)
 			__disable_irq();
 			dev.err_events |= CAN_ERR_RX_OVERRUN;
 			__set_PRIMASK(irq_mask);
+			/* 升级不能跳过缺失帧。普通接收仍按原合同交付最新一帧。 */
+			if (strict)
+				return -2;
 		}
 
 		memset(msg, 0, sizeof(*msg));
@@ -473,7 +476,7 @@ static int can_poll_recv(can_msg_t *msg)
 {
 	if (!dev.rx_count || dev.on_rx != NULL)
 		return -1;
-	return can_recv(msg);
+	return can_recv(msg, false);
 }
 
 /* A failed filter change can leave the controller frozen: stop publishing
@@ -679,7 +682,7 @@ static void can_rx_isr(void)
 	/* 邮箱 → 临时报文 → 回调。每轮读一帧立刻回调，
 	 * 回调返回前数据有效；CanIf 必须在这期间复制走。 */
 	while (dev.on_rx) {
-		if (can_recv(&msg) != 0)
+		if (can_recv(&msg, false) != 0)
 			break;
 		dev.on_rx(dev.bus, &msg);
 	}
@@ -768,6 +771,13 @@ static int handle_ioctl(int cmd, va_list args)
 	case CAN_IOCTL_TX2: {
 			const can_msg_t *msg = va_arg(args, const can_msg_t *);
 			return can_send_slot(cmd - CAN_IOCTL_TX0, msg);
+		}
+
+	case CAN_IOCTL_RX0_STRICT: {
+			can_msg_t *msg = va_arg(args, can_msg_t *);
+			if (msg == NULL || !dev.rx_count || dev.on_rx != NULL)
+				return -2;
+			return can_recv(msg, true);
 		}
 
 	case CAN_IOCTL_DROP_BEFORE_TX0:

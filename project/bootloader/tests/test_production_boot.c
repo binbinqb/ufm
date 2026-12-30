@@ -434,8 +434,48 @@ static void reset_deadline(void)
     }
 }
 
+/** @brief 不完整的 36 不消耗块号。仅在链路连续时允许从首帧重新发送。 */
+static void interrupted_block(void)
+{
+    uint8_t first[] = {0x10U, 18U, 0x36U, 1U, 0U, 0xF0U, 0U, 0x20U};
+    uint8_t next[8] = {0x21U};
+    for (unsigned fault = 0U; fault < 2U; ++fault) {
+        setup(true);
+        erase_ready();
+        IsoTp_HandleIncomingCanMsg(&server.isotp, 0x7E0U, first, sizeof(first));
+        if (fault == 0U) {
+            now += 101;
+            step();
+        } else {
+            next[0] = 0x22U;
+            IsoTp_HandleIncomingCanMsg(&server.isotp, 0x7E0U, next, sizeof(next));
+        }
+        assert(server.isotp.receiveProtocolResult != 0);
+        next[0] = 0x21U;
+        IsoTp_HandleIncomingCanMsg(&server.isotp, 0x7E0U, next, sizeof(next));
+        step();
+        assert(owner.state == BOOT_DOWNLOAD && owner.maintenance);
+        assert(owner.offset == 0U && owner.next_sequence == 1U && writes == 0U);
+        request(transfer, sizeof(transfer));
+        complete();
+        assert(received[1] == 0x76U && writes == 1U);
+        assert(owner.offset == 16U && owner.next_sequence == 2U);
+        request(transfer, sizeof(transfer));
+        complete();
+        assert(writes == 1U && owner.state == BOOT_FAILED);
+    }
+
+    setup(true);
+    erase_ready();
+    IsoTp_HandleIncomingCanMsg(&server.isotp, 0x7E0U, first, sizeof(first));
+    boot_diag_revoke(&server);
+    request(transfer, sizeof(transfer));
+    assert(!owner.maintenance && writes == 0U);
+}
+
 int main(void)
 {
+    interrupted_block();
     reset_deadline();
     differential();
     failures();

@@ -16,8 +16,8 @@
 bool board_can_open(IsoTp_Params *params);
 /** @brief Observe CAN link continuity; discard old RX on observed Bus-Off or outage. */
 bool board_can_ready(void);
-/** @brief Deliver received physical data frames to the sole caller-owned ISO-TP instance. */
-void board_can_poll_rx(IsoTpType *link);
+/** @brief 按序交付诊断帧。检测到覆盖时返回 false，调用者须撤销事务。 */
+bool board_can_poll_rx(IsoTpType *link);
 /** @brief Discard pending hardware RX without feeding ISO-TP during a job. */
 bool board_can_discard_rx(void);
 

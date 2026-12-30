@@ -156,7 +156,8 @@ enum {
 	/*recv*/
 	CAN_IOCTL_RX0 = 0x40,
 	CAN_IOCTL_RX1,
-	CAN_IOCTL_DROP_BEFORE_TX0, /**< CAN0 前台专用，TX0 完成后过滤早到帧。顺序不确定返回负值。 */
+	CAN_IOCTL_RX0_STRICT = 0x43, /**< CAN0 轮询接收，0 成功，-1 无帧，-2 覆盖或不可用。 */
+	CAN_IOCTL_DROP_BEFORE_TX0 = 0x42, /**< CAN0 前台专用，TX0 完成后过滤早到帧。顺序不确定返回负值。 */
 
 	CAN_IOCTL_FILT_RX0 = 0x50,
 	CAN_IOCTL_FILT_RX1,

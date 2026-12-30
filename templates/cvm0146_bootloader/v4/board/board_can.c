@@ -122,16 +122,21 @@ bool board_can_discard_rx(void)
     return can0.ioctl(CAN_IOCTL_FLUSH_RX0) == 0;
 }
 
-void board_can_poll_rx(IsoTpType *link)
+bool board_can_poll_rx(IsoTpType *link)
 {
     can_msg_t frame;
     for (unsigned i = 0; i < 8U; ++i) {
-        if (can0.recv(&frame) != 0) {
+        const int result = can0.ioctl(CAN_IOCTL_RX0_STRICT, &frame);
+        if (result == -1) {
             break;
+        }
+        if (result != 0) {
+            return false;
         }
         if (frame.id != DIAG_REQUEST || frame.ide != 0U || frame.rtr != 0U) {
             continue;
         }
         IsoTp_HandleIncomingCanMsg(link, frame.id, frame.data, frame.dlc);
     }
+    return true;
 }
