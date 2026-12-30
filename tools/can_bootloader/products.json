@@ -1,6 +1,6 @@
 {
   "products": [
-    {"product_name": "UFM CVM0146 EVB（V1）", "tx_id": "0x7E0", "rx_id": "0x7E8", "bitrate": 500000, "simulation_only": false},
+    {"product_name": "UFM CVM0146 EVB", "tx_id": "0x7E0", "rx_id": "0x7E8", "bitrate": 500000, "simulation_only": false},
     {"product_name": "虚拟测试产品（仅模拟）", "tx_id": "0x701", "rx_id": "0x709", "bitrate": 250000, "simulation_only": true}
   ]
 }

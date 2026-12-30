@@ -66,6 +66,16 @@ class AppTest(unittest.TestCase):
                 upgrade(self.client, self.image, print, self.cancel)
         self.client.download.assert_not_called()
 
+    def test_unknown_direct_v1_boot_never_downloads(self):
+        for build_id in (None, bytes.fromhex("deadbeef")):
+            with self.subTest(build_id=build_id):
+                status = Status(0xB0, (1, 0, 0), True, False, 0)
+                identity = BuildIdentity((1, 0, 0), build_id)
+                self.client.query_identity.return_value = IdentityReport(status, identity, self.expected)
+                with self.assertRaisesRegex(ValueError, "未请求擦除"):
+                    upgrade(self.client, self.image, print, self.cancel)
+        self.client.download.assert_not_called()
+
     def test_wrong_boot(self):
         self.client.query_identity.return_value = IdentityReport(self.app.status, self.expected, self.boot)
         with self.assertRaises(ValueError):

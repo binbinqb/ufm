@@ -1,16 +1,17 @@
-"""CVM0146 EVB V1 单文件升级。所有检查与发送都使用同一份不可变镜像。"""
+"""CVM0146 EVB 单文件升级。检查和发送使用同一份不可变镜像。"""
 import hashlib
 import json
 from pathlib import Path
 import zlib
 
 from boot_protocol import BuildIdentity, Cancelled, Progress
+from driver_catalog import load_driver, load_recovery_drivers
 from firmware_image import FirmwareImage
 from product_profiles import ProductProfile
 from release_manifest import verify_app_manifest
 from srecord_image import SRecordImage
 
-EVB = ProductProfile("UFM CVM0146 EVB（V1）", 0x7E0, 0x7E8, 500000, False)
+EVB = ProductProfile("UFM CVM0146 EVB", 0x7E0, 0x7E8, 500000, False)
 BOOT_ID = bytes.fromhex("29c081d4")
 
 
@@ -55,20 +56,43 @@ def load_app(path: Path, real: bool) -> tuple[FirmwareImage, str]:
     return image, "、".join(checks) + "已核对"
 
 
-def upgrade(client, image, progress, cancel):
+def upgrade(client, image, progress, cancel, *, recovery=False):
     """只读取当前设备的实时状态，不沿用页面显示的旧结论。"""
     expected = image_identity(image)
     if cancel.is_set():
         raise Cancelled()
-    before = client.query_identity()
-    from_app = before.status.role == 0xA0
-    if from_app:
-        if before.boot.build_id != BOOT_ID:
-            raise ValueError("设备 Boot 与已验证的 U7 基线不符，未请求擦除")
-    elif not before.status.can_program:
-        raise ValueError("Boot 当前未授予写入许可或事务仍在进行，未请求擦除")
+    if recovery:
+        # No programming request, even 10 02, before an approved local pair exists.
+        candidates = load_recovery_drivers()
+        progress(Progress(0, len(image.data), "尝试一次 V2 恢复会话；不自动重试"))
+        client.enter_recovery()
+        before = client.query_identity()
+        if not before.status.can_program or before.status.version[0] != 2 or before.status.state != 1:
+            raise ValueError("未确认 V2 恢复会话或写入许可，未请求擦除")
+        boot_id = before.boot.build_id
+        driver = candidates.get(boot_id)
+        if driver is None:
+            raise ValueError("恢复 Boot 无已批准的 Driver 配套，未请求擦除")
+        client.download(image, progress, reset_after=True, driver=driver, recovery_session=True)
+    else:
+        before = client.query_identity()
+        from_app = before.status.role == 0xA0
+        if not from_app and not before.status.can_program:
+            raise ValueError("Boot 当前未授予写入许可或事务仍在进行，未请求擦除")
+        boot_id = before.boot.build_id
+        legacy = from_app and boot_id == BOOT_ID
+        if not from_app and before.status.version[0] == 1:
+            # A direct V1 Boot without a build DID cannot be identified safely.
+            if boot_id != BOOT_ID:
+                raise ValueError("设备 Boot 与已验证的 U7 基线不符，未请求擦除")
+            legacy = True
 
-    client.download(image, progress, from_app=from_app, reset_after=True)
+        if legacy:
+            boot_id = BOOT_ID
+            client.download(image, progress, from_app=from_app, reset_after=True)
+        else:
+            driver = load_driver(boot_id)
+            client.download(image, progress, from_app=from_app, reset_after=True, driver=driver)
     progress(Progress(len(image.data), len(image.data), "等待重启并核对 APP 版本"))
     if cancel.wait(1.0):
         raise Cancelled()
@@ -78,6 +102,6 @@ def upgrade(client, image, progress, cancel):
         raise RuntimeError(f"复位已应答，启动结果待核对：{error}") from error
     if after.status.role != 0xA0 or after.app != expected:
         raise ValueError("复位后 APP 身份、软件版本或 Build ID 与文件不符")
-    if after.boot.build_id != BOOT_ID:
-        raise ValueError("复位后 Boot 构建标识与 U7 基线不符")
+    if after.boot.build_id != boot_id:
+        raise ValueError("复位后 Boot 构建标识与升级前选定的配套不符")
     return after

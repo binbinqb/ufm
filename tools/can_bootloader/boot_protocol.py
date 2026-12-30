@@ -1,4 +1,4 @@
-"""UDS V1 workflow using can-isotp and udsoncan; author: binbina."""
+"""CVM0146 V1/V2 UDS flows using can-isotp and udsoncan. Author: binbina."""
 
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -10,15 +10,17 @@ from typing import Callable, Iterator
 import can
 from can.interfaces.virtual import VirtualBus
 import isotp
-from udsoncan import MemoryLocation, DidCodec, configs
+from udsoncan import MemoryLocation, DidCodec, configs, services
 from udsoncan.client import Client
 from udsoncan.connections import PythonIsoTpV2Connection
 from udsoncan.exceptions import TimeoutException, NegativeResponseException
 
+from driver_catalog import DRIVER_ABI, DRIVER_BASE, DriverPackage
 from firmware_image import APP_START, FirmwareImage
 
 REQUEST_ID = 0x7E0
 RESPONSE_ID = 0x7E8
+DRIVER_CAPABILITY_DID = 0xF1A1
 BOOT_VERSION_DID = 0xF1B0
 APP_VERSION_DID = 0xF1B1
 BOOT_BUILD_DID = 0xF1B2
@@ -48,7 +50,7 @@ class Status:
 
     @property
     def can_program(self) -> bool:
-        return self.role == 0xB0 and self.version[0] == 1 and self.gate is True and self.state in (0, 1, 5, 6)
+        return self.role == 0xB0 and self.version[0] in (1, 2) and self.gate is True and self.state in (0, 1, 5, 6)
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +71,7 @@ class Progress:
     accepted: int
     total: int
     message: str
+    phase: str = "APP"
 
 
 class Guard:
@@ -250,7 +253,7 @@ class BootClient:
     def query_identity(self) -> IdentityReport:
         status = self.query()
         # F189 is protocol compatibility only. Never substitute it for firmware version.
-        if status.version[0] != 1:
+        if status.version[0] not in (1, 2):
             unavailable = BuildIdentity(None, None)
             return IdentityReport(status, unavailable, unavailable)
         try:
@@ -261,40 +264,85 @@ class BootClient:
             self.failed = True
             raise
 
-    def download(self, image: FirmwareImage, progress: Callable[[Progress], None] = lambda _: None, *, from_app: bool = False,
-                 reset_after: bool = False) -> None:
+    def enter_recovery(self) -> None:
+        """Request one physical programming session in a fresh, enabled connection."""
+        self._check()
+        if not self.allow_programming:
+            raise RuntimeError("当前连接未启用恢复编程")
+        try:
+            request = services.DiagnosticSessionControl.make_request(2)
+            response = self.client.send_request(request, timeout=2)
+            self._require(response is not None and response.data == b"\x02\x00\x32\x01\xf4",
+                          "恢复会话响应非法")
+        except Exception:
+            self.failed = True
+            raise
+
+    def _verify_driver_binding(self, driver: DriverPackage) -> None:
+        boot_id = self._read_optional_identity(BOOT_BUILD_DID)
+        self._require(boot_id == driver.boot_id, "编程会话的 Boot 构建与 Driver 配套不符")
+        response = self.client.read_data_by_identifier(DRIVER_CAPABILITY_DID)
+        expected = DRIVER_CAPABILITY_DID.to_bytes(2, "big") + bytes([DRIVER_ABI]) + driver.digest[:4]
+        self._require(response.data == expected, "Boot 的 Driver ABI 或短标识不匹配")
+
+    def _transfer(self, address: int, data: bytes, crc: int, phase: str,
+                  progress: Callable[[Progress], None]) -> None:
+        self._check()
+        # No retry. udsoncan waits for the matching pending NRC then final reply.
+        response = self.client.request_download(MemoryLocation(address, len(data), 32, 32))
+        self._require(response.data == b"\x20\x01\x02", f"{phase} 下载长度协商非法")
+        for index, offset in enumerate(range(0, len(data), 256)):
+            self._check()
+            sequence = (index + 1) & 0xff
+            block = data[offset:offset + 256]
+            response = self.client.transfer_data(sequence, block)
+            self._require(response.data == bytes([sequence]), f"{phase} 数据块应答非法")
+            progress(Progress(offset + len(block), len(data), "数据块已确认", phase))
+        message = "等待 APP 校验与持久提交"
+        if phase == "Driver":
+            message = "等待 Boot 完整校验并装载 Driver"
+        progress(Progress(len(data), len(data), message, phase))
+        self._check()
+        # Both roles use the private IEEE CRC32 exit record, big endian.
+        response = self.client.request_transfer_exit(crc.to_bytes(4, "big"))
+        self._require(response.data == b"", f"{phase} 退出应答附带非法字段")
+
+    def download(self, image: FirmwareImage, progress: Callable[[Progress], None] = lambda _: None, *,
+                 from_app: bool = False, reset_after: bool = False, driver: DriverPackage | None = None,
+                 recovery_session: bool = False) -> None:
         self._check()
         if not self.allow_programming:
             raise RuntimeError("当前连接未启用编程，不发送下载请求")
         try:
+            major = 1
+            if driver is not None:
+                major = 2
             status = self.query()
             if from_app:
                 self._require(status.role == 0xA0 and status.version[0] == 1, "需要兼容的 APP")
             else:
-                self._require(status.can_program, "未获兼容 Boot 的升级许可，未请求擦除")
-            progress(Progress(0, len(image.data), "正在进入编程会话"))
-            response = self.client.change_session(2)
-            self._require(response.data == b"\x02\x00\x32\x01\xf4", "编程会话响应非法")
-            if from_app or reset_after:
+                self._require(status.can_program and status.version[0] == major,
+                              "未获兼容 Boot 的升级许可，未请求擦除")
+            if recovery_session:
+                self._require(driver is not None and not from_app and status.state == 1,
+                              "恢复会话未确认，未请求擦除")
+            else:
+                progress(Progress(0, len(image.data), "正在进入编程会话"))
+                response = self.client.change_session(2)
+                self._require(response.data == b"\x02\x00\x32\x01\xf4", "编程会话响应非法")
+            if from_app or reset_after or driver is not None:
                 status = self.query()
-                self._require(status.can_program and status.state == 1, "Boot 未进入编程会话，未请求擦除")
+                self._require(status.can_program and status.version[0] == major and status.state == 1,
+                              "Boot 未进入匹配的编程会话，未请求擦除")
+            if driver is not None:
+                self._verify_driver_binding(driver)
+                progress(Progress(0, len(driver.data), "正在下载已匹配的 RAM Driver", "Driver"))
+                self._transfer(DRIVER_BASE, driver.data, driver.crc, "Driver", progress)
+                status = self.query()
+                self._require(status.can_program and status.version[0] == 2 and status.state == 1,
+                              "Driver 装载后编程许可失效，未请求擦除")
             progress(Progress(0, len(image.data), "请求擦除 APP；等待 ECU 确认"))
-            self._check()
-            # No retry. udsoncan waits for the matching pending NRC then final reply.
-            response = self.client.request_download(MemoryLocation(APP_START, len(image.data), 32, 32))
-            self._require(response.data == b"\x20\x01\x02", "下载长度协商非法")
-            for index, offset in enumerate(range(0, len(image.data), 256)):
-                self._check()
-                sequence = (index + 1) & 0xff
-                block = image.data[offset:offset + 256]
-                response = self.client.transfer_data(sequence, block)
-                self._require(response.data == bytes([sequence]), "ECU 数据块应答非法")
-                progress(Progress(offset + len(block), len(image.data), "数据块已确认"))
-            progress(Progress(len(image.data), len(image.data), "等待 APP 校验与持久提交"))
-            self._check()
-            # The V1 private parameter record is the IEEE CRC, big endian.
-            response = self.client.request_transfer_exit(image.crc.to_bytes(4, "big"))
-            self._require(response.data == b"", "提交应答附带非法字段")
+            self._transfer(APP_START, image.data, image.crc, "APP", progress)
             if from_app or reset_after:
                 self._check()
                 response = self.client.ecu_reset(1)
@@ -316,6 +364,7 @@ def session(bus: can.BusABC, cancel: Event, timing: Timing = Timing(), *,
     stack = make_stack(bus, guard, timing, tx_id=tx_id, rx_id=rx_id, trace=trace)
     conn = CheckedConnection(stack, guard, timing)
     config = dict(configs.default_client_config, data_identifiers={0xF189: DidCodec(">4s"), 0xF1A0: DidCodec(">3s"),
+                                   DRIVER_CAPABILITY_DID: DidCodec(">5s"),
                                    BOOT_VERSION_DID: DidCodec(">4s"), APP_VERSION_DID: DidCodec(">4s"),
                                    BOOT_BUILD_DID: DidCodec(">4s"), APP_BUILD_DID: DidCodec(">4s")},
                   request_timeout=timing.overall, p2_timeout=timing.first, p2_star_timeout=timing.pending,

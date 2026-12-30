@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from boot_protocol import Status, BuildIdentity, IdentityReport, Progress, Cancelled, session, real_bus
+from driver_catalog import load_recovery_drivers
 from firmware_image import FirmwareImage
 from product_profiles import ProductProfile, load_profiles
 from simulation import SimulatedEcu, virtual_peer
@@ -80,23 +81,27 @@ class Operation(QThread):
     success = Signal()
 
     def __init__(self, profile: ProductProfile, real: bool, confirmed: bool, channel: int,
-                 ecu: SimulatedEcu, image: FirmwareImage | None, trace: TraceBuffer, log_path: Path | None = None) -> None:
+                 ecu: SimulatedEcu, image: FirmwareImage | None, trace: TraceBuffer, log_path: Path | None = None,
+                 recovery: bool = False) -> None:
         super().__init__()
         self.profile, self.real, self.confirmed, self.channel = profile, real, confirmed, channel
         self.ecu, self.image, self.trace = ecu, image, trace
         self.log_path = log_path
+        self.recovery = recovery
         self.cancel = Event()
 
     def run(self) -> None:
         try:
             if self.cancel.is_set():
                 raise Cancelled()
+            if self.recovery and (not self.real or self.image is None):
+                raise RuntimeError("恢复仅允许用户确认的独立 EVB")
             if self.real:
                 if not self.confirmed or not self.profile.real_query_allowed:
                     raise RuntimeError("需要确认独立 EVB 和已验证的 CAN 配置")
                 if self.image is not None:
                     if self.profile != EVB:
-                        raise RuntimeError("仅支持 CVM0146 EVB V1")
+                        raise RuntimeError("仅支持已验证的 CVM0146 EVB 产品配置")
                     image_identity(self.image)
                 context = real_bus(self.channel, self.profile.bitrate)
             else:
@@ -112,7 +117,7 @@ class Operation(QThread):
                     if self.image is None:
                         result = client.query_identity()
                     elif self.real:
-                        result = upgrade(client, self.image, self.progress.emit, self.cancel)
+                        result = upgrade(client, self.image, self.progress.emit, self.cancel, recovery=self.recovery)
                     else:
                         client.download(self.image, self.progress.emit, from_app=self.ecu.running_app)
             if self.log_path is not None:
@@ -181,10 +186,17 @@ class BootWindow(QMainWindow):
         form.addRow("预检", self.manifest_result)
         form.addRow("状态", self.stage)
         self.write = QPushButton("预检并模拟 APP 下载")
+        self.recover = QPushButton("恢复升级")
+        try:
+            load_recovery_drivers()
+            self.recovery_available = True
+        except (OSError, ValueError):
+            self.recovery_available = False
+            self.recover.setToolTip("未发布匹配的 V2 恢复配套")
         self.stop = QPushButton("停止")
         self.reset = QPushButton("重置模拟 ECU")
         row = QHBoxLayout()
-        for widget in (self.write, self.stop, self.reset):
+        for widget in (self.write, self.recover, self.stop, self.reset):
             row.addWidget(widget)
         form.addRow(row)
         self.bar = QProgressBar()
@@ -197,7 +209,7 @@ class BootWindow(QMainWindow):
         test_layout = QVBoxLayout(testing)
         self.query = QPushButton("读取 ECU 身份 / 升级许可 / 软件版本")
         test_layout.addWidget(self.query)
-        self.identity = QLabel("未查询。F189 是 V1 协议版本，不是 APP/Boot 构建版本。")
+        self.identity = QLabel("未查询。F189 是协议版本，不是 APP/Boot 构建版本。")
         self.identity.setWordWrap(True)
         test_layout.addWidget(self.identity)
         self.boot_version = QLabel("Boot 软件版本：未查询；构建短标识：未查询")
@@ -236,6 +248,7 @@ class BootWindow(QMainWindow):
         self.app_path.textChanged.connect(self.files_changed)
         self.app_pick.clicked.connect(lambda: self.pick(self.app_path))
         self.write.clicked.connect(lambda: self.start(True))
+        self.recover.clicked.connect(lambda: self.start(True, recovery=True))
         self.query.clicked.connect(lambda: self.start(False))
         self.stop.clicked.connect(self.cancel)
         self.test_stop.clicked.connect(self.cancel)
@@ -304,6 +317,7 @@ class BootWindow(QMainWindow):
         self.query.setEnabled(idle and (not self.real or (self.confirmed.isChecked() and p.real_query_allowed)))
         allowed = not self.real or (p == EVB and self.confirmed.isChecked())
         self.write.setEnabled(idle and allowed and bool(self.app_path.text()))
+        self.recover.setEnabled(self.recovery_available and idle and self.real and allowed and bool(self.app_path.text()))
         self.stop.setEnabled(not idle)
         self.test_stop.setEnabled(not idle)
         self.reset.setEnabled(idle and not self.real)
@@ -325,8 +339,10 @@ class BootWindow(QMainWindow):
         if path:
             field.setText(path)
 
-    def start(self, programming: bool) -> None:
+    def start(self, programming: bool, *, recovery: bool = False) -> None:
         action = self.write if programming else self.query
+        if recovery:
+            action = self.recover
         if self.worker is not None or not action.isEnabled():
             return
         image = None
@@ -342,10 +358,15 @@ class BootWindow(QMainWindow):
                 self.app_result.setText(summary)
                 self.manifest_result.setText(checks)
                 if self.real:
+                    title = "确认升级 APP"
+                    warning = "将擦除现有 APP 并自动复位。确认继续？"
+                    if recovery:
+                        title = "确认 V2 恢复升级"
+                        warning = "将主动尝试一次 V2 编程会话，核实身份和许可后擦除 APP。不自动重试。确认继续？"
                     answer = QMessageBox.question(
-                        self, "确认升级 APP",
+                        self, title,
                         f"{self.profile.product_name} · CANlib {self.channel.value()}\n"
-                        f"{path}\n{summary}\n\n将擦除现有 APP 并自动复位。确认继续？",
+                        f"{path}\n{summary}\n\n{warning}",
                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                     if answer != QMessageBox.Yes:
                         self.stage.setText("已取消，未发送 CAN")
@@ -373,7 +394,7 @@ class BootWindow(QMainWindow):
         self.started_at = monotonic()
         self.stage.setText("正在读取 ECU 身份")
         self.worker = Operation(self.profile, self.real, self.confirmed.isChecked(), self.channel.value(),
-                                self.ecu, image, self.trace, log_path)
+                                self.ecu, image, self.trace, log_path, recovery=recovery)
         self.worker.status.connect(self.show_status)
         self.worker.progress.connect(self.show_progress)
         self.worker.error.connect(self.show_error)
@@ -418,11 +439,14 @@ class BootWindow(QMainWindow):
         self.add_log(text)
 
     def show_progress(self, progress: Progress) -> None:
-        self.bar.setValue(10 + progress.accepted * 89 // progress.total)
+        if progress.phase == "Driver":
+            self.bar.setValue(5 + progress.accepted * 5 // progress.total)
+        else:
+            self.bar.setValue(10 + progress.accepted * 89 // progress.total)
         self.stage.setText(f"{progress.message} · {progress.accepted}/{progress.total} B · "
                            f"{monotonic() - self.started_at:.1f} s")
         if progress.accepted in (0, progress.total) or progress.accepted % 16384 == 0:
-            self.add_log(f"APP {progress.accepted}/{progress.total} B：{progress.message}")
+            self.add_log(f"{progress.phase} {progress.accepted}/{progress.total} B：{progress.message}")
 
     def show_success(self) -> None:
         self.bar.setValue(100)
