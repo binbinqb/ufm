@@ -1,0 +1,99 @@
+# UFM 标准工程配置。只登记已接入生成器的平台和驱动能力。
+# 由 kconfiglib 求值；取值保存在各产品的 config/project.config。
+
+mainmenu "UFM standard project"
+
+menu "Platform"
+
+config CORE_CM4
+	bool "Cortex-M4F"
+	default y
+
+config CPU_CVM0146
+	bool "CVM0146"
+	default y
+
+config UV5
+	bool "Keil MDK 5"
+	default y
+
+config HSE_VALUE
+	int "HSE clock in Hz"
+	default 16000000
+
+config LSE_VALUE
+	int "LSE clock in Hz"
+	default 32768
+
+config CORE_MHZ
+	int "Core clock in MHz"
+	default 120
+
+config STACK_SIZE
+	hex "Stack size in bytes"
+	default 0x800
+
+config HEAP_SIZE
+	hex "Heap size in bytes"
+	default 0x100
+
+endmenu
+
+menu "Drivers"
+
+config MOD_GPIO
+	bool "CVM0146 GPIO (standalone)"
+	default n
+
+config DRIVER_CRC
+	bool "Software CRC driver"
+	default n
+
+config DRIVER_CAN0
+	bool "Classic CAN0 (standalone)"
+	default n
+
+config DRIVER_CAN1
+	bool "Classic CAN1 (standalone)"
+	default n
+
+config DRIVER_CAN2
+	bool "Classic CAN2 (standalone)"
+	default n
+
+config DRIVER_CAN3
+	bool "Classic CAN3 (standalone)"
+	default n
+
+endmenu
+
+menu "System services"
+
+config MOD_TIME
+	bool "1 ms SysTick timebase (standalone)"
+	default n
+
+endmenu
+
+menu "Communication"
+
+config CANIF
+	bool "Classic CAN interface (standalone)"
+	depends on MOD_TIME && (DRIVER_CAN0 || DRIVER_CAN1 || DRIVER_CAN2 || DRIVER_CAN3)
+	default n
+
+config DBC
+	bool "Standard generated DbcComm binding (standalone)"
+	depends on CANIF
+	default n
+
+# Standard engineering preset. Fixed in P1.4; numeric editor is not open.
+config CANIF_RX_QUEUE_SIZE
+	int "CanIf receive frames per bus"
+	default 32
+
+config CANIF_TX_QUEUE_SIZE
+	int "CanIf transmit frames per bus"
+	default 16
+
+endmenu

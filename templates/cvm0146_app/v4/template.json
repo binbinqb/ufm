@@ -1,0 +1,31 @@
+{
+  "id": "cvm0146_app",
+  "version": 4,
+  "board": "cvm0146_evb",
+  "layout": "app_slot_v1",
+  "sources": [
+    "app/main.c",
+    "app/diag/app_diag.c",
+    "board/boot_version_target.c",
+    "board/board_bsp.c",
+    "board/board_cfg.c",
+    "board/board_can.c"
+  ],
+  "include_dirs": [
+    "app",
+    "board",
+    "app/diag"
+  ],
+  "seed_files": [
+    "app/main.c",
+    "app/diag/app_diag.c",
+    "app/diag/app_diag.h",
+    "board/boot_version_target.c",
+    "board/board_bsp.c",
+    "board/board_bsp.h",
+    "board/board_cfg.c",
+    "board/board_cfg.h",
+    "board/board_can.c",
+    "board/board_can.h"
+  ]
+}

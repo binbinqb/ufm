@@ -1,0 +1,162 @@
+{
+  "gpio": {
+    "name": "GPIO（独立工程）",
+    "option": "CONFIG_MOD_GPIO",
+    "sources": [
+      "src/drivers/gpio/gpio_ulp.c",
+      "src/drivers/gpio/gpio_cvm0146.c",
+      "src/cpu/cvm0146/sdk/drivers/pins/pins_drv.c",
+      "src/cpu/cvm0146/sdk/drivers/clock/clock_drv.c"
+    ],
+    "includes": [
+      "src/include",
+      "src/lib/uv5",
+      "src/drivers/gpio"
+    ],
+    "needs": [],
+    "forbidden_roles": [
+      "cvm0146_app",
+      "cvm0146_bootloader"
+    ]
+  },
+  "crc": {
+    "name": "软件 CRC",
+    "option": "CONFIG_DRIVER_CRC",
+    "sources": [
+      "src/drivers/crc/crc.c",
+      "src/lib/common/crc16.c",
+      "src/lib/common/crc32.c"
+    ],
+    "includes": [
+      "src/include"
+    ],
+    "needs": [],
+    "forbidden_roles": []
+  },
+  "time": {
+    "name": "1 ms 系统时基（独立工程）",
+    "option": "CONFIG_MOD_TIME",
+    "sources": [
+      "src/drivers/time_cm4.c",
+      "src/cpu/cvm0146/sdk/drivers/clock/clock_drv.c"
+    ],
+    "includes": [
+      "src/include",
+      "src/lib/uv5"
+    ],
+    "needs": [],
+    "forbidden_roles": [
+      "cvm0146_app",
+      "cvm0146_bootloader"
+    ]
+  },
+  "can0": {
+    "name": "CAN0（独立工程）",
+    "option": "CONFIG_DRIVER_CAN0",
+    "sources": [
+      "src/drivers/can/can0_cvm0146.c",
+      "src/cpu/cvm0146/sdk/drivers/flexcan/flexcan_drv.c",
+      "src/cpu/cvm0146/sdk/drivers/clock/clock_drv.c"
+    ],
+    "includes": [
+      "src/include",
+      "src/lib/uv5"
+    ],
+    "needs": [],
+    "forbidden_roles": [
+      "cvm0146_app",
+      "cvm0146_bootloader"
+    ]
+  },
+  "can1": {
+    "name": "CAN1（独立工程）",
+    "option": "CONFIG_DRIVER_CAN1",
+    "sources": [
+      "src/drivers/can/can1_cvm0146.c",
+      "src/cpu/cvm0146/sdk/drivers/flexcan/flexcan_drv.c",
+      "src/cpu/cvm0146/sdk/drivers/clock/clock_drv.c"
+    ],
+    "includes": [
+      "src/include",
+      "src/lib/uv5"
+    ],
+    "needs": [],
+    "forbidden_roles": [
+      "cvm0146_app",
+      "cvm0146_bootloader"
+    ]
+  },
+  "can2": {
+    "name": "CAN2（独立工程）",
+    "option": "CONFIG_DRIVER_CAN2",
+    "sources": [
+      "src/drivers/can/can2_cvm0146.c",
+      "src/cpu/cvm0146/sdk/drivers/flexcan/flexcan_drv.c",
+      "src/cpu/cvm0146/sdk/drivers/clock/clock_drv.c"
+    ],
+    "includes": [
+      "src/include",
+      "src/lib/uv5"
+    ],
+    "needs": [],
+    "forbidden_roles": [
+      "cvm0146_app",
+      "cvm0146_bootloader"
+    ]
+  },
+  "can3": {
+    "name": "CAN3（独立工程）",
+    "option": "CONFIG_DRIVER_CAN3",
+    "sources": [
+      "src/drivers/can/can3_cvm0146.c",
+      "src/cpu/cvm0146/sdk/drivers/flexcan/flexcan_drv.c",
+      "src/cpu/cvm0146/sdk/drivers/clock/clock_drv.c"
+    ],
+    "includes": [
+      "src/include",
+      "src/lib/uv5"
+    ],
+    "needs": [],
+    "forbidden_roles": [
+      "cvm0146_app",
+      "cvm0146_bootloader"
+    ]
+  },
+  "canif": {
+    "name": "CanIf（独立工程）",
+    "option": "CONFIG_CANIF",
+    "sources": [
+      "src/mid/canif/canif.c",
+      "src/mid/canif/can_buf_rx.c",
+      "src/mid/canif/can_buf_tx.c"
+    ],
+    "includes": [
+      "src/mid/canif",
+      "src/include",
+      "src/lib/uv5"
+    ],
+    "needs": [],
+    "forbidden_roles": [
+      "cvm0146_app",
+      "cvm0146_bootloader"
+    ]
+  },
+  "dbc": {
+    "name": "DbcComm 生成绑定（独立工程）",
+    "option": "CONFIG_DBC",
+    "sources": [
+      "src/mid/dbc/dbc_comm.c",
+      "src/mid/dbc/dbc_rx.c",
+      "src/mid/dbc/dbc_tx.c"
+    ],
+    "includes": [
+      "src/mid/dbc",
+      "src/include"
+    ],
+    "needs": [],
+    "forbidden_roles": [
+      "cvm0146_app",
+      "cvm0146_bootloader"
+    ]
+  }
+}

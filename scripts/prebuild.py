@@ -8,9 +8,10 @@ import time
 if __name__ == '__main__':
 	parser = argparse.ArgumentParser()
 	parser.add_argument("--export", action="store_true")
+	parser.add_argument("--output-dir", type=Path)
 	args = parser.parse_args()
 	root = Path(__file__).resolve().parent.parent
-	output = root
+	output = args.output_dir or root
 	if args.export:
 		output = root / "export-src"
 	commit = subprocess.check_output(

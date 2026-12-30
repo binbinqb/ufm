@@ -50,9 +50,9 @@ static bool mock_erase(void *ctx, uint32_t address)
 static bool mock_write(void *ctx, uint32_t address, const uint8_t *data)
 {
     (void)ctx;
-    assert(range(address, BOOT_PHRASE_SIZE) && !(address % BOOT_PHRASE_SIZE));
+    assert(range(address, BOOT_PROGRAM_SIZE) && !(address % BOOT_PROGRAM_SIZE));
     ++writes;
-    for (unsigned i = 0U; i < BOOT_PHRASE_SIZE; ++i) {
+    for (unsigned i = 0U; i < BOOT_PROGRAM_SIZE; ++i) {
         uint8_t *byte = medium + address - BOOT_APP_BASE + i;
         assert((*byte & data[i]) == data[i]);
         *byte = data[i];
@@ -189,7 +189,7 @@ static void transfer_done(void)
     step(1U, true);
     step(1U, true);
     expect(0x76U, 1U);
-    assert(writes == 2U && !owner.active);
+    assert(writes == 1U && !owner.active);
 }
 
 /* RED characterization: the synchronous common dispatcher is not itself an
@@ -258,15 +258,15 @@ static void busy_and_known_retry(void)
     request(transfer, sizeof(transfer));
     step(1U, true);
     step(1U, true);
-    assert(writes == 2U);
+    assert(writes == 1U);
     tx_result = ISOTP_RET_INPROGRESS;
     step(1U, true);
     step(1U, true);
-    assert(owner.active && writes == 2U);
+    assert(owner.active && writes == 1U);
     tx_result = ISOTP_RET_OK;
     step(1U, true);
     expect(0x76U, 1U);
-    assert(!owner.active && writes == 2U);
+    assert(!owner.active && writes == 1U);
 }
 
 static void transport_error_and_revoke(void)
@@ -278,15 +278,15 @@ static void transport_error_and_revoke(void)
     request(transfer, sizeof(transfer));
     step(1U, true);
     step(1U, true);
-    assert(writes == 2U);
+    assert(writes == 1U);
     tx_result = ISOTP_RET_ERROR; /* Final outcome cannot be inferred. */
     step(1U, true);
-    assert(owner.result == HOST_OWNER_NOT_CONFIRMED && writes == 2U);
+    assert(owner.result == HOST_OWNER_NOT_CONFIRMED && writes == 1U);
     tx_result = ISOTP_RET_OK;
     step(1U, true);
     request(transfer, sizeof(transfer));
     nrc(0x36U, 0x24U);
-    assert(writes == 2U);
+    assert(writes == 1U);
 
     setup(true, true, 0U);
     start_session();
@@ -433,12 +433,12 @@ static void expiry_and_epoch(void)
     request(transfer, sizeof(transfer));
     step(1U, true);
     step(1U, true);
-    assert(writes == 2U && owner.active);
+    assert(writes == 1U && owner.active);
     host_boot_owner_step(&owner, owner.now_ms + 1U, true, 2U, true);
-    assert(owner.result == HOST_OWNER_NOT_CONFIRMED && writes == 2U);
+    assert(owner.result == HOST_OWNER_NOT_CONFIRMED && writes == 1U);
     request(transfer, sizeof(transfer));
     nrc(0x36U, 0x22U);
-    assert(writes == 2U);
+    assert(writes == 1U);
 
     /* A partial competing request must not become actionable after release. */
     setup(true, true, 0U);
@@ -474,7 +474,7 @@ static void completion_facts(void)
     step(1U, true);
     step(1U, true);
     step(1U, true);
-    assert(owner.transaction.image_valid && writes == 4U);
+    assert(owner.transaction.image_valid && writes == 2U);
     tx_result = ISOTP_RET_ERROR; /* Complete commit; final send uncertain. */
     step(1U, true);
     assert(owner.result == HOST_OWNER_NOT_CONFIRMED);
@@ -482,7 +482,7 @@ static void completion_facts(void)
     assert(boot_image_valid(&flash, &size) && size == 16U);
     tx_result = ISOTP_RET_OK;
     step(1U, true);
-    assert(writes == 4U);
+    assert(writes == 2U);
 }
 
 int main(int argc, char **argv)

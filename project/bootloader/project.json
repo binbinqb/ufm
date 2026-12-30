@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "bootloader",
+  "template": "cvm0146_bootloader",
+  "template_version": 4,
+  "board": "cvm0146_evb",
+  "layout": "bootloader_slot_v1",
+  "config": "config/project.config",
+  "board_config": "config/board.json",
+  "sources": [
+    "bootloader/main.c",
+    "board/boot_target.c",
+    "bootloader/upgrade/boot_image.c",
+    "bootloader/upgrade/boot_protocol.c",
+    "bootloader/diag/boot_diag.c",
+    "board/board_bsp.c",
+    "board/board_cfg.c",
+    "board/board_can.c"
+  ],
+  "include_dirs": [
+    "bootloader",
+    "board",
+    "bootloader/upgrade",
+    "bootloader/diag"
+  ],
+  "debug_update_flash": true
+}

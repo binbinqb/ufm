@@ -1,5 +1,7 @@
 """把同一份编译清单写进 Keil 工程和独立链接文件。"""
 import xml.etree.ElementTree as ET
+from pathlib import PurePosixPath
+import paired
 
 
 def scatter(template, stack, heap):
@@ -16,7 +18,57 @@ def scatter(template, stack, heap):
     return text
 
 
-def render(template, name, groups, includes, defines):
+def path_groups(groups):
+    """Regroup already-selected translation units; no directory scan or new input."""
+    result = {}
+    filenames = set()
+    for paths in groups.values():
+        for path in paths:
+            relative = path.removeprefix("../../")
+            parts = PurePosixPath(relative).parts
+            if not parts:
+                raise ValueError("empty source path")
+            stem = PurePosixPath(relative).stem.casefold()
+            if stem in filenames:
+                raise ValueError("duplicate object name: " + path)
+            filenames.add(stem)
+            parent = "/".join(parts[:-1]) + "/"
+            if parts[:2] == ("src", "cpu"):
+                rank, title = 0, "/".join(parts[:3]) + "/"
+            elif parts[0] == "board":
+                rank, title = 1, "board/"
+            elif parts[:2] == ("src", "boards"):
+                rank, title = 1, parent
+            elif parts[:2] in (("src", "drivers"), ("src", "mid"), ("src", "lib")):
+                rank = {"drivers": 2, "mid": 3, "lib": 4}[parts[1]]
+                title = "/".join(parts[:min(3, len(parts) - 1)]) + "/"
+            elif parts[:2] == ("generated", "can"):
+                rank, title = 5, parent
+            elif parts[0] == "generated":
+                rank, title = 5, "/".join(parts[:min(2, len(parts) - 1)]) + "/"
+            elif parts[0] in ("app", "bootloader"):
+                rank, title = (7, relative) if parts == (parts[0], "main.c") else (6, parent)
+            else:
+                raise ValueError("unclassified source: " + path)
+            result.setdefault((rank, title), []).append(path)
+    return {title: result[rank, title] for rank, title in sorted(result)}
+
+
+def configure_v3(target, role):
+    """One target uses separated build/obj and build/artifact paths."""
+    for field in ("OutputDirectory", "ListingPath"):
+        target.find(".//" + field).text = ".\\build\\obj\\"
+    target.find(".//CreateHexFile").text = "1"
+    kind = paired.ROLES.get(role, "standalone")
+    for action, stage, flag in (("BeforeMake", "before", "B"), ("AfterMake", "after", "A")):
+        hook = target.find(".//" + action)
+        hook.find("RunUserProg1").text = "1"
+        hook.find("UserProg1Name").text = (
+            f'py -3 -B "../../tools/prj/build/build_hooks.py" {stage} {kind} --layout v3 --compiler-include "$J"')
+        hook.find("nStop" + flag + "1X").text = "2"
+
+
+def render(template, name, groups, includes, defines, role, start, size, full=False, version=1, debug_update_flash=False):
     root = ET.fromstring(template)
     if len(root.findall("Targets/Target")) != 1:
         raise ValueError("独立工程模板需要一个 Target")
@@ -30,6 +82,21 @@ def render(template, name, groups, includes, defines):
         raise ValueError("请选择没有预置源文件的 AC6 模板")
     target.find("TargetName").text = name
     target.find(".//OutputName").text = name
+    if role != "cvm0146":
+        target.find(".//ScatterFile").text = ".\\linker\\" + role + ".sct"
+        target.find(".//TextAddressRange").text = hex(start)
+        cpu = target.find(".//Cpu")
+        cpu.text = cpu.text.replace("IROM(0x00000000,0x00100000)", f"IROM({start:#010x},{size:#010x})")
+        for field in ["IROM", "OCR_RVCT4"]:
+            region = target.find(".//" + field)
+            region.find("StartAddress").text = hex(start)
+            region.find("Size").text = hex(size)
+    if full:
+        paired.configure(target, role)
+    if version >= 3:
+        target.find(".//ScatterFile").text = ".\\link\\" + name + ".sct"
+        configure_v3(target, role)
+        target.find(".//UpdateFlashBeforeDebugging").text = "1" if debug_update_flash else "0"
     for info in root.findall(".//targetInfo"):
         info.set("name", name)
     for item in root.findall(".//LayName"):

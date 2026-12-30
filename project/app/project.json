@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "name": "app",
+  "template": "cvm0146_app",
+  "template_version": 4,
+  "board": "cvm0146_evb",
+  "layout": "app_slot_v1",
+  "config": "config/project.config",
+  "board_config": "config/board.json",
+  "sources": [
+    "app/main.c",
+    "app/diag/app_diag.c",
+    "board/boot_version_target.c",
+    "board/board_bsp.c",
+    "board/board_cfg.c",
+    "board/board_can.c"
+  ],
+  "include_dirs": [
+    "app",
+    "board",
+    "app/diag"
+  ],
+  "debug_update_flash": true
+}

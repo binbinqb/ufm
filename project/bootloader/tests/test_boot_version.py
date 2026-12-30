@@ -12,7 +12,10 @@ import zlib
 BOOT = Path(__file__).resolve().parents[1]
 ROOT = BOOT.parents[1]
 MID = ROOT / "src/mid"
-APP = ROOT / "project/app"
+APP = ROOT / "project/app/app/diag"
+COMMON = MID / "boot"
+EVB = ROOT / "src/boards/cvm0146_evb/diag"
+LEGACY = BOOT / "tests/legacy_readonly"
 CC = os.environ.get("CC", "gcc")
 FLAGS = ["-std=c99", "-pedantic", "-Wall", "-Wextra", "-Werror"]
 SIZE = 48
@@ -34,7 +37,7 @@ class RecordTest(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         lib = Path(cls.tmp.name) / ("version.dll" if os.name == "nt" else "version.so")
-        subprocess.run([CC, *FLAGS, "-shared", "-fPIC", str(BOOT / "boot_version.c"),
+        subprocess.run([CC, *FLAGS, "-shared", "-fPIC", str(COMMON / "boot_version.c"),
                         "-o", str(lib)], check=True)
         cls.dll = c.CDLL(str(lib))
         cls.decode = cls.dll.boot_version_decode
@@ -102,10 +105,11 @@ class RoleWireTest(unittest.TestCase):
     def test_actual_roles(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "role_diag.exe"
-            includes = (BOOT, APP, MID / "isotp", MID / "uds/stack", MID / "uds/user")
-            sources = (BOOT / "tests/test_evb_diag.c", BOOT / "boot_version.c",
-                       BOOT / "evb_diag.c", BOOT / "boot_diag.c", APP / "app_diag.c",
-                       MID / "uds/stack/uds.c", MID / "uds/user/uds_service22.c",
+            includes = (APP, ROOT / "project/app/board", COMMON, EVB, LEGACY, MID / "isotp", MID / "uds/stack", MID / "uds/user")
+            sources = (BOOT / "tests/test_evb_diag.c", COMMON / "boot_version.c",
+                       EVB / "evb_diag.c", LEGACY / "boot_diag.c", APP / "app_diag.c",
+                       MID / "uds/stack/uds.c", MID / "uds/user/uds_service10.c",
+                       MID / "uds/user/uds_service22.c",
                        MID / "isotp/isotp.c")
             cmd = [CC, *FLAGS, "-DUDS_MAX_PAYLOAD_SIZE=258", "-DUDS_RSP_LEN_MAX=8"]
             for directory in includes:

@@ -11,7 +11,7 @@ MID = ROOT / "src/mid"
 CC = os.environ.get("CC", "gcc")
 FLAGS = ["-std=c99", "-pedantic", "-Wall", "-Wextra", "-Werror",
          "-DUDS_MAX_PAYLOAD_SIZE=258", "-DUDS_RSP_LEN_MAX=8"]
-for directory in (BOOT, MID / "isotp", MID / "uds/stack", MID / "uds/user"):
+for directory in (BOOT / "tests/legacy_protocol", BOOT / "bootloader/upgrade", MID / "boot", MID / "isotp", MID / "uds/stack", MID / "uds/user"):
     FLAGS += ["-I", str(directory)]
 
 
@@ -26,12 +26,12 @@ class SharedBootOwner(unittest.TestCase):
 
     def test_actual_common_dispatch_and_transaction(self):
         files = (BOOT / "tests/test_boot_owner.c", BOOT / "tests/host_boot_owner.c",
-                 BOOT / "boot_protocol.c", BOOT / "boot_image.c",
+                 BOOT / "tests/legacy_protocol/boot_protocol.c", BOOT / "bootloader/upgrade/boot_image.c",
                  MID / "isotp/isotp.c", MID / "uds/stack/uds.c",
                  MID / "uds/user/uds_service22.c")
         with tempfile.TemporaryDirectory() as folder:
             exe = Path(folder) / "owner.exe"
-            subprocess.run([CC, *FLAGS, "-DUFM_BL04A_HOST_TEST", *map(str, files),
+            subprocess.run([CC, *FLAGS, "-DUFM_BL04A_HOST_TEST", "-DUFM_U6_LEGACY_PROTOCOL_TEST", *map(str, files),
                             "-o", str(exe)], check=True, timeout=60)
             subprocess.run([exe], check=True, timeout=10)
 

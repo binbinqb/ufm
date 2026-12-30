@@ -8,6 +8,7 @@
 #include "boot_diag.h"
 #include "boot_version.h"
 #include "uds_elapsed.h"
+#include "board_can.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,6 +21,32 @@ static int8_t tx_result;
 static unsigned attempts;
 static unsigned sends;
 static int64_t now;
+static bool confirmed;
+static bool discard_ok;
+static unsigned confirmations;
+static unsigned resets;
+static unsigned discards;
+
+bool board_can_confirm_tx(void)
+{
+    ++confirmations;
+    /* Confirmation belongs to the exact accepted 78, not an earlier mailbox. */
+    assert(frame[0] == 3U && frame[1] == 0x7FU);
+    assert(frame[2] == 0x10U && frame[3] == 0x78U);
+    return confirmed;
+}
+
+bool board_can_discard_rx(void)
+{
+    ++discards;
+    return discard_ok;
+}
+
+static void reset_for_programming(void)
+{
+    assert(confirmations == 1U && confirmed);
+    ++resets;
+}
 
 static int64_t link_time(void)
 {
@@ -77,10 +104,15 @@ static void reset_with_records(bool boot, bool qualified, const uint8_t *boot_re
     attempts = 0U;
     sends = 0U;
     now = 0;
+    confirmed = true;
+    discard_ok = true;
+    confirmations = 0U;
+    resets = 0U;
+    discards = 0U;
     if (boot) {
         assert(boot_diag_init(&server, &params, qualified, boot_record, app_record));
     } else {
-        assert(app_diag_init(&server, &params, app_record, boot_record));
+        assert(app_diag_init(&server, &params, app_record, boot_record, reset_for_programming));
     }
     assert(server.serviceNum == 1U && server.seviceTable[0].sid == 0x22U);
 }
@@ -223,6 +255,84 @@ int main(void)
     Uds_Run(&server);
     assert(attempts == 1U && sends == 0U);
     expect(identity, sizeof(identity), boot_identity, sizeof(boot_identity));
+    static const uint8_t session[] = {0x10U, 0x02U};
+    static const uint8_t pending[] = {0x7FU, 0x10U, 0x78U};
+    reset(false);
+    app_diag_enable_programming(&server);
+    request(session, sizeof(session));
+    assert(sends == 1U && frame[0] == sizeof(pending));
+    assert(memcmp(frame + 1U, pending, sizeof(pending)) == 0);
+    assert(confirmations == 1U && resets == 1U);
+    /* Host reset callback returns deliberately; no duplicate 78 or reset. */
+    advance(1U);
+    Uds_Run(&server);
+    assert(!Uds_JobActive(&server) && sends == 1U && resets == 1U);
+
+    reset(false);
+    app_diag_enable_programming(&server);
+    tx_result = ISOTP_RET_INPROGRESS;
+    request(session, sizeof(session));
+    Uds_Run(&server);
+    assert(attempts == 1U && confirmations == 0U && resets == 0U);
+    Uds_Run(&server);
+    assert(attempts == 1U);
+    tx_result = ISOTP_RET_OK;
+    advance(1U);
+    Uds_Run(&server);
+    assert(attempts == 2U && confirmations == 1U && resets == 1U);
+
+    reset(false);
+    app_diag_enable_programming(&server);
+    tx_result = ISOTP_RET_ERROR;
+    request(session, sizeof(session));
+    Uds_Run(&server);
+    tx_result = ISOTP_RET_OK;
+    advance(1U);
+    Uds_Run(&server);
+    assert(attempts == 1U && confirmations == 0U && resets == 0U && discards == 1U);
+
+    reset(false);
+    app_diag_enable_programming(&server);
+    confirmed = false;
+    request(session, sizeof(session));
+    Uds_Run(&server);
+    advance(1U);
+    Uds_Run(&server);
+    assert(sends == 1U && confirmations == 1U && resets == 0U && discards == 1U);
+
+    reset(false);
+    app_diag_enable_programming(&server);
+    tx_result = ISOTP_RET_INPROGRESS;
+    request(session, sizeof(session));
+    assert(Uds_JobActive(&server));
+    Uds_Abort(&server);
+    tx_result = ISOTP_RET_OK;
+    Uds_Run(&server);
+    assert(attempts == 1U && confirmations == 0U && resets == 0U && discards == 1U);
+
+    reset(false);
+    app_diag_enable_programming(&server);
+    discard_ok = false;
+    tx_result = ISOTP_RET_INPROGRESS;
+    request(session, sizeof(session));
+    Uds_Abort(&server);
+    tx_result = ISOTP_RET_OK;
+    expect(session, sizeof(session), (const uint8_t[]){0x7FU,0x10U,0x22U}, 3U);
+    assert(confirmations == 0U && resets == 0U);
+
+    reset(false);
+    app_diag_enable_programming(&server);
+    expect((const uint8_t[]){0x10U,0x82U}, 2U, (const uint8_t[]){0x7FU,0x10U,0x12U}, 3U);
+    expect((const uint8_t[]){0x10U,0x02U,0U}, 3U, (const uint8_t[]){0x7FU,0x10U,0x13U}, 3U);
+    expect((const uint8_t[]){0x10U,0x03U}, 2U, (const uint8_t[]){0x7FU,0x10U,0x12U}, 3U);
+    uint8_t functional[8] = {2U,0x10U,0x02U};
+    unsigned before = attempts;
+    IsoTp_HandleIncomingCanMsg(&server.isotp, 0x7DFU, functional, sizeof(functional));
+    Uds_Run(&server);
+    assert(attempts == before && !Uds_JobActive(&server));
+    assert(confirmations == 0U && resets == 0U);
+    expect((const uint8_t[]){0x22U,0xF1U,0x89U}, 3U,
+           (const uint8_t[]){0x62U,0xF1U,0x89U,0xA0U,1U,0U,0U}, 7U);
     test_versions();
     puts("APP/Boot read-only wire contracts, mailbox BUSY, ERROR, P2 expiry and abort passed.");
     return 0;

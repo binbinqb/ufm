@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import zlib
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools/prj/build"))
 from check_targets import APP_BASE
 from version_artifact import layout, make_record, verify_record
 
@@ -23,12 +23,13 @@ class VersionArtifact(unittest.TestCase):
     def test_generation(self):
         boot = make_record("bootloader", SOURCE, COMPILER)
         app = make_record("app", SOURCE, COMPILER)
-        eng = make_record("boot_bench", SOURCE, COMPILER)
+        with self.assertRaises(ValueError):
+            make_record("boot_bench", SOURCE, COMPILER)
         self.assertEqual(len(app), 48)
         self.assertEqual(app, make_record("app", SOURCE, COMPILER))
-        self.assertEqual((boot[6], app[6], eng[6]), (0xb0, 0xa0, 0xb0))
-        self.assertNotEqual(eng[12:44], boot[12:44])
-        for item in (boot, app, eng):
+        self.assertEqual((boot[6], app[6]), (0xb0, 0xa0))
+        self.assertNotEqual(app[12:44], boot[12:44])
+        for item in (boot, app):
             self.assertEqual(int.from_bytes(item[44:], "little"), zlib.crc32(item[:44]))
         self.assertNotEqual(app, make_record("app", SOURCE, b"different compiler"))
         modified = dict(SOURCE, snapshot_sha256="56"*32)

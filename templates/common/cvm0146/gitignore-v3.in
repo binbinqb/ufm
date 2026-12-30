@@ -1,0 +1,7 @@
+/build/
+obj/
+dist/
+*.uvguix.*
+*.uvoptx
+JLinkLog.txt
+JLinkSettings.ini

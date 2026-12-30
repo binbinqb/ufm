@@ -3,7 +3,7 @@
  * @brief Model deadline and progress fallbacks even if masked SysTick loses all elapsed time.
  * @author binbina <qingbinjia@qq.com>
  */
-#include "../boot_timing.h"
+#include "../src/upgrade/boot_timing.h"
 #include <assert.h>
 #include <stdio.h>
 

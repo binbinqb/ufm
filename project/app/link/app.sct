@@ -1,0 +1,25 @@
+LR_SLOT 0x10000 0xdf800 {
+    VECTOR_ROM 0x10000 0x400 {
+        startup_M014*.o (RESET, +First)
+    }
+    VECTOR_RAM 0x1FFF0400 EMPTY 0x400 { }
+    VERSION_ROM (0x10000 + 0x400) FIXED 0x40 {
+        build_version_record.o (.ufm_version, +First)
+    }
+    ER_m_text (0x10000 + 0x400 + 0x40) FIXED {
+        * (InRoot$$Sections)
+        .ANY (+RO)
+    }
+    RW_m_data 0x1FFF0800 {
+        .ANY (+RW-DATA)
+    }
+    RW_m_code +0 {
+        .ANY (.code_ram)
+    }
+    ScatterAssert(ImageLimit(RW_m_code) <= 0x20000000)
+    BOOT_HANDOFF 0x1FFF03F8 EMPTY 0x8 { }
+    RW_m_custom_section 0x1FFF0000 0x3F8 { .ANY (.customSection) }
+    RW_m_data_2 0x20000000 0xe700 { .ANY (+ZI) }
+    ARM_LIB_HEAP 0x2000e700 EMPTY 0x100 { }
+    ARM_LIB_STACK 0x2000F000 EMPTY -0x800 { }
+}

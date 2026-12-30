@@ -1,0 +1,31 @@
+{
+  "id": "cvm0146_bootloader",
+  "version": 2,
+  "board": "cvm0146_evb",
+  "layout": "bootloader_slot_v1",
+  "sources": [
+    "src/main.c",
+    "board/boot_target.c",
+    "src/upgrade/boot_image.c",
+    "src/upgrade/boot_protocol.c",
+    "src/diag/boot_diag.c"
+  ],
+  "include_dirs": [
+    "src",
+    "board",
+    "src/upgrade",
+    "src/diag"
+  ],
+  "seed_files": [
+    "src/main.c",
+    "board/boot_target.c",
+    "board/boot_target.h",
+    "src/upgrade/boot_image.c",
+    "src/upgrade/boot_image.h",
+    "src/upgrade/boot_protocol.c",
+    "src/upgrade/boot_protocol.h",
+    "src/upgrade/boot_timing.h",
+    "src/diag/boot_diag.c",
+    "src/diag/boot_diag.h"
+  ]
+}

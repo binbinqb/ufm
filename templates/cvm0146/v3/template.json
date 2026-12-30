@@ -1,0 +1,19 @@
+{
+  "id": "cvm0146",
+  "version": 3,
+  "board": "cvm0146_evb",
+  "layout": "standalone_v1",
+  "sources": [
+    "app/main.c",
+    "board/board_bsp.c"
+  ],
+  "include_dirs": [
+    "app",
+    "board"
+  ],
+  "seed_files": [
+    "app/main.c",
+    "board/board_bsp.c",
+    "board/board_bsp.h"
+  ]
+}

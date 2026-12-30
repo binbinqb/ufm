@@ -1,5 +1,7 @@
 # BL02：固定只读软件版本记录
 
+> 历史 BL01/BL02 基线；旧目标与路径描述仅用于追踪原验收过程。U3 的现行构建入口、产物及配对见 [README.md](README.md)。每个工程一个目标，共同脚本在 tools/prj/build/。
+
 适用 CVM0146 独立 EVB。版本查询不改变编程权限，不动作输出，不引入 DFlash 写入或 ROM Bootloader 假设。
 
 ## 生成与布局

@@ -1,0 +1,22 @@
+{
+  "id": "cvm0146_app",
+  "version": 2,
+  "board": "cvm0146_evb",
+  "layout": "app_slot_v1",
+  "sources": [
+    "src/main.c",
+    "src/diag/app_diag.c",
+    "board/boot_version_target.c"
+  ],
+  "include_dirs": [
+    "src",
+    "board",
+    "src/diag"
+  ],
+  "seed_files": [
+    "src/main.c",
+    "src/diag/app_diag.c",
+    "src/diag/app_diag.h",
+    "board/boot_version_target.c"
+  ]
+}

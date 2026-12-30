@@ -8,10 +8,10 @@ import unittest
 import subprocess
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools/prj/build"))
 from artifact_package import package, verify_manifest, prove_axf
 from build_hooks import after, before, paths, source_identity
-from check_targets import APP_BASE, META_BASE, payload
+from check_targets import APP_BASE, META_BASE, APP_REQUIRED, BOOT_REQUIRED, payload
 
 SOURCE = {"commit": "a" * 40, "snapshot_sha256": "b" * 64,
           "version_header_sha256": "c" * 64, "dirty": True}
@@ -36,11 +36,14 @@ def fixture(directory, target="app", bad_symbol=False):
     prefix = directory / target
     base, end = (APP_BASE, META_BASE) if target == "app" else (0, APP_BASE)
     prefix.with_suffix(".hex").write_text(candidate_hex(base), encoding="ascii")
-    symbols = ["Uds_Run", "Uds_Init", "UdsService22_ReadDataByIdentifier"]
+    symbols = list(APP_REQUIRED)
+    if target == "bootloader":
+        symbols = list(BOOT_REQUIRED)
     if bad_symbol:
         symbols.append("FlashDrv_EraseSector")
     prefix.with_suffix(".map").write_text(
         f"Load Region LR_SLOT (Base: {base:#x}, Size: 0x411, Max: {end-base:#x}\n"
+        "Execution Region BOOT_HANDOFF (Exec base: 0x1fff03f8, Size: 0x8)\n"
         "Execution Region VECTOR_ROM\n" +
         "".join(f"    {s} 0x1234 Thumb Code\n" for s in symbols), encoding="ascii")
     prefix.with_suffix(".axf").write_bytes(b"HOST FIXTURE, NOT AN AXF")
@@ -71,6 +74,23 @@ class Artifacts(unittest.TestCase):
         self.assertEqual(first[0][8:0x400], b"\xff" * (0x400-8))
         self.assertEqual(len(first[0]) % 8, 0)
 
+    def test_v3_custom_project_keeps_release_role_filenames(self):
+        # Keil's raw files bear the product name; the existing APP release
+        # reader requires app.bin and app.srec regardless of that name.
+        prefix = self.root / "CustomProduct"
+        for ext in (".hex", ".map", ".axf"):
+            self.prefix.with_suffix(ext).rename(prefix.with_suffix(ext))
+        package(prefix, self.out, "app", SOURCE, Path("mock-fromelf"), modern=True)
+        doc = verify_manifest(self.out / "manifest.json", "app")
+        self.assertEqual(doc["files"]["srec"]["name"], "app.srec")
+        self.assertEqual(doc["files"]["bin"]["name"], "app.bin")
+        self.assertFalse((self.out / "CustomProduct.srec").exists())
+        self.assertFalse((self.out / "CustomProduct.bin").exists())
+        with patch.object(sys, "path", [str(Path(__file__).resolve().parents[3] / "tools/can_bootloader"), *sys.path]):
+            from release_manifest import verify_app_manifest
+            verified = verify_app_manifest(self.out / "manifest.json", self.out / "app.srec")
+        self.assertEqual(verified.image.data, (self.out / "app.bin").read_bytes())
+
     def test_mutated_srec_or_bin(self):
         for ext in ("srec", "bin"):
             package(self.prefix, self.out, "app", SOURCE, Path("mock-fromelf"))
@@ -81,10 +101,22 @@ class Artifacts(unittest.TestCase):
 
     def test_wrong_role_and_manifest_claim(self):
         prefix = fixture(self.root, "bootloader")
-        package(prefix, self.out, "bootloader", SOURCE, Path("mock-fromelf"))
-        verify_manifest(self.out / "manifest.json", "boot-manufacturing")
+        # The synthetic MAP has no executable RAM section. Test its role only.
+        with patch("check_targets.subprocess.check_output", return_value=b""), patch("check_targets.check_ram") as check:
+            package(prefix, self.out, "bootloader", SOURCE, Path("mock-fromelf"))
+            self.assertTrue(check.call_args.args[2])
+        boot_manifest = self.out / "boot-verification.json"
+        self.assertFalse(verify_manifest(boot_manifest, "boot-engineering")["execution_authorized"])
         with self.assertRaises(ValueError):
-            verify_manifest(self.out / "manifest.json", "app")
+            verify_manifest(boot_manifest, "boot-manufacturing")
+        with self.assertRaises(ValueError):
+            verify_manifest(boot_manifest, "app")
+        # The former raw Boot dispatcher cannot coexist with the shared one.
+        with prefix.with_suffix(".map").open("a", encoding="ascii") as stream:
+            stream.write("    boot_protocol_request 0x1234 Thumb Code\n")
+        with self.assertRaisesRegex(ValueError, "unexpected role symbol"):
+            package(prefix, self.out, "bootloader", SOURCE, Path("mock-fromelf"))
+        self.assertFalse(boot_manifest.exists())
         package(self.prefix, self.out, "app", SOURCE, Path("mock-fromelf"))
         manifest = self.out / "manifest.json"
         doc = json.loads(manifest.read_text())
@@ -203,9 +235,11 @@ class Artifacts(unittest.TestCase):
         old = out / "manifest.json"
         old.write_text("{}")
         (directory / ".build_attempt.json").write_text(
-            json.dumps({"target":"app","started_ns":10**30,"source":SOURCE}))
-        with self.assertRaises(ValueError):
-            after(self.root, "app", Path("mock-fromelf"))
+            json.dumps({"target":"app", "project":"app", "started_ns":10**30,
+                        "source":SOURCE, "toolchain":{"mock":"value"}}))
+        with patch("build_hooks.toolchain_identity", return_value={"mock":"value"}):
+            with self.assertRaisesRegex(ValueError, "missing or stale linked input"):
+                after(self.root, "app", Path("mock-fromelf"), "app", {})
         self.assertFalse(old.exists())
         self.assertFalse((directory / ".build_attempt.json").exists())
 

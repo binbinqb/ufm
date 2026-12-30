@@ -1,5 +1,7 @@
 # BL01：独立 APP / Boot 编译产物候选
 
+> 历史 BL01/BL02 基线；旧目标与路径描述仅用于追踪原验收过程。U3 的现行构建入口、产物及配对见 [README.md](README.md)。每个工程一个目标，共同脚本在 tools/prj/build/。
+
 适用独立 CVM0146 EVB，非量产/实车升级放行。沿用现有两个 Keil 工程、原厂 SDK/reg、只读诊断和单 APP 布局。
 
 ## 构建动作
@@ -24,3 +26,5 @@ python project/bootloader/tests/test_artifact_package.py
 ```
 
 测试使用合成 HEX/MAP 输入，不是 ARM 实板、Keil 链接或真实镜像。覆盖重复生成一致性、非法记录/向量/地址、错角色、编程符号、重复/未知清单字段、错误文件、预处理失败及过期输入等。另记录真实 AC6 Rebuild 钩子证据后，仍需独立实板批准才能证明介质、ECC、缓存和升级时序。
+
+Boot 两个目标均使用受限的 RAM 命令区。只读 Boot 需要 Read1s 和 CheckPhrase，AfterMake 也检查其 RAM 反汇编和边界。工程版改用 ProgramSection，并禁止链接 ProgramPhrase。链接检查仍需覆盖只读目标中不得出现的擦除及编程符号。

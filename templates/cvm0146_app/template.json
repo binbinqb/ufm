@@ -1,0 +1,14 @@
+{
+  "id": "cvm0146_app",
+  "version": 1,
+  "board": "cvm0146_evb",
+  "layout": "app_slot_v1",
+  "sources": [
+    "src/main.c",
+    "board/board.c"
+  ],
+  "include_dirs": [
+    "src",
+    "board"
+  ]
+}

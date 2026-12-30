@@ -1,4 +1,4 @@
-"""Compile the actual foreground core and run byte-level NOR/cold-start tests."""
+"""Run the U5 reference dispatcher and shared image code on the NOR model."""
 import binascii
 import ctypes as c
 import os
@@ -8,7 +8,10 @@ import subprocess
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+BOOT = Path(__file__).resolve().parents[1]
+ROOT = BOOT / "bootloader/upgrade"
+LEGACY = BOOT / "tests/legacy_protocol"
+COMMON = BOOT.parents[1] / "src/mid/boot"
 BASE, LIMIT, META, SECTOR = 0x10000, 0xEF800, 0xEF800, 2048
 MAXLEN = LIMIT - BASE
 U8, U32 = c.c_uint8, c.c_uint32
@@ -59,6 +62,7 @@ class Model:
         self.cut = 0
         self.tear = 0
         self.drop_result = False
+        self.corrupt_program = False
 
     def step(self, op, addr, n):
         self.log.append((op, addr, n))
@@ -85,18 +89,20 @@ class Model:
         return True
 
     def write(self, ctx, addr, p):
-        if addr % 8 or not (BASE <= addr < LIMIT or addr in (META, META + 8)):
+        if addr % 256 or not (BASE <= addr <= LIMIT - 256 or addr == META):
             self.errors.append(("write outside", addr))
             return False
-        new = bytes(p[:8])
-        if any((a & b) != b for a, b in zip(self.mem[addr:addr + 8], new)):
+        new = bytes(p[:256])
+        if any((a & b) != b for a, b in zip(self.mem[addr:addr + 256], new)):
             self.errors.append(("nonblank program", addr))
             return False
-        if self.step("write", addr, 8):
-            count = 8 if self.drop_result else self.tear
+        if self.step("write", addr, 256):
+            count = 256 if self.drop_result else self.tear
             self.mem[addr:addr + count] = new[:count]
             return False
-        self.mem[addr:addr + 8] = new
+        self.mem[addr:addr + 256] = new
+        if self.corrupt_program:
+            self.mem[addr + 255] ^= 1
         return True
 
     def vectors(self, ctx, sp, entry, length):
@@ -153,8 +159,9 @@ class CoreTests(unittest.TestCase):
             'static boot_protocol_t obj;\nvoid *ctx_allocate(void){return &obj;}\n')
         lib = t / ("core.dll" if os.name == "nt" else "core.so")
         subprocess.run([os.environ.get("CC", "gcc"), "-std=c99", "-pedantic", "-Wall",
-            "-Wextra", "-Werror", "-O2", "-shared", "-fPIC", "-I", str(ROOT),
-            str(t / "abi.c"), str(ROOT / "boot_image.c"), str(ROOT / "boot_protocol.c"),
+            "-Wextra", "-Werror", "-O2", "-shared", "-fPIC", "-DUFM_U6_LEGACY_PROTOCOL_TEST",
+            "-I", str(LEGACY), "-I", str(ROOT), "-I", str(COMMON),
+            str(t / "abi.c"), str(ROOT / "boot_image.c"), str(LEGACY / "boot_protocol.c"),
             "-o", str(lib)], check=True)
         cls.dll = c.CDLL(str(lib))
         cls.dll.ctx_allocate.restype = c.c_void_p
@@ -176,6 +183,14 @@ class CoreTests(unittest.TestCase):
 
     def tearDown(self):
         self.assertEqual(self.m.errors, [])
+
+    def test_reset_after_commit_only(self):
+        m = self.m
+        reset = bytes.fromhex("11 01")
+        self.assertEqual(m.request(reset), bytes.fromhex("7F 11 22"))
+        self.assertTrue(m.run(payload(264)))
+        self.assertEqual(m.request(bytes.fromhex("11 03")), bytes.fromhex("7F 11 12"))
+        self.assertEqual(m.request(reset), bytes.fromhex("51 01"))
 
     def test_permission_and_ids(self):
         m = self.m
@@ -203,8 +218,8 @@ class CoreTests(unittest.TestCase):
     def test_crc_independent_and_wrap(self):
         m = self.m
         self.assertEqual(binascii.crc32(b"123456789"), 0xCBF43926)
-        data = payload(2080)
-        self.assertTrue(m.run(data, 8))  # FF -> 00 -> 01.
+        data = payload(256 * 256 + 16)
+        self.assertTrue(m.run(data))  # FF -> 00 -> 01.
         self.assertTrue(m.qualified())
         self.assertEqual(m.mem[META:META+8], struct.pack("<II", len(data), binascii.crc32(data)))
         m.mem[BASE+12] ^= 0x80
@@ -221,7 +236,7 @@ class CoreTests(unittest.TestCase):
 
     def test_bad_blocks_require_restart(self):
         m = self.m
-        for bad, nrc in ((b"\x36\x02"+bytes(8), 0x73), (b"\x36\x01"+bytes(7), 0x31),
+        for bad, nrc in ((b"\x36\x02"+bytes(16), 0x73), (b"\x36\x01"+bytes(7), 0x31),
                          (b"\x36\x01"+bytes(24), 0x31), (b"\x36\x01", 0x13),
                          (b"\x36\x01"+bytes(264), 0x13), (b"\x37"+bytes(4), 0x24)):
             m.request(b"\x10\x02")
@@ -231,6 +246,31 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(m.request(download(16))[2], 0x24)
             self.assertFalse(m.qualified())
         self.assertTrue(m.run(payload(16)))
+
+    def test_fixed_section_and_readback(self):
+        m = self.m
+        data = payload(528)
+        m.request(b"\x10\x02")
+        m.request(download(len(data)))
+        self.assertEqual(m.poll(), bytes.fromhex("74 20 01 02"))
+        before = len(m.log)
+        self.assertEqual(m.request(b"\x36\x01" + data[:8])[2], 0x31)
+        self.assertEqual(len(m.log), before)
+        self.assertFalse(m.qualified())
+        m.init(True)
+        self.assertTrue(m.run(data))
+        self.assertEqual(m.mem[BASE+len(data):BASE+768], b"\xff" * 240)
+        self.assertEqual(m.mem[META+16:META+256], b"\xff" * 240)
+        self.assertEqual(m.mem[BASE:BASE+len(data)], data)
+        self.assertTrue(m.qualified())
+        m.init(True)
+        m.request(b"\x10\x02")
+        m.request(download(16))
+        self.assertEqual(m.poll(), bytes.fromhex("74 20 01 02"))
+        m.corrupt_program = True
+        self.assertEqual(m.request(b"\x36\x01" + payload(16)),
+                         bytes.fromhex("7f 36 72"))
+        self.assertFalse(m.qualified())
 
     def test_bad_vectors_and_exit_crc(self):
         m = self.m
@@ -258,13 +298,12 @@ class CoreTests(unittest.TestCase):
         self.assertTrue(m.run(new))
         baseline = list(m.log)
         self.assertEqual(baseline[0], ("erase", META, SECTOR))
-        self.assertEqual(baseline[1], ("read", META, 16))
-        descriptor = baseline.index(("write", META, 8))
-        tag = baseline.index(("write", META+8, 8))
-        self.assertGreater(tag, descriptor)
-        self.assertEqual(baseline[-1], ("read", META+8, 8))
+        self.assertEqual(baseline[1], ("erase", BASE, SECTOR))
+        marker = baseline.index(("write", META, 256))
+        self.assertEqual(marker, len(baseline) - 2)
+        self.assertEqual(baseline[-1], ("read", META, 256))
         for cut, (op, addr, _) in enumerate(baseline, start=1):
-            for tear, completed in [(0, False), (3, False), (7, False), (0, True)]:
+            for tear, completed in [(0, False), (7, False), (15, False), (16, False), (0, True)]:
                 with self.subTest(cut=cut, op=op, addr=addr, tear=tear, completed=completed):
                     m.mem[:] = snapshot
                     m.reset_events()
@@ -274,10 +313,12 @@ class CoreTests(unittest.TestCase):
                     self.assertEqual(len(m.log), cut)
                     m.reset_events()
                     # If metadata erase never changed a bit the OLD image can survive.
-                    # After a fully written tag, even loss of the positive response
-                    # may leave the NEW image valid. Never allow a mixed payload.
+                    # This byte model may retain a complete 16-byte marker even
+                    # when the section command reports failure. Only independent
+                    # full cold qualification decides; physical ECC is not modeled.
                     old_survives = cut == 1 and not completed and not tear
-                    new_committed = cut == len(baseline) or (cut == tag+1 and completed)
+                    new_committed = (cut == len(baseline) or
+                                     (cut == marker + 1 and (completed or tear >= 16)))
                     cold = m.qualified()
                     self.assertEqual(cold, old_survives or new_committed)
                     if cold:

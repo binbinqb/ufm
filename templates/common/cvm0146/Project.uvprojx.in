@@ -370,7 +370,7 @@
             <ScatterFile>.\linker\cvm0146.sct</ScatterFile>
             <IncludeLibs />
             <IncludeLibsPath />
-            <Misc />
+            <Misc>--diag_error=6330</Misc>
             <LinkerInputFile />
             <DisabledWarnings />
           </LDads>

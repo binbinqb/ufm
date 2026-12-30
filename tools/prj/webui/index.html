@@ -14,6 +14,7 @@
   <div class="label">工程工作台</div>
   <button id="new" class="nav active"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>新建工程</button>
   <button id="refresh" class="nav"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v10H3zM3 12h18"/></svg>已有工程</button>
+  <button id="pins" class="nav"><svg viewBox="0 0 24 24"><path d="M12 3v6M12 15v6M3 12h6M15 12h6M12 9l3 3-3 3-3-3z"/></svg>板级引脚</button>
   <div class="sidefoot"><span class="dot"></span>本地工作区<div id="root"></div></div>
 </aside>
 <main>
@@ -25,15 +26,19 @@
       <input id="name" placeholder="例如 rear_light" autocomplete="off" maxlength="48" spellcheck="false" value="demo_a">
       <select id="projects" hidden aria-label="选择标准工程"></select>
       <p id="hint">字母开头，支持数字和下划线，最多 48 位。</p>
-      <div class="caption">启动模板</div>
-      <div class="chip">
-        <svg viewBox="0 0 48 48"><path d="M12 12h24v24H12zM18 18h12v12H18zM16 5v7m8-7v7m8-7v7M16 36v7m8-7v7m8-7v7M5 16h7m-7 8h7m-7 8h7m24-16h7m-7 8h7m-7 8h7"/></svg>
-        <div><strong>CVM0146</strong><div>独立工程 · 从 Flash 启动</div></div><b>✓</b>
-      </div>
+      <label for="role" class="caption">启动模板</label>
+      <select id="role">
+        <option value="cvm0146">cvm0146 · 独立工程</option>
+        <option value="cvm0146_bootloader">cvm0146_bootloader · 引导</option>
+        <option value="cvm0146_app">cvm0146_app · 应用</option>
+      </select>
+      <div id="bootHint"></div>
+      <label class="caption">驱动模块</label>
+      <div id="modules"></div>
       <dl>
         <dt>目标板</dt><dd>CVM0146 EVB</dd>
         <dt>内核</dt><dd>Cortex-M4F · 120 MHz</dd>
-        <dt>Flash</dt><dd>1 MiB · 0x00000000</dd>
+        <dt>Flash</dt><dd id="flash">—</dd>
         <dt>栈 / 堆</dt><dd id="sizes">—</dd>
       </dl>
       <div class="path"><div class="caption">工程位置</div><code id="path">—</code></div>
@@ -45,6 +50,30 @@
       <p id="notice">创建后，业务代码和板级文件由你维护。</p>
     </section>
   </div>
+  <section id="pinPanel">
+    <div class="pinbar"><h2>板级引脚 <small>LQFP-144 引脚表</small></h2>
+      <div class="pinsort"><button id="sortLqfp" class="selected">按 A 列序号</button><button id="sortPort">按 PTA → PTE</button></div>
+    </div>
+    <div class="pincols">
+      <div id="pinList" class="pinlist"></div>
+      <div class="pinedit">
+        <h3>选中引脚</h3>
+        <dl id="pinDetail" class="pindetail"><dt>引脚</dt><dd>点击左侧引脚</dd></dl>
+        <label for="pinMux">复用功能</label>
+        <select id="pinMux"></select>
+        <label for="pinAlias">逻辑名（可选）</label>
+        <input id="pinAlias" placeholder="例如 CAN0_TX" autocomplete="off" spellcheck="false">
+        <label for="pinInit">初始电平（可选）</label>
+        <select id="pinInit"><option value="">留空</option><option value="0">0</option><option value="1">1</option></select>
+        <div class="pinbtns"><button id="pinAdd">加入配置</button><button id="pinRemove">移除选中</button></div>
+        <h3>当前配置 <small id="pinCount">0</small></h3>
+        <div id="pinSelected" class="pinselected"></div>
+        <div class="pinbtns"><button id="pinSave" class="primary">写入 config/board.json</button>
+          <button id="pinCopyDef">复制宏定义</button><button id="pinCopyTable">复制表格</button></div>
+        <textarea id="pinText" readonly rows="6" spellcheck="false"></textarea>
+      </div>
+    </div>
+  </section>
   <footer><div id="status" role="status">正在连接本地工具…</div>
     <div class="actions"><button id="folder" hidden>打开目录</button><button id="keil" hidden>打开 Keil</button><button id="generate" disabled>生成工程</button></div>
   </footer>

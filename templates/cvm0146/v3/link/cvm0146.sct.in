@@ -1,0 +1,19 @@
+; CVM0146 standalone. The SDK startup imports these execution region names.
+LR_m_text 0x00000000 0x00100000 {
+    VECTOR_ROM 0x00000000 0x400 {
+        startup_M014*.o (RESET, +First)
+    }
+    VECTOR_RAM 0x1FFF0400 EMPTY 0x400 { }
+    ER_m_text_const 0x400 { .ANY (+RO-DATA) }
+    ER_m_text +0 {
+        * (InRoot$$Sections)
+        .ANY (+RO)
+    }
+    RW_m_data 0x1FFF0800 0xF800 { .ANY (+RW-DATA) }
+    RW_m_code +0 { .ANY (.code_ram) }
+    ScatterAssert(ImageLimit(RW_m_code) <= 0x20000000)
+    RW_m_custom_section 0x1FFF0000 0x400 { .ANY (.customSection) }
+    RW_m_data_2 0x20000000 @ZI_SIZE@ { .ANY (+ZI) }
+    ARM_LIB_HEAP @HEAP_BASE@ EMPTY @HEAP_SIZE@ { }
+    ARM_LIB_STACK 0x2000F000 EMPTY -@STACK_SIZE@ { }
+}
