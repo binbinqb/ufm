@@ -164,6 +164,14 @@ typedef struct _IsoTpType_
  ******************************************************************************/
 
 /**
+ * @brief Report whether software ISO-TP still owns a multi-frame TX.
+ * @param[in] obj Initialized foreground-owned link; null/inactive means false.
+ * @return true while a multi-frame send awaits further protocol work.
+ * @note False does not mean that the controller transmitted or acknowledged a frame.
+ */
+extern bool IsoTp_IsSending(const IsoTpType *obj);
+
+/**
  * @brief Invalidate active software TX and pending or unread RX.
  * @param[in,out] obj  Initialized link; inactive/null links are ignored.
  * @note Does not revoke frames already accepted by the adapter/controller.

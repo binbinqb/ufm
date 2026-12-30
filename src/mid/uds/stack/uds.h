@@ -157,6 +157,77 @@ typedef const Uds_ServiceType *Uds_ServiceTable;
  */
 typedef const bool *Uds_SecurityTableType;
 
+/** @brief The optional job returns one action per foreground step. */
+typedef enum {
+    UDS_JOB_WAIT,       /**< No response ready; do not extend any deadline. */
+    UDS_JOB_REPLY,      /**< A complete single-frame PDU is ready. */
+    UDS_JOB_FAILED      /**< Indeterminate service outcome; cancel without replay. */
+} Uds_JobStepResult;
+
+/** @brief Why the optional product context was revoked. */
+typedef enum {
+    UDS_JOB_ABORTED,
+    UDS_JOB_TIMEOUT,
+    UDS_JOB_DENIED,
+    UDS_JOB_INVALID_REPLY,
+    UDS_JOB_SERVICE_FAILED,
+    UDS_JOB_TX_ERROR,
+    UDS_JOB_SESSION_EXPIRED
+} Uds_JobCancelReason;
+
+/** @brief A complete UDS response, excluding the ISO-TP PCI. */
+typedef struct {
+    uint8_t bytes[7];
+    uint8_t length;
+} Uds_JobResponse;
+
+/**
+ * @brief Product hooks for one optional physical-request job.
+ * @details All hooks have one foreground owner. They must not reenter the
+ *          server. Admission returns zero or a negative-response code and
+ *          must be side-effect free; it is rechecked during an active job.
+ *          The step must return promptly and retain transaction progress in
+ *          product state. It must not submit its own transport responses.
+ *          The optional submission hook runs synchronously after an accepted
+ *          SF, before another Uds_Run or RX/Poll. False means uncertainty,
+ *          not permission to replay. Cancellation cannot roll back media or
+ *          recall a frame already accepted by the controller.
+ *          Job deadlines use the existing ISO-TP monotonic getTimeMs callback.
+ *          The product must account for elapsed time during service work and
+ *          blocking adapters. A stalled hardware/software clock cannot prove
+ *          a physical deadline.
+ */
+typedef struct {
+    void *context;
+    uint32_t totalTimeout_ms;
+    uint8_t (*admit)(UdsType *obj, void *context,
+                     const uint8_t request[], uint16_t length);
+    Uds_JobStepResult (*step)(UdsType *obj, void *context,
+                              const uint8_t request[], uint16_t length,
+                              Uds_JobResponse *response);
+    void (*cancel)(UdsType *obj, void *context, uint8_t sid,
+                   Uds_JobCancelReason reason);
+    /** @brief Return false if a submitted response cannot be confirmed by the product. */
+    bool (*submitted)(UdsType *obj, void *context,
+                      const Uds_JobResponse *response, bool pending);
+} Uds_JobConfig;
+
+/** @brief Caller-owned job storage; fields below are owned by the UDS core. */
+typedef struct {
+    const Uds_JobConfig *config;
+    Uds_JobResponse response;
+    uint32_t started_ms;
+    uint32_t interval_ms;
+    uint32_t response_ms;
+    uint32_t lastTry_ms;
+    uint16_t requestLength;
+    uint8_t sid;
+    bool dispatching;
+    bool active;
+    bool pendingAccepted;
+    bool attempted;
+} Uds_JobType;
+
 /*! \brief The definition of UDS initialization parameters
  */
 typedef struct _Uds_ParamsType_
@@ -168,6 +239,8 @@ typedef struct _Uds_ParamsType_
     uint8_t      unsupportedSidNrc; /**< 0 or 0x11; 0x22 for a read-only maintenance role. */
     uint8_t     *pendingResponse; /**< Optional distinct storage for single-frame read-only replies. */
     uint16_t     pendingResponseCapacity; /**< 3..8 bytes; zero disables retention. */
+    Uds_JobType *job; /**< Optional distinct storage, NULL for existing behavior. */
+    const Uds_JobConfig *jobConfig; /**< Required together with job; lifetime of server. */
 } Uds_ParamsType;
 
 /*! \brief The UDS prototype definition
@@ -205,6 +278,7 @@ struct _UdsType_
     uint16_t  pendingResponseLength;
     int64_t   pendingSince_ms;
     int64_t   pendingLastTry_ms;
+    Uds_JobType *job; /**< No async state is allocated for an unconfigured server. */
 };
 
 /*******************************************************************************
@@ -221,6 +295,8 @@ struct _UdsType_
  * @param[in]  pParams Server and transport configuration.
  * @return ISOTP_RET_OK or transport initialization failure.
  * @note A failed initialization disables Uds_Run until a successful retry.
+ * Before reinitializing a live job server, abort it explicitly. Job storage
+ * and configuration must remain valid and distinct from all transport buffers.
  * Any configured pending storage must be distinct from transport RX/TX,
  * UDS payload and application storage. All calls have one foreground owner.
  * Build the entire target with the same UDS capacity macros.
@@ -234,7 +310,27 @@ extern int8_t Uds_Init(UdsType *obj, const Uds_ParamsType *pParams);
  */
 extern void Uds_Run(UdsType *obj);
 
-/** @brief Discard retained replies and abort transport after link loss. */
+/**
+ * @brief Test whether the optional job owns the current request.
+ * @return true while new requests must be discarded by the product RX ingress.
+ * @note Not CAN busy/confirmation. During a job, the product must discard
+ *       incoming diagnostic frames before feeding ISO-TP, otherwise a new FF
+ *       can elicit a flow-control frame before Uds_Run gets to discard it.
+ */
+extern bool Uds_JobActive(const UdsType *obj);
+
+/**
+ * @brief Retain the current physical request for one optional service job.
+ * @param[in,out] obj Server in its registered service callback.
+ * @return true if the request was accepted; false leaves the context unchanged.
+ * @note Call before any deferred work and before sending a response. A job
+ *       owns the existing payload until terminal submission or cancellation.
+ *       Only normal physical requests without positive-response suppression
+ *       are supported. The service must handle refusal; work starts in Run.
+ */
+extern bool Uds_JobBegin(UdsType *obj);
+
+/** @brief Discard replies, abort transport, and revoke configured job context. */
 extern void Uds_Abort(UdsType *obj);
 
 /** @brief Largest response the configured transport and optional retention can hold. */

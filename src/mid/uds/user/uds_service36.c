@@ -158,3 +158,22 @@ void UdsService36_TransferData(UdsType *obj, const uint8_t msgBuf[], uint16_t ms
 
 
 
+
+uint8_t UdsService36_ParseBlock(const uint8_t *pdu, uint16_t length,
+                               uint8_t *sequence, const uint8_t **data, uint16_t *size)
+{
+    if (length <= 2U) {
+        return NRC_INVALID_MESSAGE_LENGTH_OR_FORMAT;
+    }
+    *sequence = pdu[1];
+    *data = pdu + 2U;
+    *size = length - 2U;
+    return 0U;
+}
+
+uint8_t UdsService36_BlockReply(uint8_t *out, uint8_t sequence)
+{
+    out[0] = UDS_GET_POSITIVE_RSP(0x36U);
+    out[1] = sequence;
+    return 2U;
+}

@@ -90,6 +90,23 @@ extern uint32_t Uds_GetRcvDataTotalLen(void);
  */
 extern void UdsService36_TransferData(UdsType *obj, const uint8_t msgBuf[], uint16_t msgLen);
 
+/** @brief View the sequence and data in a retained transfer PDU, without copying.
+ * @param[in] pdu Readable request of length bytes.
+ * @param[in] length Request length including SID.
+ * @param[out] sequence Received sequence byte.
+ * @param[out] data View valid only while the original request remains owned.
+ * @param[out] size Data byte count, excluding SID and sequence.
+ * @return Zero or NRC; output fields unchanged on invalid length.
+ */
+uint8_t UdsService36_ParseBlock(const uint8_t *pdu, uint16_t length,
+                               uint8_t *sequence, const uint8_t **data, uint16_t *size);
+/** @brief Encode transfer acknowledgement for the accepted sequence.
+ * @param[out] out Writable buffer of at least two bytes.
+ * @param[in] sequence Accepted sequence byte.
+ * @return Encoded PDU length (2).
+ */
+uint8_t UdsService36_BlockReply(uint8_t *out, uint8_t sequence);
+
 #ifdef __cplusplus
 }
 #endif /* extern "C" */

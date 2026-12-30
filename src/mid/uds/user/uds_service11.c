@@ -89,3 +89,21 @@ void UdsService11_ResetEcu(UdsType *obj, const uint8_t msgBuf[], uint16_t msgLen
         break;
     }
 }
+
+uint8_t UdsService11_ParseHardReset(const uint8_t *pdu, uint16_t length)
+{
+    if (length != 2U) {
+        return NRC_INVALID_MESSAGE_LENGTH_OR_FORMAT;
+    }
+    if (pdu[1] != 1U) {
+        return NRC_SUBFUNCTION_NOT_SUPPORTED;
+    }
+    return 0U;
+}
+
+uint8_t UdsService11_HardResetReply(uint8_t *out)
+{
+    out[0] = UDS_GET_POSITIVE_RSP(0x11U);
+    out[1] = 1U;
+    return 2U;
+}

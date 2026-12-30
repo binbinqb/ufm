@@ -822,6 +822,14 @@ int8_t IsoTp_Receive(IsoTpType *link, bool *IsFuncAddr, uint8_t *payload, uint16
     return ISOTP_RET_OK;
 }
 
+bool IsoTp_IsSending(const IsoTpType *obj)
+{
+    if (obj == NULL || !obj->ready) {
+        return false;
+    }
+    return obj->sendStatus == ISOTP_SEND_STATUS_INPROGRESS;
+}
+
 void IsoTp_Abort(IsoTpType *obj)
 {
     if(obj == NULL || !obj->ready)

@@ -31,12 +31,43 @@
  * dispatch -> bounds check -> unique service -> handler -> response submission.
  * Uds_Abort -> clear retained response and abort transport on link loss.
  *
+ * Optional job: dispatch -> service -> Uds_JobBegin (retain existing payload).
+ *             Run -> deadline/admission -> one step OR retry retained SF
+ *                 -> accepted 78: renew P2*; terminal: release job.
+ *             Abort/expiry -> cancel context; discard software RX/TX.
+ * Concurrent requests are dropped while a job owns the payload.
+ *
  * Product code owns immutable service/DID tables and authorization. The legacy
  * securityTable field is not a service-level access-control implementation.
  */
 
+static bool job_config_valid(const Uds_ParamsType *params)
+{
+    if (params->job == NULL) {
+        return params->jobConfig == NULL;
+    }
+    if (params->jobConfig == NULL) {
+        return false;
+    }
+    if (params->jobConfig->step == NULL || params->jobConfig->cancel == NULL) {
+        return false;
+    }
+    if (params->jobConfig->totalTimeout_ms == 0U ||
+        params->jobConfig->totalTimeout_ms > UINT32_C(0x7FFFFFFF)) {
+        return false;
+    }
+    if (params->p2Server_ms == 0U || params->p2xServer_10ms == 0U ||
+        params->s3Server_ms == 0U) {
+        return false;
+    }
+    return params->isotpParams.sendBufSize >= 3U;
+}
+
 static bool config_valid(const Uds_ParamsType *params)
 {
+    if (!job_config_valid(params)) {
+        return false;
+    }
     if (params->isotpParams.recvBufSize > UDS_MAX_PAYLOAD_SIZE) {
         return false;
     }
@@ -64,6 +95,7 @@ int8_t Uds_Init(UdsType *obj, const Uds_ParamsType *pParams)
         return ISOTP_RET_ERROR;
     }
     obj->active = false;
+    obj->job = NULL;
     obj->pendingResponseLength = 0U;
     obj->lastResponseResult = ISOTP_RET_NO_DATA;
     if (pParams == NULL || !config_valid(pParams)) {
@@ -92,6 +124,11 @@ int8_t Uds_Init(UdsType *obj, const Uds_ParamsType *pParams)
     obj->pendingResponseCapacity = pParams->pendingResponseCapacity;
     obj->pendingSince_ms = 0;
     obj->pendingLastTry_ms = 0;
+    if (pParams->job != NULL) {
+        obj->job = pParams->job;
+        memset(obj->job, 0, sizeof(*obj->job));
+        obj->job->config = pParams->jobConfig;
+    }
 
     Stimer_Init(&obj->p2ServerTimer);
     Stimer_Init(&obj->p2xServerTimer);
@@ -152,6 +189,9 @@ int8_t Uds_PositiveResponse(UdsType *obj, const uint8_t data[], uint16_t len)
     if (obj == NULL || !obj->active) {
         return ISOTP_RET_ERROR;
     }
+    if (obj->job != NULL && obj->job->active) {
+        return ISOTP_RET_ERROR;
+    }
     Stimer_Start(&obj->s3ServerTimer, obj->s3Server_ms);
     if (obj->suppressPosRsp) {
         obj->lastResponseResult = ISOTP_RET_OK;
@@ -164,6 +204,9 @@ int8_t Uds_NegativeResponse(UdsType *obj, uint8_t sid, uint8_t rsp_nrc)
 {
     const uint8_t response[] = {NEGATIVE_RSP, sid, rsp_nrc};
     if (obj == NULL || !obj->active) {
+        return ISOTP_RET_ERROR;
+    }
+    if (obj->job != NULL && obj->job->active) {
         return ISOTP_RET_ERROR;
     }
     if (rsp_nrc != NRC_SERVICE_BUSY) {
@@ -185,14 +228,232 @@ int8_t Uds_NegativeResponse(UdsType *obj, uint8_t sid, uint8_t rsp_nrc)
     return submit_response(obj, response, sizeof(response));
 }
 
+static void cancel_job(UdsType *obj, Uds_JobCancelReason reason, int8_t result)
+{
+    Uds_JobType *job = obj->job;
+    uint8_t sid = 0U;
+    bool notify = obj->session != UDS_SESSION_DEFAULT || obj->securityLevel != UDS_SA_NONE;
+
+    if (job->active) {
+        sid = job->sid;
+        notify = true;
+    }
+    job->active = false;
+    job->dispatching = false;
+    job->response.length = 0U;
+    job->requestLength = 0U;
+    obj->pendingResponseLength = 0U;
+    obj->lastResponseResult = result;
+    obj->session = UDS_SESSION_DEFAULT;
+    obj->securityLevel = UDS_SA_NONE;
+    Stimer_Init(&obj->p2ServerTimer);
+    Stimer_Init(&obj->p2xServerTimer);
+    Stimer_Init(&obj->s3ServerTimer);
+    IsoTp_Abort(&obj->isotp);
+    if (notify) {
+        job->config->cancel(obj, job->config->context, sid, reason);
+    }
+}
+
 void Uds_Abort(UdsType *obj)
 {
     if (obj == NULL) {
         return;
     }
+    if (obj->active && obj->job != NULL) {
+        cancel_job(obj, UDS_JOB_ABORTED, ISOTP_RET_ERROR);
+        return;
+    }
     obj->pendingResponseLength = 0U;
     obj->lastResponseResult = ISOTP_RET_ERROR;
     IsoTp_Abort(&obj->isotp);
+}
+
+bool Uds_JobActive(const UdsType *obj)
+{
+    if (obj == NULL || !obj->active || obj->job == NULL) {
+        return false;
+    }
+    return obj->job->active;
+}
+
+bool Uds_JobBegin(UdsType *obj)
+{
+    Uds_JobType *job;
+    if (obj == NULL || !obj->active || obj->job == NULL) {
+        return false;
+    }
+    job = obj->job;
+    if (!job->dispatching || job->active || job->requestLength == 0U) {
+        return false;
+    }
+    if (obj->isFuncAddr || obj->suppressPosRsp ||
+        obj->lastResponseResult != ISOTP_RET_NO_DATA ||
+        obj->pendingResponseLength != 0U ||
+        IsoTp_IsSending(&obj->isotp)) {
+        return false;
+    }
+
+    job->sid = obj->payload[0];
+    job->pendingAccepted = false;
+    job->attempted = false;
+    job->response.length = 0U;
+    job->active = true;
+    return true;
+}
+
+/* Use the existing link clock. The product supplies its monotonic timing
+ * source, including any known elapsed time of a blocking operation. */
+static uint32_t job_now_ms(const UdsType *obj)
+{
+    return (uint32_t)obj->isotp.getTimeMs();
+}
+
+static bool job_expired(const UdsType *obj, uint32_t now_ms)
+{
+    const Uds_JobType *job = obj->job;
+    uint32_t interval = obj->p2Server_ms;
+
+    if (job->pendingAccepted) {
+        interval = (uint32_t)obj->p2xServer_10ms * 10U;
+    }
+    if (now_ms - job->started_ms >= job->config->totalTimeout_ms) {
+        return true;
+    }
+    if (now_ms - job->interval_ms >= interval) {
+        return true;
+    }
+    if (job->response.length != 0U &&
+        now_ms - job->response_ms >= obj->p2Server_ms) {
+        return true;
+    }
+    return false;
+}
+
+static bool job_reply_valid(const UdsType *obj)
+{
+    const Uds_JobType *job = obj->job;
+    const Uds_JobResponse *response = &job->response;
+
+    if (response->length == 0U || response->length > sizeof(response->bytes) ||
+        response->length > Uds_ResponseCapacity(obj)) {
+        return false;
+    }
+    if (response->bytes[0] == NEGATIVE_RSP) {
+        if (response->length != 3U || response->bytes[1] != job->sid) {
+            return false;
+        }
+        return response->bytes[2] != 0U;
+    }
+    return response->bytes[0] == (uint8_t)UDS_GET_POSITIVE_RSP(job->sid);
+}
+
+static uint8_t job_admission(UdsType *obj, uint16_t length)
+{
+    if (obj->job->config->admit == NULL) {
+        return 0U;
+    }
+    return obj->job->config->admit(obj, obj->job->config->context,
+                                   obj->payload, length);
+}
+
+static void run_job(UdsType *obj)
+{
+    Uds_JobType *job = obj->job;
+    uint32_t now_ms = job_now_ms(obj);
+    Uds_JobStepResult step;
+    bool pending;
+
+    /* The job only sends single frames. Drop other complete and partial
+     * software RX without overwriting the original request or claiming
+     * cancellation of frames already submitted to the CAN controller. */
+    IsoTp_Abort(&obj->isotp);
+    if (job_expired(obj, now_ms)) {
+        cancel_job(obj, UDS_JOB_TIMEOUT, ISOTP_RET_TIMEOUT);
+        return;
+    }
+    if (job_admission(obj, job->requestLength) != 0U) {
+        cancel_job(obj, UDS_JOB_DENIED, ISOTP_RET_ERROR);
+        return;
+    }
+
+    if (job->response.length == 0U) {
+        step = job->config->step(obj, job->config->context, obj->payload,
+                                  job->requestLength, &job->response);
+        now_ms = job_now_ms(obj);
+        job->response_ms = now_ms;
+        job->attempted = false;
+        if (job_expired(obj, now_ms)) {
+            cancel_job(obj, UDS_JOB_TIMEOUT, ISOTP_RET_TIMEOUT);
+            return;
+        }
+        if (job_admission(obj, job->requestLength) != 0U) {
+            cancel_job(obj, UDS_JOB_DENIED, ISOTP_RET_ERROR);
+            return;
+        }
+        if (step == UDS_JOB_WAIT && job->response.length == 0U) {
+            return;
+        }
+        if (step == UDS_JOB_FAILED) {
+            cancel_job(obj, UDS_JOB_SERVICE_FAILED, ISOTP_RET_ERROR);
+            return;
+        }
+        if (step != UDS_JOB_REPLY || !job_reply_valid(obj)) {
+            cancel_job(obj, UDS_JOB_INVALID_REPLY, ISOTP_RET_ERROR);
+            return;
+        }
+    }
+
+    if (job->attempted && job->lastTry_ms == now_ms) {
+        return;
+    }
+    job->attempted = true;
+    job->lastTry_ms = now_ms;
+    obj->lastResponseResult = IsoTp_Send(&obj->isotp, job->response.bytes,
+                                         job->response.length);
+    now_ms = job_now_ms(obj);
+    if (job_expired(obj, now_ms)) {
+        /* A late accepted response may already be in hardware. Do not renew
+         * P2*, invoke the completion hook or replay the operation. */
+        cancel_job(obj, UDS_JOB_TIMEOUT, ISOTP_RET_TIMEOUT);
+        return;
+    }
+    if (obj->lastResponseResult == ISOTP_RET_INPROGRESS) {
+        return; /* Adapter explicitly did not accept the PDU. */
+    }
+    if (obj->lastResponseResult != ISOTP_RET_OK) {
+        cancel_job(obj, UDS_JOB_TX_ERROR, obj->lastResponseResult);
+        return;
+    }
+
+    /* An adapter may have observed revocation while accepting the frame.
+     * Never deliver a stale submission event to the product owner. */
+    if (job_admission(obj, job->requestLength) != 0U) {
+        cancel_job(obj, UDS_JOB_DENIED, ISOTP_RET_ERROR);
+        return;
+    }
+    pending = job->response.bytes[0] == NEGATIVE_RSP &&
+              job->response.bytes[2] == NRC_SERVICE_BUSY;
+    if (pending) {
+        job->pendingAccepted = true;
+        job->interval_ms = now_ms;
+    }
+    /* No further Poll/RX/TX occurs before this synchronous product hook.
+     * Acceptance alone is not physical TX confirmation. */
+    if (job->config->submitted != NULL) {
+        if (!job->config->submitted(obj, job->config->context,
+                                   &job->response, pending)) {
+            cancel_job(obj, UDS_JOB_TX_ERROR, ISOTP_RET_ERROR);
+            return;
+        }
+    }
+    job->response.length = 0U;
+    if (!pending) {
+        job->active = false;
+        job->requestLength = 0U;
+        Stimer_Start(&obj->s3ServerTimer, obj->s3Server_ms);
+        IsoTp_Abort(&obj->isotp);
+    }
 }
 
 static void retry_response(UdsType *obj)
@@ -253,7 +514,25 @@ static void dispatch(UdsType *obj, uint16_t length)
     if (service->subFuncOwner) {
         obj->suppressPosRsp = (obj->payload[1] & 0x80U) != 0U;
     }
+    if (obj->job != NULL) {
+        uint8_t nrc;
+        obj->job->started_ms = job_now_ms(obj);
+        obj->job->interval_ms = obj->job->started_ms;
+        nrc = job_admission(obj, length);
+        if (nrc != 0U) {
+            (void)Uds_NegativeResponse(obj, sid, nrc);
+            return;
+        }
+        obj->job->dispatching = true;
+        obj->job->requestLength = length;
+    }
     service->service(obj, obj->payload, length);
+    if (obj->job != NULL) {
+        obj->job->dispatching = false;
+        if (!obj->job->active) {
+            obj->job->requestLength = 0U;
+        }
+    }
 }
 
 void Uds_Run(UdsType *obj)
@@ -263,7 +542,20 @@ void Uds_Run(UdsType *obj)
     if (obj == NULL || !obj->active) {
         return;
     }
+    if (Uds_JobActive(obj)) {
+        run_job(obj);
+        return;
+    }
     IsoTp_Poll(&obj->isotp);
+    if (obj->job != NULL) {
+        /* Opt-in sessions expire before admitting another protected request.
+         * An active service has its own bounded lifetime instead of S3. */
+        if (Stimer_Timeout(&obj->s3ServerTimer) &&
+            obj->session != UDS_SESSION_DEFAULT) {
+            cancel_job(obj, UDS_JOB_SESSION_EXPIRED, ISOTP_RET_TIMEOUT);
+            return;
+        }
+    }
     if (obj->pendingResponseLength != 0U) {
         if (Stimer_Timeout(&obj->s3ServerTimer)) {
             obj->lastResponseResult = ISOTP_RET_TIMEOUT;
@@ -276,6 +568,10 @@ void Uds_Run(UdsType *obj)
                                sizeof(obj->payload), &length);
         if (result == ISOTP_RET_OK) {
             dispatch(obj, length);
+            if (obj->job != NULL && obj->job->active) {
+                run_job(obj);
+                return;
+            }
         }
     }
 

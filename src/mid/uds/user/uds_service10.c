@@ -88,3 +88,43 @@ void UdsService10_SessionControl(UdsType *obj, const uint8_t msgBuf[], uint16_t 
     }
 }
 
+
+/**
+ * @brief Accept only the physical programming-session request for deferred handoff.
+ */
+void UdsService10_DeferredProgramming(UdsType *obj, const uint8_t msgBuf[], uint16_t msgLen)
+{
+    if (obj->isFuncAddr) {
+        return;
+    }
+    const uint8_t nrc = UdsService10_ParseProgramming(msgBuf, msgLen);
+    if (nrc != 0U) {
+        (void)Uds_NegativeResponse(obj, 0x10U, nrc);
+        return;
+    }
+    if (!Uds_JobBegin(obj)) {
+        (void)Uds_NegativeResponse(obj, 0x10U, NRC_CONDITIONS_NOT_CORRECT);
+    }
+}
+
+uint8_t UdsService10_ParseProgramming(const uint8_t *pdu, uint16_t length)
+{
+    if (length != 2U) {
+        return NRC_INVALID_MESSAGE_LENGTH_OR_FORMAT;
+    }
+    if (pdu[1] != UDS_SESSION_PROGRAMMING) {
+        return NRC_SUBFUNCTION_NOT_SUPPORTED;
+    }
+    return 0U;
+}
+
+uint8_t UdsService10_ProgrammingReply(uint8_t *out, uint16_t p2_ms, uint16_t p2star_10ms)
+{
+    out[0] = UDS_GET_POSITIVE_RSP(0x10U);
+    out[1] = UDS_SESSION_PROGRAMMING;
+    out[2] = (uint8_t)(p2_ms >> 8);
+    out[3] = (uint8_t)p2_ms;
+    out[4] = (uint8_t)(p2star_10ms >> 8);
+    out[5] = (uint8_t)p2star_10ms;
+    return 6U;
+}

@@ -43,6 +43,7 @@
 
 void UdsService37_RequestTransferExit(UdsType *obj, const uint8_t msgBuf[], uint16_t msgLen)
 {
+    (void)msgBuf; /* Legacy placeholder does not consume a parameter record. */
     uint16_t rspLen = 0;
     uint8_t rspBuffer[8] ={0};      /* polyspace DEFECT:PARTIALLY_ACCESSED_ARRAY [No action planned:Low] "Still reserve though member1~7 is not written" */
 
@@ -93,3 +94,19 @@ void UdsService37_RequestTransferExit(UdsType *obj, const uint8_t msgBuf[], uint
 
 
 
+
+uint8_t UdsService37_ParseCrc(const uint8_t *pdu, uint16_t length, uint32_t *crc)
+{
+    if (length != 5U) {
+        return NRC_INVALID_MESSAGE_LENGTH_OR_FORMAT;
+    }
+    *crc = ((uint32_t)pdu[1] << 24) | ((uint32_t)pdu[2] << 16) |
+           ((uint32_t)pdu[3] << 8) | pdu[4];
+    return 0U;
+}
+
+uint8_t UdsService37_ExitReply(uint8_t *out)
+{
+    out[0] = UDS_GET_POSITIVE_RSP(0x37U);
+    return 1U;
+}

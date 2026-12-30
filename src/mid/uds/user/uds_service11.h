@@ -52,6 +52,17 @@ extern "C" {
  */
 extern void UdsService11_ResetEcu(UdsType *obj, const uint8_t msgBuf[], uint16_t msgLen);
 
+/** @brief Return 0 for exact raw hard reset, otherwise NRC.
+ * @param[in] pdu Readable request of length bytes.
+ * @param[in] length Request length including SID.
+ */
+uint8_t UdsService11_ParseHardReset(const uint8_t *pdu, uint16_t length);
+/** @brief Encode hard-reset acknowledgement; does not reset hardware.
+ * @param[out] out Writable buffer of at least two bytes.
+ * @return Encoded PDU length (2).
+ */
+uint8_t UdsService11_HardResetReply(uint8_t *out);
+
 #ifdef __cplusplus
 }
 #endif /* extern "C" */

@@ -141,3 +141,12 @@ void UdsService22_ReadDataByIdentifier(UdsType *obj, const uint8_t msgBuf[], uin
 }
 
 
+
+void UdsService22_ReadSingleDid(UdsType *obj, const uint8_t *pdu, uint16_t length)
+{
+    if (length != 3U) {
+        (void)Uds_NegativeResponse(obj, 0x22U, NRC_INVALID_MESSAGE_LENGTH_OR_FORMAT);
+        return;
+    }
+    UdsService22_ReadDataByIdentifier(obj, pdu, length);
+}

@@ -53,6 +53,30 @@ extern "C" {
  */
 extern void UdsService10_SessionControl(UdsType *obj, const uint8_t msgBuf[], uint16_t msgLen);
 
+/**
+ * @brief Start the optional UDS job for physical 10 02, without changing session.
+ * @param[in,out] obj Server with an installed job owner.
+ * @param[in] msgBuf Received UDS PDU.
+ * @param[in] msgLen PDU length.
+ * @note Register with subFuncOwner=false to reject 10 82, not suppress it.
+ *       The product job owns the pending response and any handoff/reset.
+ */
+extern void UdsService10_DeferredProgramming(UdsType *obj, const uint8_t msgBuf[],
+                                             uint16_t msgLen);
+
+/** @brief Return 0 for exact raw programming-session request, otherwise NRC.
+ * @param[in] pdu Readable request with at least length bytes.
+ * @param[in] length Received PDU length including SID.
+ */
+uint8_t UdsService10_ParseProgramming(const uint8_t *pdu, uint16_t length);
+/** @brief Encode programming-session response.
+ * @param[out] out Writable buffer of at least six bytes.
+ * @param[in] p2_ms P2 in ms.
+ * @param[in] p2star_10ms P2* in units of 10 ms.
+ * @return Encoded PDU length (6).
+ */
+uint8_t UdsService10_ProgrammingReply(uint8_t *out, uint16_t p2_ms, uint16_t p2star_10ms);
+
 #ifdef __cplusplus
 }
 #endif /* extern "C" */

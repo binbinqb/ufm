@@ -144,3 +144,28 @@ void UdsService34_RequestDownload(UdsType *obj, const uint8_t msgBuf[], uint16_t
 
 
 
+
+uint8_t UdsService34_ParseFixedDownload(const uint8_t *pdu, uint16_t length,
+                                        uint32_t *address, uint32_t *size)
+{
+    if (length != 11U) {
+        return NRC_INVALID_MESSAGE_LENGTH_OR_FORMAT;
+    }
+    if (pdu[1] != 0U || pdu[2] != 0x44U) {
+        return NRC_REQUEST_OUT_OF_RANGE;
+    }
+    *address = ((uint32_t)pdu[3] << 24) | ((uint32_t)pdu[4] << 16) |
+               ((uint32_t)pdu[5] << 8) | pdu[6];
+    *size = ((uint32_t)pdu[7] << 24) | ((uint32_t)pdu[8] << 16) |
+            ((uint32_t)pdu[9] << 8) | pdu[10];
+    return 0U;
+}
+
+uint8_t UdsService34_DownloadReply(uint8_t *out, uint16_t max_block)
+{
+    out[0] = UDS_GET_POSITIVE_RSP(0x34U);
+    out[1] = 0x20U;
+    out[2] = (uint8_t)(max_block >> 8);
+    out[3] = (uint8_t)max_block;
+    return 4U;
+}

@@ -53,6 +53,13 @@ extern "C" {
  */
 extern void UdsService22_ReadDataByIdentifier(UdsType *obj, const uint8_t msgBuf[], uint16_t msgLen);
 
+/** @brief Read exactly one DID using the shared lookup and response encoder.
+ * @param[in,out] obj Initialized server and DID table.
+ * @param[in] pdu Readable request of length bytes.
+ * @param[in] length Request length including SID.
+ */
+void UdsService22_ReadSingleDid(UdsType *obj, const uint8_t *pdu, uint16_t length);
+
 #ifdef __cplusplus
 }
 #endif /* extern "C" */
