@@ -187,6 +187,8 @@ def render_hardware(doc, path, budget=None, uds="auto"):
 def render_product(plan):
     """Keep product channel identities and callback ownership fixed."""
     profile = plan.hardware_profile
+    if profile == "standard":
+        raise ValueError("通用标准工程不使用产品专用硬件候选导出")
     if profile == "turn_lamp":
         result = hardware_plan(plan, plan.rx_budget, [])
         port = result["ports"][0]

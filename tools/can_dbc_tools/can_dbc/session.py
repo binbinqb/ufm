@@ -260,7 +260,7 @@ class Session:
             except ValueError as exc:
                 result["productError"] = str(exc)
         # 候选允许独立试算。正式产品约束使用工程预算，不能套用试算值。
-        if project.hardware_profile:
+        if project.hardware_profile and project.hardware_profile != "standard":
             try:
                 render_product(project)
             except ValueError as exc:

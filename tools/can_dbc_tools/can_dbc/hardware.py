@@ -76,7 +76,7 @@ def preview_plan(project, path, budget, uds):
         budget = project.rx_budget
     if type(budget) is not int or not 1 <= budget <= 16:
         raise ValueError("每路 RX 邮箱预算应为 1～16")
-    if uds == "auto" and project.hardware_profile:
+    if uds == "auto" and project.hardware_profile and project.hardware_profile != "standard":
         # 另存后的工程仍沿用产品诊断分支，不依赖文件名。
         uds = "off"
         if project.hardware_profile == "cvm0146_evb":

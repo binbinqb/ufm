@@ -9,11 +9,13 @@ import json
 from pathlib import Path
 
 
-def load_bindings(path):
+def load_bindings(path, read_json=None):
     """Read and shape-check an ``app_bindings`` file."""
     path = Path(path)
+    if read_json is None:
+        read_json = lambda source: json.loads(source.read_text(encoding="utf-8-sig"))
     try:
-        doc = json.loads(path.read_text(encoding="utf-8-sig"))
+        doc = read_json(path)
     except OSError as exc:
         raise ValueError(f"无法读取应用绑定文件 {path}: {exc}") from exc
     except json.JSONDecodeError as exc:
@@ -31,7 +33,7 @@ def load_bindings(path):
         if not isinstance(doc["model"], str):
             raise ValueError("model must be a JSON path")
         try:
-            model = json.loads((path.parent / doc["model"]).read_text(encoding="utf-8-sig"))
+            model = read_json(path.parent / doc["model"])
         except OSError as exc:
             raise ValueError(str(exc)) from exc
         if not isinstance(model, dict) or model.get("version") != 1 or not isinstance(model.get("signals"), dict):

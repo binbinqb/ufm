@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from can_dbc.project import load, plan, save
-from can_dbc.generator import generate, render
+from can_dbc.generator import checked_manifest, generate, render
 
 ROOT = Path(__file__).resolve().parents[1]
 DBC = ROOT.parents[1] / "src/mid/dbc"
@@ -36,6 +36,93 @@ class TestTool(unittest.TestCase):
             if path.is_file():
                 relative = path.relative_to(project.output)
                 self.assertEqual(path.read_bytes(), (reference / relative).read_bytes(), relative)
+
+    def test_standard_profile_has_no_product_hardware_files(self):
+        self.doc["hardware_profile"] = "standard"
+        self.doc["rx_budget"] = 8
+        self.doc["buses"][0]["controller"] = {"baud": 500000, "sample_point": 8000,
+                                              "tx_mailboxes": 16, "irq_priority": 3}
+        p = plan(self.doc, self.base)
+        files = render(p)
+        self.assertNotIn("Makefile", files)
+        self.assertNotIn("can_cfg.c", files)
+        self.assertNotIn("canif_cfg.c", files)
+        self.assertIn("dbc_generated_can0.c", files)
+        manifest = json.loads(files["manifest.json"])
+        self.assertEqual(manifest["sources"], sorted(name for name in files if name.endswith(".c")))
+        self.assertEqual(set(manifest["files"]), set(files) - {"manifest.json"})
+
+    def test_standard_manifest_staleness_and_ownership(self):
+        config = self.base / "config"
+        shutil.copytree(CONFIG, config)
+        doc = load(config / "cvm0146_evb.json")
+        doc.update(hardware_profile="standard", output="../out")
+        p = plan(doc, config)
+        generate(p)
+        published = checked_manifest(p)
+        self.assertIn("rte", published["include_dirs"])
+        self.assertIn("rte/app_signals.c", published["sources"])
+        mapping = config / doc["app_bindings"]
+        model = config / json.loads(mapping.read_text(encoding="utf-8"))["model"]
+        for source in (config / doc["buses"][0]["dbc"], mapping, model):
+            with self.subTest(source=source.name):
+                original = source.read_bytes()
+                source.write_bytes(original + b"\n")
+                fresh = plan(doc, config)
+                self.assertNotEqual(fresh.input_digest, p.input_digest)
+                with self.assertRaisesRegex(ValueError, "missing or stale"):
+                    checked_manifest(fresh)
+                source.write_bytes(original)
+                self.assertEqual(checked_manifest(plan(doc, config)), published)
+        self.assertEqual(checked_manifest(plan(doc, config)), published)
+        artifact = p.output / published["sources"][0]
+        artifact.write_bytes(artifact.read_bytes() + b"\r\n")
+        with self.assertRaisesRegex(ValueError, "missing or stale"):
+            checked_manifest(plan(doc, config))
+        generate(plan(doc, config))
+        extra = p.output / "my_probe.c"
+        extra.write_text("handwritten", encoding="utf-8")
+        self.assertNotIn(extra.name, checked_manifest(plan(doc, config))["sources"])
+        header = p.output / "dbc_comm.h"
+        header.write_text("handwritten", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Unlisted header"):
+            checked_manifest(plan(doc, config))
+        self.assertEqual(header.read_text("utf-8"), "handwritten")
+        header.unlink()
+        nested = p.output / "ulp/config.h"
+        nested.parent.mkdir()
+        nested.write_text("handwritten", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Unlisted header"):
+            checked_manifest(plan(doc, config))
+        self.assertEqual(nested.read_text("utf-8"), "handwritten")
+        nested.unlink()
+        tx = p.output / ".can-dbc-transaction"
+        tx.mkdir()
+        with self.assertRaisesRegex(ValueError, "batch active"):
+            checked_manifest(plan(doc, config))
+
+    def test_standard_manifest_rollback(self):
+        from unittest.mock import patch
+        from can_dbc import batch
+
+        self.doc["hardware_profile"] = "standard"
+        p = plan(self.doc, self.base)
+        generate(p)
+        original = {path.relative_to(p.output): path.read_bytes()
+                    for path in p.output.rglob("*") if path.is_file()}
+        self.doc["buses"][0]["messages"] = {"BenchReply": {"period_ms": 10}}
+        fresh = plan(self.doc, self.base)
+        publish = batch._publish
+        def fail_manifest(target, staged, entry):
+            publish(target, staged, entry)
+            if entry["name"] == "manifest.json":
+                raise OSError("manifest publish failure")
+        with patch.object(batch, "_publish", side_effect=fail_manifest):
+            with self.assertRaisesRegex(OSError, "manifest publish failure"):
+                generate(fresh)
+        self.assertEqual(original, {path.relative_to(p.output): path.read_bytes()
+                                    for path in p.output.rglob("*") if path.is_file()})
+        self.assertEqual(checked_manifest(p)["input_digest"], p.input_digest)
 
     def test_stability_and_guard(self):
         p = plan(self.doc, self.base)

@@ -5,14 +5,14 @@ import sys
 
 from .batch import output_path
 from .project import load, plan
-from .generator import generate, render
+from .generator import checked_manifest, generate, render
 
 
 def main():
     parser = argparse.ArgumentParser(description="Classic CAN DBC → cantools + DbcComm")
     parser.add_argument("action", nargs="?", default="gui",
                         choices=["gui", "inspect", "hardware", "hardware-export",
-                                 "validate", "generate", "check", "compare-dbc"])
+                                 "validate", "generate", "check", "compare-dbc", "manifest"])
     parser.add_argument("project", type=Path, nargs="?",
                         default=Path(__file__).resolve().parents[1] / "cvm0146.json")
     parser.add_argument("-o", "--output", type=Path, help="Override output directory")
@@ -55,6 +55,19 @@ def main():
     if args.action == "gui":
         from .gui import run
         return run(args.project.resolve())
+    if args.action == "manifest":
+        if args.output:
+            parser.error("manifest is read-only and does not accept -o")
+        entry = output_path(args.project)
+        product = entry.parent.parent.parent
+        if entry != product / "config/can/can.json":
+            raise ValueError("manifest requires config/can/can.json")
+        doc = load(entry)
+        if doc.get("hardware_profile") != "standard":
+            raise ValueError("manifest requires standard profile")
+        p = plan(doc, entry.parent, product_root=product)
+        print(json.dumps(checked_manifest(p), ensure_ascii=False))
+        return 0
     p = plan(load(args.project), args.project.resolve().parent)
     if args.output:
         p.output = output_path(args.output)

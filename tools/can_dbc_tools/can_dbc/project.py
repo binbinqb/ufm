@@ -1,5 +1,6 @@
 """Project persistence and DBC planning. Paths are relative to the project file."""
 from dataclasses import dataclass
+import hashlib
 from pathlib import Path
 import json
 import os
@@ -89,6 +90,7 @@ class Plan:
     app_bindings: object = None
     hardware_profile: str = ""
     rx_budget: int = 16
+    input_digest: str = ""
 
     def rows(self):
         return [dict(bus=f"CAN{f.channel}", name=f.msg.name, id=hex(f.msg.frame_id),
@@ -127,31 +129,56 @@ def controller_config(bus):
     return values
 
 
-def plan(doc, base, editing=False):
+def plan(doc, base, editing=False, product_root=None):
     if not doc.get("output", "").strip() or not doc.get("buses"):
         raise ValueError("需要输出目录和至少一个 CAN 通道")
     result = Plan(output_path(base / doc["output"]), {}, [], [], {})
     result.hardware_profile = doc.get("hardware_profile", "")
-    if result.hardware_profile not in ("", "evb_body_demo", "turn_lamp", "cvm0146_evb"):
+    if result.hardware_profile not in ("", "standard", "evb_body_demo", "turn_lamp", "cvm0146_evb"):
         raise ValueError("不支持的 CAN 硬件产品配置")
     if "rx_budget" in doc:
-        if result.hardware_profile not in ("cvm0146_evb", "evb_body_demo"):
+        if result.hardware_profile not in ("standard", "cvm0146_evb", "evb_body_demo"):
             raise ValueError("本工程不支持正式 RX 邮箱预算")
         budget = doc["rx_budget"]
         if type(budget) is not int or not 1 <= budget <= 16:
             raise ValueError("每路 RX 邮箱预算应为 1～16")
         result.rx_budget = budget
+    standard = result.hardware_profile == "standard"
+    if product_root is not None and result.output != output_path(product_root / "generated/can"):
+        raise ValueError("standard product output must be generated/can")
+    inputs = []
+
+    def capture(path):
+        """Read once; hash the exact bytes used by the standard plan."""
+        path = output_path(path)
+        if product_root is not None and not path.is_relative_to(product_root):
+            raise ValueError("standard CAN inputs must remain in the product directory")
+        data = path.read_bytes()
+        inputs.append(hashlib.sha256(data).hexdigest())
+        return data
+
     loaded, channels = {}, set()
     for bus in sorted(doc["buses"], key=lambda b: b["channel"]):
         ch = number(bus["channel"], "CAN", 3)
         if ch in channels:
             raise ValueError(f"CAN{ch} 重复配置")
         channels.add(ch)
-        path = (base / bus["dbc"]).resolve()
+        path = base / bus["dbc"] if standard else (base / bus["dbc"]).resolve()
         encoding = bus.get("encoding", "auto")
         key = (path, encoding)
         if key not in loaded:
-            loaded[key] = read_dbc(path, encoding)
+            if standard:
+                raw = capture(path)
+                if encoding == "auto":
+                    try:
+                        text = raw.decode("utf-8-sig")
+                    except UnicodeDecodeError:
+                        text = raw.decode("cp1252")
+                else:
+                    text = raw.decode(encoding)
+                loaded[key] = cantools.database.load_string(text, database_format="dbc", strict=True)
+            else:
+                loaded[key] = read_dbc(path, encoding)
         db = loaded[key]
         # Every channel owns its codec, even when two channels share a DBC file.
         # Channel-suffixed prefixes keep type and function names unambiguous.
@@ -224,6 +251,16 @@ def plan(doc, base, editing=False):
         raise ValueError("没有启用的收发报文，请检查节点和方向")
     if doc.get("app_bindings"):
         from .mapping import load_bindings
-        result.app_bindings = load_bindings((base / doc["app_bindings"]).resolve())
+        path = base / doc["app_bindings"]
+        if standard:
+            result.app_bindings = load_bindings(path, read_json=lambda path: json.loads(capture(path).decode("utf-8-sig")))
+            if "_model" not in result.app_bindings:
+                raise ValueError("standard profile requires a named application signal model")
+        else:
+            result.app_bindings = load_bindings(path.resolve())
         result.app_bindings["_file"] = doc["app_bindings"]
+    if standard:
+        snapshot = json.dumps({"project": doc, "inputs": inputs}, sort_keys=True,
+                              ensure_ascii=False, separators=(",", ":"))
+        result.input_digest = hashlib.sha256(snapshot.encode("utf-8")).hexdigest()
     return result

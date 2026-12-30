@@ -1,5 +1,13 @@
 # can_dbc_tools
 
+## 与 tools/prj 的职责边界
+
+本工具只负责 CAN 通信内容：通道、DBC、报文与信号、应用信号组与 RTE、控制器参数与邮箱/RX 预算，以及输出目录内的全部生成物。工程骨架（`project.json`、`config/project.config`、`config/board.json`、引脚、SCT、Keil `uvprojx` 与生成清单）由 [tools/prj](../prj/README.md) 独占。
+
+标准工程中使用 `project/<工程名>/config/can/can.json` 作为本工具工程文件，把 `output` 指向 `../../generated/can`（相对 `can.json` 所在目录）；`hardware_profile` 填 `standard` 时不产出产品专用硬件配置和 Makefile 对象。两个窗口各自独立启动，不互相调用；`tools/prj` 只把 `generated/can` 下已存在的 `.c` 与头文件目录纳入编译分组，不改写或删除本工具产物。
+
+历史工程仍可使用旧工程路径、`evb_body_demo`、`turn_lamp` 与 `cvm0146_evb` 配置，其 Makefile 路径更新仅适用于历史工程。
+
 ## 事件信号组（DBC-04）
 
 以 [Body Demo 应用模型](../../project/evb_body_demo/config/signals.json) 的 button_event 为例。在 groups 中配置 direction 为 out、producer 为 demo_event、on_reject 为 drop，members 按应用字段名列出完整载荷。工程中对应 TX 周期须为 0。事件组禁止 tx_group_raw 回填，禁止跨帧、缺项、重复提交者和交叉占用。只支持不带缩放和偏移的整数及枚举，线宽至多 32 位。事件枚举中名为 INVALID 的选项不可提交。
@@ -153,7 +161,7 @@ CAN0 的 0x180 返回 GPIO 回读，0x181 电流有效性为 NoSensor。CAN1 的
 界面是 `can_dbc/webui/` 下的静态页面，经 pywebview 暴露 `window.pywebview.api`，与 `can_dbc/session.py` 的工程状态交互；
 窗口初始 1220×800、最小 960×600。界面字体 13px（Segoe UI / Microsoft YaHei UI），代码与数据区使用 Consolas 13px。
 
-独立 RTE 存在输出目录的 `rte/` 子目录中；`rte_comm.c/.h` 留在通信生成目录，负责报文与业务值转换。由 Makefile 重新生成 Keil 工程后会自动更新路径。
+独立 RTE 存在输出目录的 `rte/` 子目录中；`rte_comm.c/.h` 留在通信生成目录，负责报文与业务值转换。标准工程由 tools/prj 发现这些文件并更新 Keil 分组，本工具不写 uvprojx。
 
 - 同一语义的枚举可用 `enum_group` 共用一个类型（例如负载请求）。组内的 `values` 名称和顺序必须相同，旧业务类型和常量保留为别名；线上编码继续由每个信号的 `raw_values` 定义。
 - 每个映射 RX 报文只保存一份有效性、更新序号和接收时间，同帧字段共享。不需要更新时间或序号的本地/TX 信号可配置 `"status": "valid"`；读取时仅 `valid` 有意义，其他两项为 0。默认 `"status": "full"` 保持原接口行为。
@@ -229,3 +237,17 @@ python -B tools/can_dbc_tools compare-dbc src/tasks/cvm0146_evb/config/cvm0146_e
 4. **再次逐项核实**目标哈希或缺失状态与 `old` 一致，然后才将事务目录移出输出根留证。用 `python -B tools/can_dbc_tools check <产品.json>` 确认当前配置与产物的关系。已保存新配置时，回退到旧输出后出现差异是正确的；重新生成并再次 check，退出码为 0 后再编译。
 
 正常异常会自动回退；只有残留事务才需要上述操作。既有 Keil 工程没有自动钩子，不能以“能打开工程”代替 check。这一机制保护工具进程级错误，不提供断电后文件系统持久性保证。[设计、构建边界与测试](../../docs/07-评审与验证/通信验收/DBC-07-生成批次一致性与恢复.md)。
+
+
+## P2 标准工程产物清单
+
+仅 `hardware_profile: "standard"` 的普通 generate 同时发布 `manifest.json`，与 C/H 及辅助文件属于同一个 DBC-07 批次。三个历史产品的 C/H/Makefile 生成不变。清单包含 schema=1、generator、input_digest、channels、requires、精确 sources、include_dirs 和所有受管文件的 SHA-256；清单自身不算编译输入。input_digest 对规范化工程 JSON 与实际读取的 DBC/绑定/模型原始字节取摘要；不写本机绝对路径字段。现有 render/check 仍是产物事实来源，输入改动即便未改变 C/H 仍会使清单过期。
+
+~~~
+python -B tools/can_dbc_tools generate project/<产品>/config/can/can.json
+python -B tools/can_dbc_tools manifest project/<产品>/config/can/can.json
+~~~
+
+第二条只读，为 prj 提供标准工程放行入口，调用实际 render 比对当前批次；要求配置入口固定、输出严格为产品 generated/can，输入不越出该产品，拒绝重解析路径、活动/残留事务、缺失/过期文件与清单、未列明的任意层头文件（可能遮蔽 include）。普通 check 不替代这一更严格的标准工程门槛。未登记的非生成 C 文件保留原样且不会被编译；不自动删除手写头文件，开发者需移出 generated/can 后再刷新。标准带 app_bindings 必须使用具名 signal model，旧无 model 的 comm_service 绑定仍仅保留旧产品用法。
+
+如果由 standard 切换至 legacy，旧标准 manifest 即使留在目录中也不再是权威；prj 拒绝非 standard 工程，不按旧清单编译。普通旧产品生成不自动删除无关清单。编辑、生成、prj 刷新、Keil 构建必须串行；当前不是跨进程全局文件锁或断电原子性保证。发生事务错误按 DBC-07 恢复，不只删除标志后构建。
