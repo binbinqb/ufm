@@ -261,19 +261,21 @@ class BootClient:
             self.failed = True
             raise
 
-    def download(self, image: FirmwareImage, progress: Callable[[Progress], None] = lambda _: None, *, from_app: bool = False) -> None:
+    def download(self, image: FirmwareImage, progress: Callable[[Progress], None] = lambda _: None, *, from_app: bool = False,
+                 reset_after: bool = False) -> None:
         self._check()
         if not self.allow_programming:
-            raise RuntimeError("当前阶段真实升级未开放；禁止发送下载请求")
+            raise RuntimeError("当前连接未启用编程，不发送下载请求")
         try:
             status = self.query()
             if from_app:
                 self._require(status.role == 0xA0 and status.version[0] == 1, "需要兼容的 APP")
             else:
                 self._require(status.can_program, "未获兼容 Boot 的升级许可，未请求擦除")
+            progress(Progress(0, len(image.data), "正在进入编程会话"))
             response = self.client.change_session(2)
             self._require(response.data == b"\x02\x00\x32\x01\xf4", "编程会话响应非法")
-            if from_app:
+            if from_app or reset_after:
                 status = self.query()
                 self._require(status.can_program and status.state == 1, "Boot 未进入编程会话，未请求擦除")
             progress(Progress(0, len(image.data), "请求擦除 APP；等待 ECU 确认"))
@@ -293,13 +295,13 @@ class BootClient:
             # The V1 private parameter record is the IEEE CRC, big endian.
             response = self.client.request_transfer_exit(image.crc.to_bytes(4, "big"))
             self._require(response.data == b"", "提交应答附带非法字段")
-            if from_app:
+            if from_app or reset_after:
                 self._check()
                 response = self.client.ecu_reset(1)
                 self._require(response.data == bytes([1]), "ECU 复位响应非法")
                 progress(Progress(len(image.data), len(image.data), "复位已确认，需复查 APP 身份"))
             else:
-                progress(Progress(len(image.data), len(image.data), "ECU 确认提交；松开维护键后人工复位"))
+                progress(Progress(len(image.data), len(image.data), "ECU 已确认提交，未请求复位"))
         except Exception:
             self.failed = True
             raise
@@ -308,7 +310,7 @@ class BootClient:
 @contextmanager
 def session(bus: can.BusABC, cancel: Event, timing: Timing = Timing(), *,
             tx_id: int = REQUEST_ID, rx_id: int = RESPONSE_ID,
-            trace: Callable[[str], None] | None = None) -> Iterator[BootClient]:
+            trace: Callable[[str], None] | None = None, programming: bool = False) -> Iterator[BootClient]:
     guard = Guard(cancel)
     guard.check()
     stack = make_stack(bus, guard, timing, tx_id=tx_id, rx_id=rx_id, trace=trace)
@@ -321,7 +323,7 @@ def session(bus: can.BusABC, cancel: Event, timing: Timing = Timing(), *,
     prior_error = None
     try:
         with Client(conn, config=config) as uds:
-            yield BootClient(uds, guard, allow_programming=isinstance(bus, VirtualBus))
+            yield BootClient(uds, guard, allow_programming=programming or isinstance(bus, VirtualBus))
     except BaseException as error:
         prior_error = error
         raise

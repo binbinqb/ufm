@@ -2,6 +2,8 @@
 
 from collections import deque
 from async_trace import AsyncTrace
+from app_upgrade import EVB, image_identity, load_app, upgrade
+from time import monotonic
 from datetime import datetime
 from pathlib import Path
 from threading import Event, Lock
@@ -13,7 +15,7 @@ from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QFormLayout, QHBoxLayout, QVBoxLayout,
     QComboBox, QSpinBox, QCheckBox, QLineEdit, QPushButton, QLabel,
-    QPlainTextEdit, QProgressBar, QFileDialog, QTabWidget,
+    QPlainTextEdit, QProgressBar, QFileDialog, QTabWidget, QMessageBox,
 )
 
 from boot_protocol import Status, BuildIdentity, IdentityReport, Progress, Cancelled, session, real_bus
@@ -90,8 +92,12 @@ class Operation(QThread):
             if self.cancel.is_set():
                 raise Cancelled()
             if self.real:
-                if self.image is not None or not self.confirmed or not self.profile.real_query_allowed:
-                    raise RuntimeError("真实模式仅开放已确认 EVB 的只读查询；不允许双镜像升级")
+                if not self.confirmed or not self.profile.real_query_allowed:
+                    raise RuntimeError("需要确认独立 EVB 和已验证的 CAN 配置")
+                if self.image is not None:
+                    if self.profile != EVB:
+                        raise RuntimeError("仅支持 CVM0146 EVB V1")
+                    image_identity(self.image)
                 context = real_bus(self.channel, self.profile.bitrate)
             else:
                 context = virtual_peer(self.ecu.request, tx_id=self.profile.tx_id, rx_id=self.profile.rx_id)
@@ -101,17 +107,20 @@ class Operation(QThread):
                     self.trace.push(line)
 
                 with context as bus, session(bus, self.cancel, tx_id=self.profile.tx_id,
-                                             rx_id=self.profile.rx_id, trace=record) as client:
-                    if self.image is not None:
-                        client.download(self.image, self.progress.emit, from_app=self.ecu.running_app)
-                    else:
+                                             rx_id=self.profile.rx_id, trace=record,
+                                             programming=self.image is not None) as client:
+                    if self.image is None:
                         result = client.query_identity()
+                    elif self.real:
+                        result = upgrade(client, self.image, self.progress.emit, self.cancel)
+                    else:
+                        client.download(self.image, self.progress.emit, from_app=self.ecu.running_app)
             if self.log_path is not None:
                 self.trace.push(f"已保存 {log.written} 条 CAN 记录到 {self.log_path}")
+            if self.image is None or self.real:
+                self.status.emit(result)
             if self.image is not None:
                 self.success.emit()
-            else:
-                self.status.emit(result)
         except Cancelled:
             self.error.emit("已停止等待；不重发。已提交的 ECU 作业不保证撤销。")
         except Exception as error:
@@ -146,7 +155,7 @@ class BootWindow(QMainWindow):
         config.addRow("产品", self.product)
         config.addRow("主机发送 / 接收 / 波特率", self.ids)
         self.mode = QComboBox()
-        self.mode.addItems(["模拟（默认，无硬件）", "Kvaser（只读台架查询）"])
+        self.mode.addItems(["模拟（默认，无硬件）", "Kvaser（真实台架）"])
         self.channel = QSpinBox()
         self.channel.setRange(0, 255)
         self.channel.setFixedWidth(90)
@@ -163,22 +172,14 @@ class BootWindow(QMainWindow):
         layout.addWidget(tabs)
         download = QWidget()
         form = QFormLayout(download)
-        self.driver, self.driver_pick = self.file_row(form, "FlashDriver SREC")
-        self.app_path, self.app_pick = self.file_row(form, "APP SREC")
-        self.manifest = QLineEdit()
-        self.manifest.setReadOnly(True)
-        self.manifest_pick = QPushButton("选择…")
-        self.manifest_clear = QPushButton("移除")
-        row = QHBoxLayout()
-        for widget in (self.manifest, self.manifest_pick, self.manifest_clear):
-            row.addWidget(widget)
-        form.addRow("APP 清单（可选）", row)
-        self.driver_result = QLabel("未检查；独立 Driver 资格待实施")
-        self.app_result = QLabel("未检查")
-        form.addRow("FlashDriver 检查", self.driver_result)
-        form.addRow("APP 检查", self.app_result)
-        self.manifest_result = QLabel("未选择；不授予真实升级许可")
-        form.addRow("清单检查", self.manifest_result)
+        self.app_path, self.app_pick = self.file_row(form, "APP 固件")
+        self.app_result = QLabel("请选择 app.srec")
+        self.manifest_result = QLabel("自动检查同目录的配套文件")
+        self.stage = QLabel("就绪")
+        self.stage.setWordWrap(True)
+        form.addRow("镜像", self.app_result)
+        form.addRow("预检", self.manifest_result)
+        form.addRow("状态", self.stage)
         self.write = QPushButton("预检并模拟 APP 下载")
         self.stop = QPushButton("停止")
         self.reset = QPushButton("重置模拟 ECU")
@@ -232,12 +233,7 @@ class BootWindow(QMainWindow):
         self.mode.currentIndexChanged.connect(self.mode_changed)
         self.channel.valueChanged.connect(self.config_changed)
         self.confirmed.toggled.connect(self.revoke)
-        self.driver.textChanged.connect(self.files_changed)
         self.app_path.textChanged.connect(self.files_changed)
-        self.manifest.textChanged.connect(self.files_changed)
-        self.manifest_pick.clicked.connect(self.pick_manifest)
-        self.manifest_clear.clicked.connect(self.manifest.clear)
-        self.driver_pick.clicked.connect(lambda: self.pick(self.driver))
         self.app_pick.clicked.connect(lambda: self.pick(self.app_path))
         self.write.clicked.connect(lambda: self.start(True))
         self.query.clicked.connect(lambda: self.start(False))
@@ -249,7 +245,7 @@ class BootWindow(QMainWindow):
         self.timer.timeout.connect(self.drain_trace)
         self.timer.start()
         self.refresh()
-        self.add_log("默认模拟。独立 EVB 只读版本查询已通过；FlashDriver 仅格式预检，真实下载未放行。")
+        self.add_log("默认模拟。选择 Kvaser 后可在独立 CVM0146 EVB 上升级 APP。")
 
     @staticmethod
     def file_row(form: QFormLayout, label: str) -> tuple[QLineEdit, QPushButton]:
@@ -286,12 +282,13 @@ class BootWindow(QMainWindow):
         self.config_changed()
 
     def mode_changed(self) -> None:
+        self.files_changed()
         self.config_changed()
 
     def files_changed(self) -> None:
-        self.driver_result.setText("未检查；独立 Driver 资格待实施")
-        self.app_result.setText("未检查")
-        self.manifest_result.setText("未检查；不授予真实升级许可")
+        self.app_result.setText("待检查")
+        self.manifest_result.setText("升级前重新读取文件")
+        self.stage.setText("就绪")
         self.bar.setValue(0)
         self.revoke()
 
@@ -299,13 +296,14 @@ class BootWindow(QMainWindow):
         idle = self.worker is None
         p = self.profile
         self.ids.setText(f"TX 0x{p.tx_id:03X} / RX 0x{p.rx_id:03X} / {p.bitrate // 1000} kbps")
-        for widget in (self.product, self.mode, self.driver_pick, self.app_pick, self.manifest_pick, self.manifest_clear):
+        for widget in (self.product, self.mode, self.app_pick):
             widget.setEnabled(idle)
         self.save_trace.setEnabled(idle)
         self.channel.setEnabled(idle and self.real and p.real_query_allowed)
         self.confirmed.setEnabled(idle and self.real and p.real_query_allowed)
         self.query.setEnabled(idle and (not self.real or (self.confirmed.isChecked() and p.real_query_allowed)))
-        self.write.setEnabled(idle and not self.real and bool(self.driver.text()) and bool(self.app_path.text()))
+        allowed = not self.real or (p == EVB and self.confirmed.isChecked())
+        self.write.setEnabled(idle and allowed and bool(self.app_path.text()))
         self.stop.setEnabled(not idle)
         self.test_stop.setEnabled(not idle)
         self.reset.setEnabled(idle and not self.real)
@@ -314,11 +312,11 @@ class BootWindow(QMainWindow):
             if not p.real_query_allowed:
                 self.banner.setText("当前产品仅用于模拟；禁止真实 CAN。")
             else:
-                self.banner.setText("真实双产物升级未开放；仅允许明确确认台架后的现有只读查询。")
-            self.write.setText("真实下载未放行")
+                self.banner.setText("升级会擦除现有 APP。请确认目标板、供电和固件，升级期间不要断电。")
+            self.write.setText("升级 APP")
         else:
             self.banner.setStyleSheet("")
-            self.banner.setText("模拟：FlashDriver 只做 SREC 格式预检，APP 走 V1 虚拟 CAN；无实际擦写。")
+            self.banner.setText("模拟使用虚拟 CAN，不写入实际设备。")
             self.write.setText("预检并模拟 APP 下载")
 
     def pick(self, field: QLineEdit) -> None:
@@ -327,33 +325,38 @@ class BootWindow(QMainWindow):
         if path:
             field.setText(path)
 
-    def pick_manifest(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "选择 BL01 APP 发布清单", "", "JSON (*.json)")
-        if path:
-            self.manifest.setText(path)
-
     def start(self, programming: bool) -> None:
-        if self.worker is not None or (programming and (self.real or not self.write.isEnabled())):
-            return
-        if self.real and not self.query.isEnabled():
+        action = self.write if programming else self.query
+        if self.worker is not None or not action.isEnabled():
             return
         image = None
         self.bar.setValue(0)
         if programming:
             try:
-                driver, image = preflight(self.driver.text(), self.app_path.text(), self.manifest.text())
-                self.driver_result.setText(f"格式合格：{driver.size} B，0x{driver.start:X}–0x{driver.end - 1:X}；独立资格待实施")
-                self.app_result.setText(f"APP 预检合格：{len(image.data)} B，CRC32={image.crc:08X}")
-                if self.manifest.text():
-                    self.manifest_result.setText("SREC/BIN 和归一 SHA256/CRC 匹配；完整性非认证，源/输入摘要仅声明")
-                else:
-                    self.manifest_result.setText("未选择；保持原有 APP-only 模拟，不授予真实升级许可")
-                self.bar.setValue(10)
-                self.add_log("双文件预检通过；不装载/执行 Driver，仅开始 APP-only 虚拟下载。")
+                path = Path(self.app_path.text())
+                image, checks = load_app(path, self.real)
+                summary = f"{len(image.data):,} B   CRC32 {image.crc:08X}"
+                if self.real:
+                    build = image_identity(image)
+                    summary += f"   Build {build.build_id.hex().upper()}"
+                self.app_result.setText(summary)
+                self.manifest_result.setText(checks)
+                if self.real:
+                    answer = QMessageBox.question(
+                        self, "确认升级 APP",
+                        f"{self.profile.product_name} · CANlib {self.channel.value()}\n"
+                        f"{path}\n{summary}\n\n将擦除现有 APP 并自动复位。确认继续？",
+                        QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                    if answer != QMessageBox.Yes:
+                        self.stage.setText("已取消，未发送 CAN")
+                        return
+                self.revoke()
+                self.bar.setValue(5)
+                self.add_log(f"{path} · {summary} · {checks}")
             except Exception as error:
-                self.driver_result.setText("预检未完成/失败；未执行 Driver")
-                self.app_result.setText("预检未完成/失败")
-                self.manifest_result.setText("预检未完成；不授予真实升级许可")
+                self.app_result.setText("镜像未通过")
+                self.manifest_result.setText("未发送 CAN")
+                self.stage.setText(str(error))
                 self.add_log(f"文件预检失败，未发送 CAN：{error}")
                 return
         if not programming:
@@ -367,6 +370,8 @@ class BootWindow(QMainWindow):
                 self.add_log("已取消操作，未发送 CAN")
                 return
             log_path = Path(folder) / datetime.now().strftime("can-%Y%m%d-%H%M%S-%f.txt")
+        self.started_at = monotonic()
+        self.stage.setText("正在读取 ECU 身份")
         self.worker = Operation(self.profile, self.real, self.confirmed.isChecked(), self.channel.value(),
                                 self.ecu, image, self.trace, log_path)
         self.worker.status.connect(self.show_status)
@@ -400,21 +405,32 @@ class BootWindow(QMainWindow):
             valid = "已确认有效" if status.valid else "未确认有效（可能未冷验）"
             message += f"，许可={status.gate}，APP {valid}，状态={status.state}"
         self.identity.setText(message)
+        if self.worker is None or self.worker.image is None:
+            self.stage.setText(message)
         self.add_log(message)
+        self.add_log(self.boot_version.text())
+        self.add_log(self.app_version.text())
 
     def show_error(self, text: str) -> None:
         if self.worker is not None and self.worker.image is None:
             self.identity.setText("身份查询未完成；不要使用旧结果。")
+        self.stage.setText(text)
         self.add_log(text)
 
     def show_progress(self, progress: Progress) -> None:
         self.bar.setValue(10 + progress.accepted * 89 // progress.total)
+        self.stage.setText(f"{progress.message} · {progress.accepted}/{progress.total} B · "
+                           f"{monotonic() - self.started_at:.1f} s")
         if progress.accepted in (0, progress.total) or progress.accepted % 16384 == 0:
-            self.add_log(f"APP 模拟 {progress.accepted}/{progress.total} B：{progress.message}")
+            self.add_log(f"APP {progress.accepted}/{progress.total} B：{progress.message}")
 
     def show_success(self) -> None:
         self.bar.setValue(100)
-        self.add_log("APP-only 虚拟下载完成。未执行 FlashDriver；真实双产物升级仍待实施。")
+        text = "模拟升级完成"
+        if self.real:
+            text = "升级完成，已复核 APP 版本和 Build ID"
+        self.stage.setText(f"{text} · {monotonic() - self.started_at:.1f} s")
+        self.add_log(self.stage.text())
 
     def finished(self) -> None:
         old = self.worker
@@ -462,15 +478,14 @@ class BootWindow(QMainWindow):
 
     def smoke(self) -> None:
         assert not self.real and self.query.isEnabled() and not self.write.isEnabled()
-        self.driver.setText("driver.srec")
         self.app_path.setText("app.srec")
         assert self.write.isEnabled()
         self.mode.setCurrentIndex(1)
         self.confirmed.setChecked(True)
-        assert self.query.isEnabled() and not self.write.isEnabled()
+        assert self.query.isEnabled() and self.write.isEnabled()
         self.last_real_status = Status(0xB0, (1, 0, 0), True, False, 0)
         self.refresh()
-        assert not self.write.isEnabled()
+        assert self.write.isEnabled()
         self.product.setCurrentIndex(1)
         assert not self.confirmed.isChecked() and not self.query.isEnabled() and not self.write.isEnabled()
 
