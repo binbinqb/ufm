@@ -113,6 +113,29 @@ static int can_unfreeze(void)
 	return -1;
 }
 
+/**
+ * @brief 忙期丢帧也要完成邮箱服务，否则下一帧会被硬件标为覆盖。
+ * @details 只清 IFLAG 没有服务 FULL 邮箱。读 CS 锁定，清标志后读 TIMER 解锁。
+ *          同一邮箱只处理一次，避免持续总线流量阻塞前台。
+ */
+static int can_discard_pending_rx(void)
+{
+	if (!dev.rx_count || dev.on_rx != NULL)
+		return -1;
+	for (uint8_t mb = 0; mb < dev.rx_count; ++mb) {
+		if (!FlexCanDrv_GetMsgObjFlag(dev.drv, mb))
+			continue;
+		const uint32_t code = CVM_MB_CS_CODE(can_mb_ptr(mb)[0]);
+		if (code != CVM_MB_CS_CODE_RX_FULL && code != CVM_MB_CS_CODE_RX_OVERRUN) {
+			(void)dev.drv->flexCanReg->TIMER;
+			return -1;
+		}
+		FlexCanDrv_ClearMsgObjFlag(dev.drv, mb);
+		(void)dev.drv->flexCanReg->TIMER;
+	}
+	return 0;
+}
+
 /** @brief Clear receive flags only when the foreground owns RX. */
 static int can_flush_rx(void)
 {
@@ -780,6 +803,9 @@ static int handle_ioctl(int cmd, va_list args)
 				return -2;
 			return can_recv(msg, true);
 		}
+
+	case CAN_IOCTL_DISCARD_PENDING_RX:
+		return can_discard_pending_rx();
 
 	case CAN_IOCTL_DROP_BEFORE_TX0:
 		return can_drop_before_tx0();

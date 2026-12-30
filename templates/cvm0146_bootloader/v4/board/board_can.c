@@ -115,14 +115,14 @@ bool board_can_ready(void)
         last_generation = status.bus_off_generation;
         /* A complete frame or pending response from the old epoch is stale.
          * Do not imply cancellation of a frame already submitted to TX0. */
-        was_offline = can0.ioctl(CAN_IOCTL_FLUSH_RX0) != 0;
+        was_offline = can0.ioctl(CAN_IOCTL_DISCARD_PENDING_RX) != 0;
     }
     return !discontinuous;
 }
 
 bool board_can_discard_rx(void)
 {
-    return can0.ioctl(CAN_IOCTL_FLUSH_RX0) == 0;
+    return can0.ioctl(CAN_IOCTL_DISCARD_PENDING_RX) == 0;
 }
 
 bool board_can_poll_rx(IsoTpType *link)

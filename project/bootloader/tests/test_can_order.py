@@ -12,6 +12,8 @@ class CanOrder(unittest.TestCase):
         code = (root / "src/drivers/can/can0_cvm0146.c").read_text()
         implementation = code[code.index("static int can_drop_before_tx0("):
                               code.index("static int can_flush_tx(")]
+        implementation += code[code.index("static int can_discard_pending_rx("):
+                               code.index("/** @brief Clear receive flags")]
         fixture = """
 #include <assert.h>
 #include <stdint.h>
@@ -20,6 +22,7 @@ class CanOrder(unittest.TestCase):
 #define FLEXCAN_CTRL2_TIMERSRC_MASK 2U
 #define FLEXCAN_CTRL2_TSTAMPCAP_MASK 4U
 #define CVM_MB_CS_CODE_RX_FULL 2U
+#define CVM_MB_CS_CODE_RX_OVERRUN 6U
 #define CVM_MB_CS_CODE(cs) (((cs) >> 24) & 15U)
 typedef struct { uint32_t CTRL1, CTRL2, TIMER; } FlexCanRegType;
 static FlexCanRegType regs;
@@ -40,6 +43,12 @@ int main(void)
 {
     /* RX0 在回绕前，RX1 在回绕后，两个邮箱均在软件看到完成位之前到达。 */
     flags = 7;
+    mailbox[0] = 0x02000010;
+    mailbox[1] = 0x06000010;
+    assert(can_discard_pending_rx() == 0 && flags == 4);
+    flags = 7;
+    mailbox[0] = 0x03000010;
+    assert(can_discard_pending_rx() < 0 && flags == 7);
     mailbox[2] = 10;
     mailbox[0] = 0x0200ff00;
     mailbox[1] = 0x02000100;
