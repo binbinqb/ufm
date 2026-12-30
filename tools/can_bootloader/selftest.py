@@ -111,6 +111,21 @@ class Protocol(unittest.TestCase):
         self.assertEqual(sum(p[0] == 0x34 for p in history), 1)
         self.assertEqual([p[1] for p in history if p[0] == 0x36], [1, 2, 3, 4, 5])
 
+    def test_automatic_handoff(self):
+        ecu = SimulatedEcu()
+        ecu.running_app = True
+        history = []
+
+        def handle(pdu):
+            history.append(pdu[0])
+            return ecu.request(pdu)
+
+        with virtual_peer(handle) as bus, session(bus, Event(), FAST) as client:
+            client.download(image(), from_app=True)
+            self.assertEqual(client.query().role, 0xA0)
+        self.assertEqual(history, [0x22, 0x10, 0x22, 0x22, 0x34] + [0x36]*5 + [0x37, 0x11, 0x22])
+        self.assertTrue(ecu.valid)
+
     def test_gate_and_role(self):
         for app in (False, True):
             ecu = SimulatedEcu()

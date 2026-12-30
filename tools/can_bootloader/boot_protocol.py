@@ -92,7 +92,11 @@ class Guard:
 def frame_log(direction: str, msg: can.Message) -> str:
     now = datetime.now().strftime("%H:%M:%S.%f")[:-3]
     data = bytes(msg.data).hex(" ").upper()
-    return f"[{now}] {direction} ID=0x{msg.arbitration_id:03X} DLC={msg.dlc} {data}"
+    # A successful send has no adapter TX timestamp. Keep both clocks distinct.
+    stamp = ""
+    if direction == "CAN_RX" and msg.timestamp:
+        stamp = f" rx_ts={msg.timestamp:.6f}"
+    return f"[{now}]{stamp} {direction} ID=0x{msg.arbitration_id:03X} DLC={msg.dlc} {data}"
 
 
 def make_stack(bus: can.BusABC, guard: Guard, timing: Timing, *, server: bool = False,
@@ -257,15 +261,21 @@ class BootClient:
             self.failed = True
             raise
 
-    def download(self, image: FirmwareImage, progress: Callable[[Progress], None] = lambda _: None) -> None:
+    def download(self, image: FirmwareImage, progress: Callable[[Progress], None] = lambda _: None, *, from_app: bool = False) -> None:
         self._check()
         if not self.allow_programming:
             raise RuntimeError("当前阶段真实升级未开放；禁止发送下载请求")
         try:
             status = self.query()
-            self._require(status.can_program, "未获兼容 Boot 的升级许可，未请求擦除")
+            if from_app:
+                self._require(status.role == 0xA0 and status.version[0] == 1, "需要兼容的 APP")
+            else:
+                self._require(status.can_program, "未获兼容 Boot 的升级许可，未请求擦除")
             response = self.client.change_session(2)
             self._require(response.data == b"\x02\x00\x32\x01\xf4", "编程会话响应非法")
+            if from_app:
+                status = self.query()
+                self._require(status.can_program and status.state == 1, "Boot 未进入编程会话，未请求擦除")
             progress(Progress(0, len(image.data), "请求擦除 APP；等待 ECU 确认"))
             self._check()
             # No retry. udsoncan waits for the matching pending NRC then final reply.
@@ -283,7 +293,13 @@ class BootClient:
             # The V1 private parameter record is the IEEE CRC, big endian.
             response = self.client.request_transfer_exit(image.crc.to_bytes(4, "big"))
             self._require(response.data == b"", "提交应答附带非法字段")
-            progress(Progress(len(image.data), len(image.data), "ECU 确认提交；松开维护键后人工复位"))
+            if from_app:
+                self._check()
+                response = self.client.ecu_reset(1)
+                self._require(response.data == bytes([1]), "ECU 复位响应非法")
+                progress(Progress(len(image.data), len(image.data), "复位已确认，需复查 APP 身份"))
+            else:
+                progress(Progress(len(image.data), len(image.data), "ECU 确认提交；松开维护键后人工复位"))
         except Exception:
             self.failed = True
             raise

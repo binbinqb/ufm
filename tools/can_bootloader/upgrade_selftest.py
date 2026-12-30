@@ -113,7 +113,7 @@ class ProfilesAndUi(unittest.TestCase):
             self.assertTrue(any(f"CAN_TX ID=0x{profile.tx_id:03X} DLC=8 03 22 F1 89" in line for line in lines))
             self.assertTrue(any(f"CAN_RX ID=0x{profile.rx_id:03X} DLC=8 07 62 F1 89" in line for line in lines))
             for line in lines:
-                self.assertRegex(line, r"^\[\d\d:\d\d:\d\d\.\d{3}\] CAN_(TX|RX) ID=0x[0-9A-F]{3} DLC=8(?: [0-9A-F]{2}){8}$")
+                self.assertRegex(line, r"^\[\d\d:\d\d:\d\d\.\d{3}\] (?:CAN_TX|rx_ts=\d+\.\d{6} CAN_RX) ID=0x[0-9A-F]{3} DLC=8(?: [0-9A-F]{2}){8}$")
 
     def test_no_real_update(self):
         profiles = load_profiles()

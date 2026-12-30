@@ -32,11 +32,19 @@ class SimulatedEcu:
             return [bytes([0x62, 0xf1, 0xa0, self.gate, self.valid, self.state])]
         if sid == 0x22:
             return [b"\x7f\x22\x31"]
+        if self.running_app and self.gate and pdu == bytes.fromhex("10 02"):
+            self.running_app = False
+            self.state = 1
+            return [bytes.fromhex("7F 10 78"), bytes.fromhex("50 02 00 32 01 F4")]
         if self.running_app or not self.gate:
             return [bytes([0x7f, sid, 0x22])]
         if pdu == b"\x10\x02" and self.state in (0, 1, 5, 6):
             self.state = 1
             return [b"\x50\x02\x00\x32\x01\xf4"]
+        if pdu == bytes.fromhex("11 01") and self.state == 5 and self.valid:
+            self.running_app = True
+            self.state = 0
+            return [bytes.fromhex("51 01")]
         if sid == 0x34 and self.state == 1 and len(pdu) == 11 and pdu[1:3] == b"\x00\x44":
             address, length = struct.unpack(">II", pdu[3:])
             if address != APP_START or not 16 <= length <= CAPACITY or length % 8:
@@ -47,7 +55,7 @@ class SimulatedEcu:
         if sid == 0x36 and self.state == 3 and 10 <= len(pdu) <= 258 and (len(pdu) - 2) % 8 == 0:
             if pdu[1] != self.sequence:
                 return [b"\x7f\x36\x73"]
-            if len(self.data) + len(pdu) - 2 > self.expected:
+            if len(pdu) - 2 != min(256, self.expected - len(self.data)):
                 return [b"\x7f\x36\x31"]
             self.data.extend(pdu[2:])
             self.sequence = (self.sequence + 1) & 0xff

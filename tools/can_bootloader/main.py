@@ -1,6 +1,7 @@
 """PySide6 upgrade and test pages; author: binbina. No CAN on launch."""
 
 from collections import deque
+from async_trace import AsyncTrace
 from datetime import datetime
 from pathlib import Path
 from threading import Event, Lock
@@ -77,10 +78,11 @@ class Operation(QThread):
     success = Signal()
 
     def __init__(self, profile: ProductProfile, real: bool, confirmed: bool, channel: int,
-                 ecu: SimulatedEcu, image: FirmwareImage | None, trace: TraceBuffer) -> None:
+                 ecu: SimulatedEcu, image: FirmwareImage | None, trace: TraceBuffer, log_path: Path | None = None) -> None:
         super().__init__()
         self.profile, self.real, self.confirmed, self.channel = profile, real, confirmed, channel
         self.ecu, self.image, self.trace = ecu, image, trace
+        self.log_path = log_path
         self.cancel = Event()
 
     def run(self) -> None:
@@ -93,12 +95,19 @@ class Operation(QThread):
                 context = real_bus(self.channel, self.profile.bitrate)
             else:
                 context = virtual_peer(self.ecu.request, tx_id=self.profile.tx_id, rx_id=self.profile.rx_id)
-            with context as bus, session(bus, self.cancel, tx_id=self.profile.tx_id, rx_id=self.profile.rx_id,
-                                         trace=self.trace.push) as client:
-                if self.image is not None:
-                    client.download(self.image, self.progress.emit)
-                else:
-                    result = client.query_identity()
+            with AsyncTrace(self.log_path) as log:
+                def record(line):
+                    log.push(line)
+                    self.trace.push(line)
+
+                with context as bus, session(bus, self.cancel, tx_id=self.profile.tx_id,
+                                             rx_id=self.profile.rx_id, trace=record) as client:
+                    if self.image is not None:
+                        client.download(self.image, self.progress.emit, from_app=self.ecu.running_app)
+                    else:
+                        result = client.query_identity()
+            if self.log_path is not None:
+                self.trace.push(f"已保存 {log.written} 条 CAN 记录到 {self.log_path}")
             if self.image is not None:
                 self.success.emit()
             else:
@@ -209,6 +218,8 @@ class BootWindow(QMainWindow):
         clear = QPushButton("清空显示")
         clear.clicked.connect(self.clear_log)
         row.addStretch(1)
+        self.save_trace = QCheckBox("异步保存 CAN 日志")
+        row.addWidget(self.save_trace)
         row.addWidget(clear)
         layout.addLayout(row)
         self.log = QPlainTextEdit()
@@ -290,6 +301,7 @@ class BootWindow(QMainWindow):
         self.ids.setText(f"TX 0x{p.tx_id:03X} / RX 0x{p.rx_id:03X} / {p.bitrate // 1000} kbps")
         for widget in (self.product, self.mode, self.driver_pick, self.app_pick, self.manifest_pick, self.manifest_clear):
             widget.setEnabled(idle)
+        self.save_trace.setEnabled(idle)
         self.channel.setEnabled(idle and self.real and p.real_query_allowed)
         self.confirmed.setEnabled(idle and self.real and p.real_query_allowed)
         self.query.setEnabled(idle and (not self.real or (self.confirmed.isChecked() and p.real_query_allowed)))
@@ -348,8 +360,15 @@ class BootWindow(QMainWindow):
             self.revoke()
             self.identity.setText("正在查询；上一结果已清除。")
         self.last_real_status = None
+        log_path = None
+        if self.save_trace.isChecked():
+            folder = QFileDialog.getExistingDirectory(self, "选择本次通信日志目录")
+            if not folder:
+                self.add_log("已取消操作，未发送 CAN")
+                return
+            log_path = Path(folder) / datetime.now().strftime("can-%Y%m%d-%H%M%S-%f.txt")
         self.worker = Operation(self.profile, self.real, self.confirmed.isChecked(), self.channel.value(),
-                                self.ecu, image, self.trace)
+                                self.ecu, image, self.trace, log_path)
         self.worker.status.connect(self.show_status)
         self.worker.progress.connect(self.show_progress)
         self.worker.error.connect(self.show_error)
