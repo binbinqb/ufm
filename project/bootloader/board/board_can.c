@@ -45,7 +45,7 @@ static int8_t send_frame(uint32_t id, const uint8_t *data, uint8_t size)
     return ISOTP_RET_OK;
 }
 
-bool board_can_confirm_tx(void)
+bool board_can_confirm_tx(bool terminal)
 {
     /* EVB CAN0 轮询模式，驱动固定分配前 16 个 RX 邮箱。
      * TX0 每次提交前清除本邮箱完成位，等待期间禁止提交下一帧。 */
@@ -56,6 +56,9 @@ bool board_can_confirm_tx(void)
             return false;
         }
         if (FlexCanDrv_GetMsgObjFlag(&cvm_mcu.flexCanDrv0, tx0) != 0U) {
+            if (terminal) {
+                return can0.ioctl(CAN_IOCTL_DROP_BEFORE_TX0) == 0;
+            }
             return true;
         }
     }

@@ -115,8 +115,9 @@ bool board_can_ready(void)
     return link_ready;
 }
 
-bool board_can_confirm_tx(void)
+bool board_can_confirm_tx(bool terminal)
 {
+    assert(terminal == (received[1] != 0x7FU || received[3] != 0x78U));
     ++confirmations;
     assert(replies != 0U && attempts == replies);
     return confirm_ok;

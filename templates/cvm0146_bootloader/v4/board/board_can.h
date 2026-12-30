@@ -22,5 +22,5 @@ void board_can_poll_rx(IsoTpType *link);
 bool board_can_discard_rx(void);
 
 /** @brief 等待本次 TX0 完成。超时或链路中断不允许复位。 */
-bool board_can_confirm_tx(void);
+bool board_can_confirm_tx(bool terminal);
 #endif

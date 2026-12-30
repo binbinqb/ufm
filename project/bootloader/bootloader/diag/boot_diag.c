@@ -331,7 +331,7 @@ static bool job_submitted(UdsType *server, void *context,
 {
     (void)context;
     (void)reply;
-    if (!board_can_confirm_tx()) {
+    if (!board_can_confirm_tx(!pending)) {
         return false;
     }
     if (pending) {

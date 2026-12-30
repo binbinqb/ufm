@@ -122,6 +122,42 @@ static int can_flush_rx(void)
 	return 0;
 }
 
+/**
+ * @brief TX0 完成后仅丢弃比应答更早的帧，保留紧跟应答的新请求。
+ * @details 手册 45.5.11.3，收发邮箱在 ID 起点采样同一位时钟。
+ *          仅供 500 kbit/s 轮询用户在清 RX 后 50 ms 内调用，短于半圈 65.536 ms。
+ */
+static int can_drop_before_tx0(void)
+{
+	FlexCanRegType *reg = dev.drv->flexCanReg;
+	if (!dev.rx_count || !dev.tx_count || dev.on_rx != NULL)
+		return -1;
+	if ((reg->CTRL1 & FLEXCAN_CTRL1_TSYN_MASK) != 0U)
+		return -1;
+	if ((reg->CTRL2 & (FLEXCAN_CTRL2_TIMERSRC_MASK | FLEXCAN_CTRL2_TSTAMPCAP_MASK)) != 0U)
+		return -1;
+	if (!FlexCanDrv_GetMsgObjFlag(dev.drv, dev.tx_base))
+		return -1;
+
+	const uint16_t sent = (uint16_t)can_mb_ptr(dev.tx_base)[0];
+	for (uint8_t mb = 0; mb < dev.rx_count; ++mb) {
+		if (!FlexCanDrv_GetMsgObjFlag(dev.drv, mb))
+			continue;
+
+		/* 读 CS 锁住满邮箱。先处理旧标志，再读 TIMER 解锁，避免清掉随后到达的帧。 */
+		const uint32_t cs = can_mb_ptr(mb)[0];
+		const uint16_t delta = (uint16_t)((uint16_t)cs - sent);
+		if (CVM_MB_CS_CODE(cs) != 0x2U || delta == 0U || delta == 0x8000U) {
+			(void)reg->TIMER;
+			return -1;
+		}
+		if (delta > 0x8000U)
+			FlexCanDrv_ClearMsgObjFlag(dev.drv, mb);
+		(void)reg->TIMER;
+	}
+	return 0;
+}
+
 static int can_flush_tx(int slot)
 {
 	int failed = 0;
@@ -733,6 +769,9 @@ static int handle_ioctl(int cmd, va_list args)
 			const can_msg_t *msg = va_arg(args, const can_msg_t *);
 			return can_send_slot(cmd - CAN_IOCTL_TX0, msg);
 		}
+
+	case CAN_IOCTL_DROP_BEFORE_TX0:
+		return can_drop_before_tx0();
 
 	case CAN_IOCTL_RX0: {
 			can_msg_t *msg = va_arg(args, can_msg_t *);
