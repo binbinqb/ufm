@@ -1,0 +1,6 @@
+LR_DRIVER 0x20008000 0x2000 {
+    ER_DRIVER 0x20008000 0x2000 {
+        driver.o (.fd_entry, +First)
+        .ANY (+RO)
+    }
+}
