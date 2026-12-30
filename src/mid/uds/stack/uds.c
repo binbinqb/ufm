@@ -239,6 +239,7 @@ static void cancel_job(UdsType *obj, Uds_JobCancelReason reason, int8_t result)
         notify = true;
     }
     job->active = false;
+    job->confirming = false;
     job->dispatching = false;
     job->response.length = 0U;
     job->requestLength = 0U;
@@ -295,6 +296,7 @@ bool Uds_JobBegin(UdsType *obj)
     }
 
     job->sid = obj->payload[0];
+    job->confirming = false;
     job->pendingAccepted = false;
     job->attempted = false;
     job->response.length = 0U;
@@ -309,25 +311,36 @@ static uint32_t job_now_ms(const UdsType *obj)
     return (uint32_t)obj->isotp.getTimeMs();
 }
 
-static bool job_expired(const UdsType *obj, uint32_t now_ms)
+/** @brief 无符号差值允许毫秒计数器回绕，到达截止值即超时。 */
+static uint32_t remaining_ms(uint32_t now, uint32_t start, uint32_t limit)
+{
+    const uint32_t elapsed = now - start;
+    if (elapsed >= limit) {
+        return 0U;
+    }
+    return limit - elapsed;
+}
+
+/** @brief 作业总限、当前 P2/P2* 和本帧发送窗口均不能被确认等待延长。 */
+static uint32_t job_budget(const UdsType *obj, uint32_t now)
 {
     const Uds_JobType *job = obj->job;
     uint32_t interval = obj->p2Server_ms;
-
     if (job->pendingAccepted) {
         interval = (uint32_t)obj->p2xServer_10ms * 10U;
     }
-    if (now_ms - job->started_ms >= job->config->totalTimeout_ms) {
-        return true;
+    uint32_t budget = remaining_ms(now, job->started_ms, job->config->totalTimeout_ms);
+    uint32_t left = remaining_ms(now, job->interval_ms, interval);
+    if (left < budget) {
+        budget = left;
     }
-    if (now_ms - job->interval_ms >= interval) {
-        return true;
+    if (job->response.length != 0U) {
+        left = remaining_ms(now, job->response_ms, obj->p2Server_ms);
+        if (left < budget) {
+            budget = left;
+        }
     }
-    if (job->response.length != 0U &&
-        now_ms - job->response_ms >= obj->p2Server_ms) {
-        return true;
-    }
-    return false;
+    return budget;
 }
 
 static bool job_reply_valid(const UdsType *obj)
@@ -357,18 +370,71 @@ static uint8_t job_admission(UdsType *obj, uint16_t length)
                                    obj->payload, length);
 }
 
+/** @brief 已提交的单帧只查完成状态。旧期限复核通过后才能复位或允许下一步擦写。 */
+static void confirm_response(UdsType *obj)
+{
+    Uds_JobType *job = obj->job;
+    const bool pending = job->response.bytes[0] == NEGATIVE_RSP &&
+                         job->response.bytes[2] == NRC_SERVICE_BUSY;
+    const uint32_t budget = job_budget(obj, job_now_ms(obj));
+    if (budget == 0U) {
+        cancel_job(obj, UDS_JOB_TIMEOUT, ISOTP_RET_TIMEOUT);
+        return;
+    }
+    if (job->config->confirm != NULL) {
+        const int8_t result = job->config->confirm(pending, budget);
+        if (job_budget(obj, job_now_ms(obj)) == 0U || result == ISOTP_RET_TIMEOUT) {
+            cancel_job(obj, UDS_JOB_TIMEOUT, ISOTP_RET_TIMEOUT);
+            return;
+        }
+        if (result == ISOTP_RET_INPROGRESS) {
+            return;
+        }
+        if (result != ISOTP_RET_OK) {
+            cancel_job(obj, UDS_JOB_TX_ERROR, ISOTP_RET_ERROR);
+            return;
+        }
+        if (job_admission(obj, job->requestLength) != 0U) {
+            cancel_job(obj, UDS_JOB_DENIED, ISOTP_RET_ERROR);
+            return;
+        }
+        if (job_budget(obj, job_now_ms(obj)) == 0U) {
+            cancel_job(obj, UDS_JOB_TIMEOUT, ISOTP_RET_TIMEOUT);
+            return;
+        }
+    }
+    if (pending) {
+        job->pendingAccepted = true;
+        job->interval_ms = job->accepted_ms;
+    }
+    if (job->config->submitted != NULL) {
+        if (!job->config->submitted(obj, job->config->context,
+                                   &job->response, pending)) {
+            cancel_job(obj, UDS_JOB_TX_ERROR, ISOTP_RET_ERROR);
+            return;
+        }
+    }
+    job->confirming = false;
+    job->response.length = 0U;
+    if (!pending) {
+        job->active = false;
+        job->requestLength = 0U;
+        Stimer_Start(&obj->s3ServerTimer, obj->s3Server_ms);
+        IsoTp_Abort(&obj->isotp);
+    }
+}
+
 static void run_job(UdsType *obj)
 {
     Uds_JobType *job = obj->job;
     uint32_t now_ms = job_now_ms(obj);
     Uds_JobStepResult step;
-    bool pending;
 
     /* The job only sends single frames. Drop other complete and partial
      * software RX without overwriting the original request or claiming
      * cancellation of frames already submitted to the CAN controller. */
     IsoTp_Abort(&obj->isotp);
-    if (job_expired(obj, now_ms)) {
+    if (job_budget(obj, now_ms) == 0U) {
         cancel_job(obj, UDS_JOB_TIMEOUT, ISOTP_RET_TIMEOUT);
         return;
     }
@@ -377,13 +443,17 @@ static void run_job(UdsType *obj)
         return;
     }
 
+    if (job->confirming) {
+        confirm_response(obj);
+        return;
+    }
     if (job->response.length == 0U) {
         step = job->config->step(obj, job->config->context, obj->payload,
                                   job->requestLength, &job->response);
         now_ms = job_now_ms(obj);
         job->response_ms = now_ms;
         job->attempted = false;
-        if (job_expired(obj, now_ms)) {
+        if (job_budget(obj, now_ms) == 0U) {
             cancel_job(obj, UDS_JOB_TIMEOUT, ISOTP_RET_TIMEOUT);
             return;
         }
@@ -412,7 +482,7 @@ static void run_job(UdsType *obj)
     obj->lastResponseResult = IsoTp_Send(&obj->isotp, job->response.bytes,
                                          job->response.length);
     now_ms = job_now_ms(obj);
-    if (job_expired(obj, now_ms)) {
+    if (job_budget(obj, now_ms) == 0U) {
         /* A late accepted response may already be in hardware. Do not renew
          * P2*, invoke the completion hook or replay the operation. */
         cancel_job(obj, UDS_JOB_TIMEOUT, ISOTP_RET_TIMEOUT);
@@ -432,28 +502,9 @@ static void run_job(UdsType *obj)
         cancel_job(obj, UDS_JOB_DENIED, ISOTP_RET_ERROR);
         return;
     }
-    pending = job->response.bytes[0] == NEGATIVE_RSP &&
-              job->response.bytes[2] == NRC_SERVICE_BUSY;
-    if (pending) {
-        job->pendingAccepted = true;
-        job->interval_ms = now_ms;
-    }
-    /* No further Poll/RX/TX occurs before this synchronous product hook.
-     * Acceptance alone is not physical TX confirmation. */
-    if (job->config->submitted != NULL) {
-        if (!job->config->submitted(obj, job->config->context,
-                                   &job->response, pending)) {
-            cancel_job(obj, UDS_JOB_TX_ERROR, ISOTP_RET_ERROR);
-            return;
-        }
-    }
-    job->response.length = 0U;
-    if (!pending) {
-        job->active = false;
-        job->requestLength = 0U;
-        Stimer_Start(&obj->s3ServerTimer, obj->s3Server_ms);
-        IsoTp_Abort(&obj->isotp);
-    }
+    job->accepted_ms = now_ms;
+    job->confirming = true;
+    confirm_response(obj);
 }
 
 static void retry_response(UdsType *obj)

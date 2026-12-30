@@ -16,6 +16,7 @@ static boot_protocol_t owner, reference;
 static uint8_t medium[BOOT_META_BASE + BOOT_SECTOR_SIZE - BOOT_APP_BASE];
 static uint8_t tx[8], rx[258], received[8];
 static int8_t tx_result;
+static uint32_t send_delay, confirm_delay;
 static unsigned attempts, replies, writes, erases, reads, fail_erase;
 static unsigned confirmations, resets, discards;
 static int64_t now;
@@ -99,6 +100,7 @@ static int8_t fake_send(uint32_t id, const uint8_t *frame, uint8_t size)
         return ISOTP_RET_OK;
     }
     assert((frame[0] >> 4) == 0U);
+    now += send_delay;
     ++attempts;
     if (tx_result == ISOTP_RET_OK) {
         ++replies;
@@ -115,12 +117,19 @@ bool board_can_ready(void)
     return link_ready;
 }
 
-bool board_can_confirm_tx(bool terminal)
+int8_t board_can_confirm_tx(bool pending, uint32_t remaining_ms)
 {
-    assert(terminal == (received[1] != 0x7FU || received[3] != 0x78U));
-    ++confirmations;
+    assert(remaining_ms <= 50U);
+    now += confirm_delay;
+    assert(!pending == (received[1] != 0x7FU || received[3] != 0x78U));
+    if (received[1] != 0x50U) {
+        ++confirmations;
+    }
     assert(replies != 0U && attempts == replies);
-    return confirm_ok;
+    if (!confirm_ok) {
+        return ISOTP_RET_ERROR;
+    }
+    return ISOTP_RET_OK;
 }
 
 bool board_can_discard_rx(void)
@@ -150,6 +159,8 @@ static void setup(bool maintenance)
     drop_on_erase = drop_on_send = false;
     attempts = replies = writes = erases = reads = fail_erase = 0U;
     confirmations = resets = discards = 0U;
+    send_delay = 0U;
+    confirm_delay = 0U;
     now = 0;
     boot_protocol_init(&owner, &flash, maintenance, false);
     assert(boot_diag_init(&server, &link, &owner, fake_reset));
@@ -399,8 +410,33 @@ static void failures(void)
     assert(owner.image_valid && !owner.maintenance);
 }
 
+static void reset_deadline(void)
+{
+    const uint32_t delays[] = {37U, 38U, 39U, 41U};
+    for (unsigned i = 0; i < 4U; ++i) {
+        setup(true);
+        erase_ready();
+        request(transfer, sizeof(transfer));
+        complete();
+        request(finish, sizeof(finish));
+        complete();
+        send_delay = 12U;
+        confirm_delay = delays[i];
+        const unsigned prior = replies;
+        request(reset, sizeof(reset));
+        step();
+        assert(replies == prior + 1U);
+        if (delays[i] < 38U) {
+            assert(resets == 1U);
+        } else {
+            assert(resets == 0U && !owner.maintenance);
+        }
+    }
+}
+
 int main(void)
 {
+    reset_deadline();
     differential();
     failures();
     puts("U6 production role: wire/medium differential, confirmed pending, failure and reset boundaries passed.");

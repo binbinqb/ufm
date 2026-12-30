@@ -65,11 +65,28 @@ void boot_diag_revoke(UdsType *server)
 static void session_reply(UdsType *server)
 {
     uint8_t reply[6];
-    boot_protocol_enter(owner);
+    const uint32_t start = (uint32_t)server->isotp.getTimeMs();
+    if (!board_can_discard_rx()) {
+        boot_diag_revoke(server);
+        return;
+    }
     const uint8_t length = UdsService10_ProgrammingReply(reply, BOOT_P2_MS, BOOT_P2STAR_10MS);
     if (Uds_PositiveResponse(server, reply, length) != ISOTP_RET_OK) {
         boot_diag_revoke(server);
+        return;
     }
+    const uint32_t elapsed = (uint32_t)server->isotp.getTimeMs() - start;
+    if (elapsed >= BOOT_P2_MS) {
+        boot_diag_revoke(server);
+        return;
+    }
+    /* 50 02 也必须由本次 TX0 确认，才开放后续下载。 */
+    const int8_t result = board_can_confirm_tx(false, BOOT_P2_MS - elapsed);
+    if (result != ISOTP_RET_OK || (uint32_t)server->isotp.getTimeMs() - start >= BOOT_P2_MS) {
+        boot_diag_revoke(server);
+        return;
+    }
+    boot_protocol_enter(owner);
 }
 
 void boot_diag_app_handoff(UdsType *server)
@@ -331,9 +348,6 @@ static bool job_submitted(UdsType *server, void *context,
 {
     (void)context;
     (void)reply;
-    if (!board_can_confirm_tx(!pending)) {
-        return false;
-    }
     if (pending) {
         pending_confirmed = true;
         last_pending_ms = (uint32_t)server->isotp.getTimeMs();
@@ -363,6 +377,7 @@ static const Uds_JobConfig job_config = {
     .admit = admit,
     .step = job_step,
     .cancel = job_cancel,
+    .confirm = board_can_confirm_tx,
     .submitted = job_submitted
 };
 

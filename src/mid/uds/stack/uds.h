@@ -188,8 +188,8 @@ typedef struct {
  *          must be side-effect free; it is rechecked during an active job.
  *          The step must return promptly and retain transaction progress in
  *          product state. It must not submit its own transport responses.
- *          The optional submission hook runs synchronously after an accepted
- *          SF, before another Uds_Run or RX/Poll. False means uncertainty,
+ *          可选 confirm 仅检查已提交帧。等待期间前台不得复用 TX 或重发。
+ *          submitted 在确认、时限和资格复核后执行一次。False means uncertainty,
  *          not permission to replay. Cancellation cannot roll back media or
  *          recall a frame already accepted by the controller.
  *          Job deadlines use the existing ISO-TP monotonic getTimeMs callback.
@@ -210,6 +210,8 @@ typedef struct {
     /** @brief Return false if a submitted response cannot be confirmed by the product. */
     bool (*submitted)(UdsType *obj, void *context,
                       const Uds_JobResponse *response, bool pending);
+    /** @brief OK 已完成，INPROGRESS 下轮继续检查，其余结果取消作业。 */
+    int8_t (*confirm)(bool pending, uint32_t remaining_ms);
 } Uds_JobConfig;
 
 /** @brief Caller-owned job storage; fields below are owned by the UDS core. */
@@ -224,6 +226,8 @@ typedef struct {
     uint8_t sid;
     bool dispatching;
     bool active;
+    uint32_t accepted_ms; /**< 本帧提交时刻，确认成功后才作为下一段计时起点。 */
+    bool confirming;
     bool pendingAccepted;
     bool attempted;
 } Uds_JobType;

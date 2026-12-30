@@ -284,8 +284,39 @@ static void test_no_multiframe_preemption(void)
     assert((last[0] & 0xF0U)==0x20U && cancels==0U);
 }
 
+static int8_t confirm_last_ms(bool pending, uint32_t remaining)
+{
+    assert(!pending && remaining == 1U);
+    transport_ms += 1U;
+    return ISOTP_RET_OK;
+}
+
+static void test_p2_star_confirmation(void)
+{
+    for (uint32_t elapsed = 4999U; elapsed <= 5001U; ++elapsed) {
+        setup();
+        policy.totalTimeout_ms = 120000U;
+        server.p2xServer_10ms = 500U;
+        start_job();
+        reply_kind = 2U;
+        advance(elapsed);
+        if (elapsed == 4999U) {
+            assert(final_count == 1U);
+        } else {
+            assert(final_count == 0U && cancelled == UDS_JOB_TIMEOUT);
+        }
+    }
+    setup();
+    start_job();
+    policy.confirm = confirm_last_ms;
+    reply_kind = 2U;
+    advance(99U);
+    assert(final_count == 0U && cancelled == UDS_JOB_TIMEOUT);
+}
+
 int main(void)
 {
+    test_p2_star_confirmation();
     test_step_and_adapter_deadline();
     test_no_multiframe_preemption();
     test_retries();

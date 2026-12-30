@@ -45,24 +45,30 @@ static int8_t send_frame(uint32_t id, const uint8_t *data, uint8_t size)
     return ISOTP_RET_OK;
 }
 
-bool board_can_confirm_tx(bool terminal)
+int8_t board_can_confirm_tx(bool pending, uint32_t remaining_ms)
 {
     /* EVB CAN0 轮询模式，驱动固定分配前 16 个 RX 邮箱。
      * TX0 每次提交前清除本邮箱完成位，等待期间禁止提交下一帧。 */
     const uint8_t tx0 = 16U;
     const uint32_t start = time_now_ms();
-    while (time_now_ms() - start < 50U) {
-        if (!board_can_ready()) {
-            return false;
-        }
-        if (FlexCanDrv_GetMsgObjFlag(&cvm_mcu.flexCanDrv0, tx0) != 0U) {
-            if (terminal) {
-                return can0.ioctl(CAN_IOCTL_DROP_BEFORE_TX0) == 0;
-            }
-            return true;
-        }
+    if (remaining_ms > 50U) {
+        remaining_ms = 50U;
     }
-    return false;
+    while (time_now_ms() - start < remaining_ms) {
+        if (!board_can_ready()) {
+            return ISOTP_RET_ERROR;
+        }
+        if (FlexCanDrv_GetMsgObjFlag(&cvm_mcu.flexCanDrv0, tx0) == 0U) {
+            continue;
+        }
+        if (!pending) {
+            if (can0.ioctl(CAN_IOCTL_DROP_BEFORE_TX0) != 0) {
+                return ISOTP_RET_ERROR;
+            }
+        }
+        return ISOTP_RET_OK;
+    }
+    return ISOTP_RET_TIMEOUT;
 }
 
 bool board_can_open(IsoTp_Params *params)

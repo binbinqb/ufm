@@ -21,6 +21,6 @@ void board_can_poll_rx(IsoTpType *link);
 /** @brief Discard pending hardware RX without feeding ISO-TP during a job. */
 bool board_can_discard_rx(void);
 
-/** @brief 等待本次 TX0 完成。超时或链路中断不允许复位。 */
-bool board_can_confirm_tx(void);
+/** @brief 检查本次 TX0，返回 ISO-TP 结果。APP 单次查询，Boot 最多等待剩余时限。 */
+int8_t board_can_confirm_tx(bool pending, uint32_t remaining_ms);
 #endif

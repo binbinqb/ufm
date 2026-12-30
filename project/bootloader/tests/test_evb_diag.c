@@ -27,13 +27,22 @@ static unsigned confirmations;
 static unsigned resets;
 static unsigned discards;
 
-bool board_can_confirm_tx(void)
+static bool still_sending;
+
+int8_t board_can_confirm_tx(bool pending, uint32_t remaining_ms)
 {
+    assert(pending && remaining_ms <= 50U);
+    if (still_sending) {
+        return ISOTP_RET_INPROGRESS;
+    }
     ++confirmations;
     /* Confirmation belongs to the exact accepted 78, not an earlier mailbox. */
     assert(frame[0] == 3U && frame[1] == 0x7FU);
     assert(frame[2] == 0x10U && frame[3] == 0x78U);
-    return confirmed;
+    if (!confirmed) {
+        return ISOTP_RET_ERROR;
+    }
+    return ISOTP_RET_OK;
 }
 
 bool board_can_discard_rx(void)
@@ -290,6 +299,25 @@ int main(void)
     advance(1U);
     Uds_Run(&server);
     assert(attempts == 1U && confirmations == 0U && resets == 0U && discards == 1U);
+
+    reset(false);
+    app_diag_enable_programming(&server);
+    still_sending = true;
+    request(session, sizeof(session));
+    assert(resets == 0U && Uds_JobActive(&server));
+    advance(49U);
+    still_sending = false;
+    Uds_Run(&server);
+    assert(sends == 1U && resets == 1U);
+
+    reset(false);
+    app_diag_enable_programming(&server);
+    still_sending = true;
+    request(session, sizeof(session));
+    advance(50U);
+    still_sending = false;
+    Uds_Run(&server);
+    assert(sends == 1U && resets == 0U && !Uds_JobActive(&server));
 
     reset(false);
     app_diag_enable_programming(&server);

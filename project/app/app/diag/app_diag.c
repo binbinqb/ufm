@@ -135,9 +135,6 @@ static bool programming_submitted(UdsType *server, void *context,
     if (!pending || response->bytes[1] != 0x10U || reset_to_boot == NULL) {
         return false;
     }
-    if (!board_can_confirm_tx()) {
-        return false;
-    }
     reset_to_boot();
     /* A successful system reset does not return. Never submit a second 78
      * or claim completion if the product callback unexpectedly returns. */
@@ -177,6 +174,7 @@ static const Uds_JobConfig programming_config = {
     .admit = programming_admit,
     .step = programming_reply,
     .cancel = programming_cancel,
+    .confirm = board_can_confirm_tx,
     .submitted = programming_submitted
 };
 
