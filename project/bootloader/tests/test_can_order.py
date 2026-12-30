@@ -19,6 +19,7 @@ class CanOrder(unittest.TestCase):
 #define FLEXCAN_CTRL1_TSYN_MASK 1U
 #define FLEXCAN_CTRL2_TIMERSRC_MASK 2U
 #define FLEXCAN_CTRL2_TSTAMPCAP_MASK 4U
+#define CVM_MB_CS_CODE_RX_FULL 2U
 #define CVM_MB_CS_CODE(cs) (((cs) >> 24) & 15U)
 typedef struct { uint32_t CTRL1, CTRL2, TIMER; } FlexCanRegType;
 static FlexCanRegType regs;

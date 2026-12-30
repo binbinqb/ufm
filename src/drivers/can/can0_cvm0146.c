@@ -49,6 +49,7 @@ can_set_rx_irq()  ← handle_ioctl(ISR_RX0)    只在 on_rx 非空时 EnableIRQ
 
 #define CVM_MB_CS_CODE(cs) (((cs) >> MESSAGE_BUFFER_CS_CODE_SHIFT) & 0xF)
 #define CVM_MB_CS_CODE_INACTIVE 0x0
+#define CVM_MB_CS_CODE_RX_FULL 0x2
 #define CVM_MB_CS_CODE_RX_OVERRUN 0x6
 #define CVM_MB_CS_CODE_TX_INACTIVE 0x8
 #define CVM_MB_CS_CODE_TX_REQUEST 0xC
@@ -147,7 +148,7 @@ static int can_drop_before_tx0(void)
 		/* 读 CS 锁住满邮箱。先处理旧标志，再读 TIMER 解锁，避免清掉随后到达的帧。 */
 		const uint32_t cs = can_mb_ptr(mb)[0];
 		const uint16_t delta = (uint16_t)((uint16_t)cs - sent);
-		if (CVM_MB_CS_CODE(cs) != 0x2U || delta == 0U || delta == 0x8000U) {
+		if (CVM_MB_CS_CODE(cs) != CVM_MB_CS_CODE_RX_FULL || delta == 0U || delta == 0x8000U) {
 			(void)reg->TIMER;
 			return -1;
 		}
@@ -443,7 +444,7 @@ static int can_recv(can_msg_t *msg, bool strict)
 		frame.msgBufId = (uint8_t)i;
 		FlexCanDrv_GetRxMsg(drv, &frame);
 
-		/* 用取帧前的 CODE 记录覆盖。仍交付最新帧，不重读邮箱或 ESR1。 */
+		/* 用取帧前的 CODE 记录覆盖，不重读邮箱或 ESR1。 */
 		if (code == CVM_MB_CS_CODE_RX_OVERRUN) {
 			uint32_t irq_mask = __get_PRIMASK();
 			__disable_irq();

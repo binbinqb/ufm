@@ -85,7 +85,10 @@ bool board_can_open(IsoTp_Params *params)
         .sendCanMsg = send_frame, .getTimeMs = link_time
     };
 
-    if (!board_can0_init() || can0.filt(&filter, 1) != 0) {
+    if (!board_can0_init()) {
+        return false;
+    }
+    if (can0.filt(&filter, 1) != 0) {
         return false;
     }
     previous_tick = time_now_ms();

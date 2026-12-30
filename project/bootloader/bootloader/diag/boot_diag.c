@@ -212,7 +212,7 @@ static const Uds_ServiceType services[] = {
     { .sid = 0x37U, .minLen = 1U, .service = service_exit }
 };
 
-/** @brief Preserve role admission order; no hardware activity or state writes. */
+/** @brief 检查服务准入。活动作业还会读取 CAN 状态，断档时清旧 RX，不推进镜像事务。 */
 static uint8_t admit(UdsType *server, void *context, const uint8_t *pdu, uint16_t length)
 {
     (void)context;
@@ -258,8 +258,7 @@ static void job_nrc(Uds_JobResponse *reply, uint8_t sid, uint8_t nrc)
 
 static Uds_JobStepResult finish_reply(void)
 {
-    /* Clear frames received during work before sending the terminal reply.
-     * A tester's next request after the terminal response must stay visible. */
+    /* 先丢弃工作期间积压的帧。提交后到达的帧由 TX0 时间戳再区分。 */
     if (!board_can_discard_rx()) {
         return UDS_JOB_FAILED;
     }
@@ -343,6 +342,7 @@ static Uds_JobStepResult job_step(UdsType *server, void *context, const uint8_t 
     }
 }
 
+/** @brief 核心已确认发送并复核原期限。78 允许后续介质操作，51 允许复位。 */
 static bool job_submitted(UdsType *server, void *context,
                           const Uds_JobResponse *reply, bool pending)
 {

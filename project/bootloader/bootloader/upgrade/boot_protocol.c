@@ -160,7 +160,12 @@ static boot_work_t verify_step(boot_protocol_t *b)
         }
         return BOOT_WORK_PENDING;
     }
-    if ((b->crc ^ UINT32_MAX) != b->expected_crc || !boot_image_vectors_ok(b->flash, b->length)) {
+    /* CRC 不符时不再读取向量。两项均通过后才能提交有效标识。 */
+    if ((b->crc ^ UINT32_MAX) != b->expected_crc) {
+        boot_protocol_fail(b);
+        return BOOT_WORK_FAILED;
+    }
+    if (!boot_image_vectors_ok(b->flash, b->length)) {
         boot_protocol_fail(b);
         return BOOT_WORK_FAILED;
     }

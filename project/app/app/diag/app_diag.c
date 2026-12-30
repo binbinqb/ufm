@@ -126,7 +126,7 @@ static Uds_JobStepResult programming_reply(UdsType *server, void *context,
     return UDS_JOB_REPLY;
 }
 
-/** @brief Confirm this exact SF before permitting the product's reset sequence. */
+/** @brief 只有本次 78 已确认且仍在原期限内，才允许写交接标志并复位。 */
 static bool programming_submitted(UdsType *server, void *context,
                                  const Uds_JobResponse *response, bool pending)
 {

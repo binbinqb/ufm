@@ -31,17 +31,22 @@ int main(void)
     static UdsType server;
     IsoTp_Params params;
     if (!board_bsp_init(&params)) {
-        for (;;) { __WFI(); }
+        for (;;) {
+            __WFI();
+        }
     }
     const uint8_t *installed_boot = boot_version_read_installed();
     if (!app_diag_init(&server, &params, ufm_version_record, installed_boot,
                        reset_for_programming)) {
-        for (;;) { __WFI(); }
+        for (;;) {
+            __WFI();
+        }
     }
     if (installed_boot != NULL && boot_handoff_matches(BOOT_HANDOFF_AVAILABLE)) {
         app_diag_enable_programming(&server);
     }
     boot_handoff_store(0U);
+    /* 前台独占 CAN0。等待 78 确认期间继续运行主循环，不能交付第二条诊断请求。 */
     uint32_t last = time_now_ms();
     for (;;) {
         uint32_t now = time_now_ms();

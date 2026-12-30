@@ -184,8 +184,8 @@ typedef struct {
 /**
  * @brief Product hooks for one optional physical-request job.
  * @details All hooks have one foreground owner. They must not reenter the
- *          server. Admission returns zero or a negative-response code and
- *          must be side-effect free; it is rechecked during an active job.
+ *          server. 准入检查可重复调用，返回 0 或 NRC。允许观察链路和清理失效帧，
+ *          不得推进业务事务。原请求由核心保留，直到终应答完成或取消。
  *          The step must return promptly and retain transaction progress in
  *          product state. It must not submit its own transport responses.
  *          可选 confirm 仅检查已提交帧。等待期间前台不得复用 TX 或重发。
@@ -207,7 +207,7 @@ typedef struct {
                               Uds_JobResponse *response);
     void (*cancel)(UdsType *obj, void *context, uint8_t sid,
                    Uds_JobCancelReason reason);
-    /** @brief Return false if a submitted response cannot be confirmed by the product. */
+    /** @brief 确认后执行一次角色动作。失败返回 false，已发送的应答不能重放。 */
     bool (*submitted)(UdsType *obj, void *context,
                       const Uds_JobResponse *response, bool pending);
     /** @brief OK 已完成，INPROGRESS 下轮继续检查，其余结果取消作业。 */

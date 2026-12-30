@@ -40,12 +40,21 @@ int main(void)
     }
     IsoTp_Params params;
     time_init();
-    if (!wdg_init() || !board_can_open(&params)) {
-        for (;;) { __WFI(); }
+    if (!wdg_init()) {
+        for (;;) {
+            __WFI();
+        }
+    }
+    if (!board_can_open(&params)) {
+        for (;;) {
+            __WFI();
+        }
     }
     boot_protocol_init(&protocol, &boot_target_flash, media_ready && boot_target_write_enabled(), valid);
     if (!boot_diag_init(&server, &params, &protocol, reset_to_app)) {
-        for (;;) { __WFI(); }
+        for (;;) {
+            __WFI();
+        }
     }
     if (app_request) {
         boot_diag_app_handoff(&server);

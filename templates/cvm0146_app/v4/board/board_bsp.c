@@ -33,11 +33,17 @@ bool board_bsp_init(IsoTp_Params *params)
     if (CacheReg_GetCtrlEn(CACHE) == 0U || CacheReg_GetCtrlPfbEn(CACHE) == 0U) {
         return false;
     }
-    if (SimReg_GetFlashPFlsPfbEn(SIM) == 0U || !board_media_ready()) {
+    if (SimReg_GetFlashPFlsPfbEn(SIM) == 0U) {
+        return false;
+    }
+    if (!board_media_ready()) {
         return false;
     }
     time_init();
-    if (!wdg_init() || !board_can_open(params)) {
+    if (!wdg_init()) {
+        return false;
+    }
+    if (!board_can_open(params)) {
         return false;
     }
     return true;
