@@ -1,0 +1,34 @@
+{
+  "schema": "ufm-pair-regression-v1",
+  "result": "PASS",
+  "rounds": 50,
+  "rounds_sha256": "1e59e53f3aa085a3668a43faf749b04dadaef831110b650bb46ef5a2fed8e163",
+  "bootloader": "b53d94541ad981f958779da967681d1f174a2c9619581c6de1e83ae1dbd3e289",
+  "bootloader_inputs": {
+    "src/mid/boot/boot_handoff.h": "98bc7c030b86fd39c2747c4e6f639d952d781bdbcd132695596ba6f51d202fa1",
+    "src/mid/boot/boot_layout.h": "42fe82ef0d8364e1a65e32f1e0ca104fb3bc2dff91e12456b60da493e1520f7c",
+    "src/mid/boot/boot_version_layout.h": "aec4bfb22b7d8c57327fe1f16347ca6c7f4ac8a9c2795cda5d393c536a1940b8",
+    "src/mid/isotp/isotp.c": "d889063923cf614e7b670e786ee360ae6029321c41e4a75a7d431410824700ee",
+    "src/mid/isotp/isotp.h": "e2082a1334d447e2425920c2f248b6902d8ddb70e1bf873f83a72e892fd12e39",
+    "src/mid/uds/stack/uds.c": "bd128e2a9392d7d97df22a98da92790b82780efa93dee5687c6850d46d9dc19b",
+    "src/mid/uds/stack/uds.h": "e09a7b11be86a3c898e2e4057c7b9256bec8e2343617168278be3b931bb115f9",
+    "src/mid/uds/user/uds_service10.c": "cf89feb3930a8f1dd22b330345f78c64680be3b198c892a37f4ac4ff6f60e5f9",
+    "src/mid/uds/user/uds_service10.h": "be0969b261c7e289ac61594bd0d34f2a3df6cb59bdd5c741b578539ba2179b40",
+    "src/mid/uds/user/uds_service22.c": "60e68f31cccd217ec517bc1a8b486770694d110926ddc93615cbfc05b73cb83b",
+    "src/mid/uds/user/uds_service22.h": "49c57224338a4ccdaff18019b8636ab0694b7f3084a7d25c6cf0a8c16ed0d41e"
+  },
+  "app": "2040c7812568bc99e0b9b8758ba1dd9fc8108dafacc5d3d6bf8b5e3a7255d5b2",
+  "app_inputs": {
+    "src/mid/boot/boot_handoff.h": "98bc7c030b86fd39c2747c4e6f639d952d781bdbcd132695596ba6f51d202fa1",
+    "src/mid/boot/boot_layout.h": "42fe82ef0d8364e1a65e32f1e0ca104fb3bc2dff91e12456b60da493e1520f7c",
+    "src/mid/boot/boot_version_layout.h": "aec4bfb22b7d8c57327fe1f16347ca6c7f4ac8a9c2795cda5d393c536a1940b8",
+    "src/mid/isotp/isotp.c": "d889063923cf614e7b670e786ee360ae6029321c41e4a75a7d431410824700ee",
+    "src/mid/isotp/isotp.h": "e2082a1334d447e2425920c2f248b6902d8ddb70e1bf873f83a72e892fd12e39",
+    "src/mid/uds/stack/uds.c": "bd128e2a9392d7d97df22a98da92790b82780efa93dee5687c6850d46d9dc19b",
+    "src/mid/uds/stack/uds.h": "e09a7b11be86a3c898e2e4057c7b9256bec8e2343617168278be3b931bb115f9",
+    "src/mid/uds/user/uds_service10.c": "cf89feb3930a8f1dd22b330345f78c64680be3b198c892a37f4ac4ff6f60e5f9",
+    "src/mid/uds/user/uds_service10.h": "be0969b261c7e289ac61594bd0d34f2a3df6cb59bdd5c741b578539ba2179b40",
+    "src/mid/uds/user/uds_service22.c": "60e68f31cccd217ec517bc1a8b486770694d110926ddc93615cbfc05b73cb83b",
+    "src/mid/uds/user/uds_service22.h": "49c57224338a4ccdaff18019b8636ab0694b7f3084a7d25c6cf0a8c16ed0d41e"
+  }
+}
