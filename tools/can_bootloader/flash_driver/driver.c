@@ -6,13 +6,10 @@
  * @par File type
  * Implementation.
  * @par Status
- * Experimental.
+ * ABI 2, target integration pending.
  *
- * @author  OpenAI Codex
+ * @author  binbina <qingbinjia@qq.com>
  * @date    2026-12-30
- * @version 1
- * @par Revision history
- * 1 | 2026-12-30 | OpenAI Codex | Initial APP sector and section operations.
  *
  * @note    The caller provides an exclusive RAM execution environment.
  * @warning A failed operation may already have changed Flash. Never retry blindly.
@@ -29,7 +26,8 @@
 #include "drivers/flash/flash_drv.h"
 #include <stddef.h>
 
-#define FD_BUFFER 0x2000A000U
+#define FD_BUFFER             0x2000A000U /**< @brief Fixed caller-owned staging address. */
+#define FD_COMMIT_RECORD_SIZE 16U         /**< @brief Valid bytes in the first commit section. */
 #define FD_REQUIRED (FTFC_FSTAT_RAMRDY_MASK | FTFC_FSTAT_FL_DONE_MASK | FTFC_FSTAT_CCIF_MASK)
 #define FD_ERRORS (FTFC_FSTAT_ACCERR_MASK | FTFC_FSTAT_PVIOL_MASK | FTFC_FSTAT_RDCOLERR_MASK | \
                    FTFC_FSTAT_RSPERR_MASK | FTFC_FSTAT_ERSA_REQ_MASK | FTFC_FSTAT_EEERDY_MASK | \
@@ -99,12 +97,33 @@ static bool environment_ready(void)
     return media_ready();
 }
 
+static bool target_valid(uint32_t operation, uint32_t address, uint32_t size,
+                         const uint8_t *data)
+{
+    if (address == BOOT_META_BASE) {
+        if (operation == FD_ERASE) {
+            return true;
+        }
+        /* The Boot transaction owns the record; no data may occupy its padding. */
+        for (uint32_t i = FD_COMMIT_RECORD_SIZE; i < BOOT_PROGRAM_SIZE; ++i) {
+            if (data[i] != UINT8_MAX) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (address < BOOT_APP_BASE || address > BOOT_APP_LIMIT - size) {
+        return false;
+    }
+    return address % size == 0U;
+}
+
 __attribute__((section(".fd_entry")))
 uint32_t fd_run(uint32_t operation, uint32_t address, uint8_t *data)
 {
     uint32_t size = BOOT_PROGRAM_SIZE;
     if (operation == FD_QUERY) {
-        return FD_ABI_V1;
+        return FD_ABI_V2;
     }
     if (operation == FD_ERASE) {
         size = BOOT_SECTOR_SIZE;
@@ -119,7 +138,7 @@ uint32_t fd_run(uint32_t operation, uint32_t address, uint8_t *data)
             return FD_INVALID;
         }
     }
-    if (address < BOOT_APP_BASE || address > BOOT_APP_LIMIT - size || address % size != 0U) {
+    if (!target_valid(operation, address, size, data)) {
         return FD_INVALID;
     }
     if (!environment_ready()) {

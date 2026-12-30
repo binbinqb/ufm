@@ -1,16 +1,31 @@
-# CVM0146 独立 RAM Flash Driver · 实验版 ABI 1
+# CVM0146 RAM Flash Driver ABI 2
 
-[driver.h](driver.h) 是接口定义。使用 AC6 单独链接 [driver.c](driver.c) 和仓库原厂 flash_drv.c，不修改 SDK 或产品工程，不依赖已编译 Boot 对象。仅适用于独占运行环境，尚无设备端装载方。
+独立 Driver 的边界见 [driver.h](driver.h)。用 AC6 编译 Driver 和仓库原厂 `flash_drv.c`，不修改 SDK/reg，不链接 Boot 镜像，也不访问实板。
 
-从 tools/can_bootloader 运行，输出到独立目录。仿真依赖 Unicorn 2.1.4，只在单独的开发环境安装。
+## 构建和绑定
+
+在 `tools/can_bootloader` 下执行：
 
 ~~~powershell
-python flash_driver/build.py --out T:/ulp/u8-evb/driver
-python flash_driver/emulate.py T:/ulp/u8-evb/driver
+python flash_driver/build.py --out T:/ulp/ufm-fd1-driver-20261230
+python flash_driver/emulate.py T:/ulp/ufm-fd1-driver-20261230
 ~~~
 
-生成 driver.axf、driver.map、driver.dis、driver.bin、driver.srec、driver.json。AC6 目录由 --ac6 指定。链接起点 0x20008000，最多 8192 B，Thumb 入口 0x20008001。调用约定为 AAPCS 32 位整数参数，R0 操作、R1 绝对地址、R2 缓冲指针，R0 返回结果。查询 ABI 为 0x46440100。无 C 启动过程。写入或比较使用调用者独占的 0x2000A000 起始 256 B。擦除按 2048 B，编程按 256 B。目标限于 [0x10000, 0xEF800)，不写 Boot、元数据、DFlash 或保留区。
+`--ac6` 可指定编译器目录。仿真需要 Unicorn 2.1.4，仅用于开发。固定编译器及源码下，`driver.bin`、`driver.srec`、`driver.json`、`flash_driver_trusted.h` 可重复生成。AXF、MAP、反汇编用于审查，不作为升级文件。构建检查 AXF 只有一个固定地址 RX 加载段，没有额外加载或清零区域，BIN 与加载段逐字节一致。
 
-调用方须为代码、数据和栈实际保留空间，完成 RAM ECC 初始化，关闭 Cache 和预取，维持 ECC 检查及普通 FlexRAM 模式；屏蔽可屏蔽中断，VTOR 位于 0x1FFF0400，保证 NMI/HardFault 处理函数及其依赖均在 RAM、命令期间不取指 Flash。驱动检查基本条件和错误位，不能证明处理程序依赖、装载授权或 RAM 使用权。SDK 在 CCIF 未返回时持续等待，尚无实板超时恢复证明。编程后逐短语使用控制器比较，整包 CRC 和元数据由未来装载方负责。
+Boot 在构建时纳入同批 `flash_driver_trusted.h`，固定 ABI、地址、字节数和 SHA-256。上位机资源使用同批 SREC 和 JSON，不接受用户选择任意 Driver。JSON 中 `sha256` 与 `crc32` 均按原始连续 BIN 字节计算；CRC32 使用 ISO-HDLC，JSON 值为无符号整数。CRC 用于传输校验，不能替代 Boot 内的 SHA-256 固定比对。`execution_authorized` 保持 false：构建工具不决定设备运行授权。
 
-以上地址仅用于独立链接和仿真，没有在当前产品中划定。不可将该 SREC 当作 APP，也不可将其写入运行中的 ECU。实现实际外部 Driver 需另行设计 Boot 的 RAM 保留、传输、完整性校验、授权、异常处理和调用流程，并重新验证。当前冻结版 34 只接受 APP 起始地址。
+## 接口和地址权限
+
+入口 0x20008001（Thumb，AAPCS 软件浮点），装载区 `[0x20008000, 0x2000A000)`。R0 为操作、R1 为字节地址、R2 为固定 256 B staging 指针 0x2000A000（擦除传 NULL），R0 返回操作状态。仅在 Boot 完成信任校验后调用 QUERY。
+
+| 操作 | 编号 | 允许目标 | 完成判据 |
+|---|---:|---|---|
+| QUERY | 0 | 不访问 Flash | 返回 0x46440200 |
+| ERASE | 1 | APP 内对齐的 2048 B 扇区，或 0xEF800 commit 扇区 | 擦除完成并控制器判空 |
+| PROGRAM | 2 | APP 内对齐的 256 B 段，或 0xEF800 首段 | 判空、写入并逐 8 B 校验 |
+| VERIFY | 3 | 同 PROGRAM | 逐 8 B 控制器比对 |
+
+APP 有效区为 `[0x10000, 0xEF800)`。commit 只允许首 16 B 有数据，PROGRAM 和 VERIFY 均要求 staging 的第 16～255 字节全为 FF。禁止访问 Boot、其他 commit 段、PFlash 尾部及 DFlash。Boot 仍拥有镜像有效标识和操作顺序。
+
+调用者独占代码与 staging RAM，完成 ECC 初始化，关闭 Cache/预取并保留 ECC 检查。调用期间全局中断屏蔽、VTOR 位于 0x1FFF0400、NMI/HardFault 处理闭包位于 SRAM；栈也必须位于不重叠的 SRAM。Driver 不初始化系统、不更改授权或向量，且 FTFC 未完成时不返回。操作失败可能已改变介质；禁止盲目重试。独立仿真不证明 Boot 实际装载、芯片真实擦写时序或断电行为。

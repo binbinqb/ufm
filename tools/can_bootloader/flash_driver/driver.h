@@ -1,18 +1,18 @@
 /**
  * @file    driver.h
- * @brief   Execute one bounded APP Flash command from SRAM.
+ * @brief   Execute one restricted APP or commit Flash operation from SRAM.
  * @details The caller owns the data buffer, interrupt mask, vectors and admission.
  *
  * @par File type
  * Public interface.
  * @par Status
- * Experimental.
+ * ABI 2, target integration pending.
  *
- * @author  OpenAI Codex
+ * @author  binbina <qingbinjia@qq.com>
  * @date    2026-12-30
- * @version 1
+ * @version 2
  * @par Revision history
- * 1 | 2026-12-30 | OpenAI Codex | Initial APP sector and section operations.
+ * 2 | 2026-12-30 | binbina | Restrict commit erase and program/verify to its defined region.
  *
  * @note    The caller provides an exclusive RAM execution environment.
  * @warning A failed operation may already have changed Flash. Never retry blindly.
@@ -37,15 +37,20 @@ enum {
     FD_BLANK_FAILED = 4,
     FD_PROGRAM_FAILED = 5,
     FD_VERIFY_FAILED = 6,
-    FD_ABI_V1 = 0x46440100U
+    FD_ABI_V2 = 0x46440200U
 };
 
 /**
- * @brief 同步执行一个命令，前台独占，调用期间不可重入。
- * @param operation QUERY 只返回 ABI；ERASE 处理一扇区；PROGRAM 和 VERIFY 处理一节。
- * @param address PFlash 绝对字节地址。擦除按 2048 B 对齐，写入和校验按 256 B 对齐。
- * @param data 调用者保留的 256 B RAM 缓冲，返回前保持不变。擦除传空指针。
- * @return QUERY 返回 FD_ABI_V1，其他命令返回 FD_OK 或错误码。失败不代表介质未改变。
+ * @brief Execute one operation in the exclusive foreground. Not reentrant.
+ * @param[in] operation QUERY reports ABI; ERASE handles one sector; PROGRAM
+ *                      and VERIFY handle one section.
+ * @param[in] address Absolute PFlash address. Align to 2048 B for ERASE or
+ *                    256 B for PROGRAM/VERIFY. Only APP and the commit base
+ *                    are writable; commit bytes 16 through 255 must be FF.
+ * @param[in] data Fixed 256 B staging buffer at 0x2000A000; NULL for ERASE.
+ *                 Keep its contents stable until return.
+ * @return FD_ABI_V2 for QUERY, or FD_OK after physical completion and checking.
+ *         An error does not imply unchanged Flash.
  */
 uint32_t fd_run(uint32_t operation, uint32_t address, uint8_t *data);
 #endif
