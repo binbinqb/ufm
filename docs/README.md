@@ -5,7 +5,7 @@
 - 维护 CAN 通信栈时，先查 [CAN 分阶段设计与实施索引](03-框架设计/通信层/CAN分阶段设计/README.md)，按阶段查看四路独立驱动、配置工具、收发邮箱和 Bus-Off 恢复的设计与验证边界。
 
 - 接手当前工作：先读[后续工作执行基线](06-开发与交付/UFM后续工作执行基线.md)，找到当前项、前置条件和验收入口。查长期顺序或延期原因，看[框架建设与整改路线](06-开发与交付/UFM完整框架建设与整改路线.md)。
-- 改代码或文档：分别以[编码规范](04-工程规范/coding.md)和[文档写作规范](04-工程规范/docs.md)为准。
+- 改代码或文档：分别以[编码规范](04-工程规范/coding.md)和[文档写作规范](04-工程规范/docs.md)为准；新建和迁移产品工程还应参考[产品工程组织与生成规范](04-工程规范/UFM产品工程组织与生成规范.md)。
 - 判断某项是否已验证：从[评审索引](07-评审与验证/review.md)或第 4 节进入对应专项，核对版本、产品、配置和未测项。
 
 ## 2. 七层文档各回答什么
@@ -55,5 +55,6 @@
 | 对照历史台架 | [12-21 EVB](07-评审与验证/验证记录/board-test-2026-12-21.md)、[12-22 底层](07-评审与验证/验证记录/board-test-2026-12-22-lowlevel.md)、[验证补录](07-评审与验证/验证记录/low-level-verification-2026-12-22.md)。先匹配固件、板卡与条件，再引用结论。 |
 | EVB Body Demo 示例 | [产品设计](05-产品与示例/EVB-Body-Demo设计.md) → [软件与实板验收](07-评审与验证/通信验收/EVB-Body-Demo验收.md)。 |
 | 规划通信与网络管理 | [通信与网络管理系统设计](02-系统设计/UFM通信与网络管理系统设计.md) → [CanSM / CanNm / ComM 模块设计目标（B 等后续阶段未实现）](03-框架设计/通信层/CanSM-CanNm-ComM设计.md)：先系统行为，再模块和详细设计；[A0 CanIf 受管通道验收](07-评审与验证/通信验收/A0-CanIf受管通道验收.md)；[A1 CanSM/ComM 受管直通验收](07-评审与验证/通信验收/A1-CanSM-ComM受管直通验收.md)；[A2 通道启动与恢复验收（软件通过，异常拒绝已观察，正向实板待验）](07-评审与验证/通信验收/A2-CAN通道启动与恢复验收.md)。 |
-| CAN Bootloader（独立 EVB 原型，真实刷写待验） | [协议与提交](../project/bootloader/BOOT-V1.md) → [Boot/APP 工程](../project/bootloader/README.md) → [Python 上位机](../tools/can_bootloader/README.md) → [原型验收](07-评审与验证/通信验收/Bootloader-V1原型验收.md)。 |
+| CAN Bootloader（正式 APP/Boot 配套，v4 单轮实板通过） | [Boot/APP 工程](../project/bootloader/README.md) → [Python 上位机](../tools/can_bootloader/README.md) → [当前 UDS 集成设计](03-框架设计/通信层/APP与Bootloader完整UDS集成设计.md) → [U6 实板验收](07-评审与验证/U6-Boot共享UDS验收.md) → [v4 独立 BSP 实板验收](07-评审与验证/BSP-APP-Bootloader分离设计与验收.md)（旧 U6 APP 发起，1/1；新 APP 发起、长期压力及量产未证）。历史见[协议与提交](../project/bootloader/BOOT-V1.md)及[原型验收](07-评审与验证/通信验收/Bootloader-V1原型验收.md)。 |
 | APP/Boot 共用 UDS 第一阶段 | [共用核心及角色配置](03-框架设计/通信层/UDS共用核心与角色配置设计.md) → [软件与目标验收](07-评审与验证/通信验收/UDS共用核心第一阶段验收.md)。 |
+| 重构 UDS 与 ISO-TP 分发和长作业 | [UDS 与 ISO-TP 重构方案](03-框架设计/通信层/UDS与ISO-TP重构方案.md)（共享核心与单作业已实现，后续重构项与未验证项分列） → [当前实现的走查主文档](03-框架设计/通信层/APP与Bootloader完整UDS集成设计.md) → [单作业验收](07-评审与验证/U4-UDS单作业生命周期验收.md)、[APP 交接验收](07-评审与验证/U5-APP编程交接验收.md)、[Boot 共享 UDS 验收](07-评审与验证/U6-Boot共享UDS验收.md)。 |

@@ -239,9 +239,9 @@ tools/prj/catalog/
 
 ### 4.3 与 can_dbc_tools 的边界
 
-- 新项目从 config/can/can.json 打开通信配置，输出路径按该文件所在目录解析为 `../../generated/can`。两套工具共同认可此路径，工程工具只消费文件清单和校验结果。
-- 生成时先做配置与板卡一致性检查，再在预览目录调用现有 generate 和 check。CAN 工具负责 CAN/CanIf 配置、DBC 编解码、绑定及 RTE。工程工具不另写一套报文、过滤器或信号规则。
-- CAN 工具作为模块生成器使用，只返回本模块的配置和代码。它不能写入产品 uvprojx、SCT、main.c 或其他模块目录。接口接收控制器、通道和板卡能力，不按工程名分支。当前 CAN 工具中的固定产品限制需要独立解除，未完成前不开放对应选项。
+- 新项目从 `config/can/can.json` 打开通信配置，输出路径按该文件所在目录解析为 `../../generated/can`。两套工具共同认可此路径，工程工具只消费文件清单和校验结果。
+- 两个窗口各自独立启动，不互相调用，也不预留跳转接口。CAN 工具负责 CAN/CanIf 配置、DBC 编解码、绑定及 RTE；工程工具不另写一套报文、过滤器或信号规则。
+- CAN 工具只写本模块的配置与 `generated/can` 下的代码，不写产品 uvprojx、SCT、main.c、Makefile 或其他模块目录；`hardware_profile` 使用通用的 `standard`，不按工程名分支。工程工具只读发现 `generated/can` 的源文件与头文件目录，归入 `CAN & RTE` 分组，不改写或删除这些文件。
 - 仅选 CAN 驱动时不强制导入 DBC。选中 DbcComm/RTE 后需检查矩阵、节点和映射。CAN 文件有增减时仍由 tools/prj 统一更新 Keil 清单。
 
 ## 5. tools/prj 内部结构
@@ -330,6 +330,8 @@ flowchart TD
 | PRJ-06 | 三模板回归、失败恢复与使用说明 | 省略旧脚本、旧预设、示例工程和 Make 环境后仍能生成。检查重复生成无差异、失败不破坏用户文件 |
 
 **第一阶段验收用例**：在只包含新工具、新模板、框架源码和 SDK 的干净副本中，创建 demo_a 和 demo_b。两者不需要修改全局文件，能分别编译。手工修改 demo_a/src/main.c 后再次生成，确认该文件和 demo_b 全部文件保持不变。删除必需的模板文件后，生成须失败且保留上一份完整工程。以上为计划，不是实测结果。
+
+**PRJ-02 首批切片（2026-12-29）**：已落地标准 Kconfig 求值与 GPIO 模块清单，覆盖第 4.1 节的开关、依赖与编译输入映射。板级引脚使用 `tools/prj/catalog/cvm0146/pins.json` 的结构化 144 引脚目录（原始 pinmux XLSX 仅作本地参考，不随公开仓库分发），支持按 LQFP 序号或 PTA→PTE 排序选配，输出 `generated/board/board_pins_cfg.h` 或可复制文本；该头文件只提供逻辑名到物理引脚的绑定，不配置硬件复用寄存器。两工具职责边界按第 4.3 节切开并落地：CAN 工具以 `standard` 配置输出到 `generated/can`，工程工具只读发现并归入 `CAN & RTE` 分组。ADC/PWM 参数及 CAN 模块框架依赖仍按上表后续阶段推进。
 
 ## 附录　硬件与工程约束的核对来源
 
